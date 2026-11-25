@@ -71,6 +71,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   let reloadScheduled = false
   let sawChunkError = false
   let waitingForOnline = false
+  let reportedUnrecoverable = false
 
   // A clean run means whatever went wrong is behind us. Without this, one
   // failure would count against an unrelated failure days later in the same tab.
@@ -102,6 +103,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     const attempts = readAttempts()
 
     if (attempts.length >= MAX_ATTEMPTS) {
+      if (reportedUnrecoverable) return
+      reportedUnrecoverable = true
       posthog.capture?.("chunk_load_unrecoverable", {
         chunk_error: message,
         attempts: attempts.length,

@@ -12,15 +12,14 @@ export default defineNuxtPlugin(nuxtApp => {
   const appStore = useAppStore();
 
   if (
-    !window.location.host.includes("127.0.0.1") &&
-    !window.location.host.includes("localhost:30") // 3000, 3001 etc
+    !/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(window.location.hostname)
   ) {
     posthog.init("phc_sZj5IKRKRCd6Mv8GrthWQOlWu4ihmCFry3oQAIKrW9T", {
       api_host: "https://intel.cloudofworship.com",
       person_profiles: "identified_only",
       enable_recording_console_log: true,
       before_send: (event) => {
-        if (shouldSuppressExceptionEvent(event)) {
+        if (event?.event === "$exception" && shouldSuppressExceptionEvent(event)) {
           return null
         }
         // Drop generic DOM click/input/submit/copy events so only the app's
