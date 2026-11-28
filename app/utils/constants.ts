@@ -23,6 +23,9 @@ export const libraryTypes = {
 
 export const appWideActions = {
   liveTransfer: 'live-transfer',
+  // Pillar hands the schedule editor song slides to insert and save after
+  // Apply (payload: PillarAddSlidesRequest, see usePillar).
+  pillarAddSlides: 'pillar-add-slides',
   newBible: 'new-bible',
   updateOrCreateBible: 'update-or-create-bible',
   newHymn: 'new-hymn',
