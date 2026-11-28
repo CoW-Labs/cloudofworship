@@ -214,6 +214,8 @@ import useSlideUploadProgress, {
 } from "~/composables/useSlideUploadProgress"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
+import type { PillarAddSlidesRequest } from "~/composables/usePillar"
+import { insertionIndex } from "~/utils/pillar"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -880,9 +882,25 @@ const duplicatePreviewSlide = (slide: Slide) => {
     return
   }
 
+  insertSlideAt(newSlide, at)
+  uploadOfflineSlides()
+}
+
+// Puts a new slide at `at` in the schedule's order (0 is the start), moves the
+// slides after it down one place and renumbers them on the server. Used by
+// duplicate and by Pillar. A slide at or past the end is simply appended.
+const insertSlideAt = (newSlide: Slide, at: number) => {
+  const scheduleSlides = [...slides.value]
+  if (at >= scheduleSlides.length) {
+    makeSlideActive(newSlide, { goLive: false, newlyCreated: true })
+    return
+  }
+
   newSlide.index = at
-  const anchorId = scheduleSlides[at - 1]!.id
-  const position = appStore.activeSlides.findIndex((s) => s.id === anchorId) + 1
+  const position =
+    at > 0
+      ? appStore.activeSlides.findIndex((s) => s.id === scheduleSlides[at - 1]!.id) + 1
+      : appStore.activeSlides.findIndex((s) => s.id === scheduleSlides[0]!.id)
   const ordered = [
     ...scheduleSlides.slice(0, at),
     newSlide,
@@ -894,7 +912,6 @@ const duplicatePreviewSlide = (slide: Slide) => {
   makeSlideActive(newSlide, { goLive: false, newlyCreated: true, position })
   appStore.replaceScheduleActiveSlides(ordered)
   if (renumbered.length && online.value) batchUpdateSlides(renumbered)
-  uploadOfflineSlides()
 }
 
 const duplicatePreviewSlideAsOverlay = (slide: Slide) => {
@@ -1969,6 +1986,27 @@ emitter.on("new-song", async (data: Song) => {
         addSongAsSeparateSlide(song)
       }
     }
+  }
+})
+
+// Pillar's Apply: the server has claimed and created the songs; the slides are
+// built here with createSongSlide and saved like a song added by hand, under
+// the ids Apply reserved, so a repeated Apply finds them already there.
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, done }: PillarAddSlidesRequest) => {
+  try {
+    for (const { slideId, song, position } of toAdd) {
+      if (slides.value.some((slide) => slide.id === slideId)) continue
+      const resolved = await useSong({ ...song })
+      const newSlide = createSongSlide(resolved || song)
+      newSlide.id = slideId
+      insertSlideAt(newSlide, insertionIndex(slides.value, position))
+      saveSlide(newSlide)
+      broadcastSlideCreated(newSlide)
+    }
+    await uploadOfflineSlides()
+    done()
+  } catch (error) {
+    done(error)
   }
 })
 

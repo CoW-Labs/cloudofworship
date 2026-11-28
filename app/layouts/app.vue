@@ -38,6 +38,7 @@
       <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
+      <PillarPanel />
     </ClientOnly>
   </div>
   <Transition name="fade-sm">
