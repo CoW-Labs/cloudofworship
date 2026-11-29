@@ -16,13 +16,23 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 let server, origin, config, latestScene = null, rawScene = null;
 let writing = false;
-// source -> { source, width, height, fps, win, contents, audioWin, audioContents, ready, receivers }
+// source -> { source, session, width, height, fps, win, contents, audioWin, audioContents, ready, receivers }
 const outputs = new Map();
 // Latest unsent picture per source. Map order rotates sources fairly.
 const pendingFrames = new Map();
 const audioQueue = [];
 const token = crypto.randomBytes(32).toString('hex');
-const fail = (message, source) => send({ kind: 'error', message: String(message), ...(source ? { source } : {}) });
+// Every packet for an output carries its source and the session Rust gave
+// that open, so Rust can drop what an earlier window of the source wrote.
+const tag = (output) => ({ source: output.source, session: output.session });
+// With no output this is a whole-helper error, which ends every output.
+const fail = (message, output) => send({ kind: 'error', message: String(message), ...(output ? tag(output) : {}) });
+const PAGE_LOAD_LIMIT_MS = 20000;
+const withinLimit = (promise, message) => {
+  let timer;
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), PAGE_LOAD_LIMIT_MS); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+};
 
 function send(header, bytes) {
   // Keep at most one unsent picture per source; a slow pipe must drop
@@ -126,7 +136,7 @@ async function boot(settings) {
   });
   ipcMain.on('playback', (event,payload) => {
     const output = outputFor(event.sender);
-    if (output) send({kind:'playback',source:output.source,payload});
+    if (output) send({kind:'playback',...tag(output),payload});
   });
   ipcMain.handle('audio-source', event => {
     const output = audioOutputFor(event.sender);
@@ -138,7 +148,7 @@ async function boot(settings) {
     if (!output) return;
     const bytes = Buffer.from(data);
     if (bytes.length !== metadata.channels * metadata.samples * 4 || metadata.channels > 8 || metadata.samples > 8192) return;
-    send({kind:'audio',...metadata,source:output.source},bytes);
+    send({kind:'audio',...metadata,...tag(output)},bytes);
   });
   ipcMain.on('audio-error', (event,message) => {
     const output = audioOutputFor(event.sender);
@@ -146,7 +156,7 @@ async function boot(settings) {
     // Without a working capture, tab audio would play from this computer's
     // speakers on top of the live window. Silence it instead.
     output.contents.setAudioMuted(true);
-    send({kind:'warning',source:output.source,message:`Audio capture failed, so this NDI output has no sound: ${message}`});
+    send({kind:'warning',...tag(output),message:`Audio capture failed, so this NDI output has no sound: ${message}`});
   });
 }
 
@@ -184,7 +194,7 @@ function sessionFor(source) {
   return ses;
 }
 
-async function openOutput({ source, width, height, fps }) {
+async function openOutput({ source, session, width, height, fps }) {
   if (outputs.has(source)) closeOutput(source);
   const ses = sessionFor(source);
   const preferences = { session:ses, sandbox:true, contextIsolation:true, nodeIntegration:false, backgroundThrottling:false };
@@ -194,7 +204,7 @@ async function openOutput({ source, width, height, fps }) {
     show:false, width, height, useContentSize:true, enableLargerThanScreen:true,
     webPreferences:{...preferences, offscreen:true, preload:path.join(__dirname,'preload.cjs')},
   });
-  const output = { source, width, height, fps, win, contents: win.webContents, audioWin: null, audioContents: null, ready: false, receivers: 0, cssWidth: width, cssHeight: height, rescaled: false };
+  const output = { source, session, width, height, fps, win, contents: win.webContents, audioWin: null, audioContents: null, ready: false, receivers: 0, cssWidth: width, cssHeight: height, rescaled: false };
   outputs.set(source, output);
   const contents = win.webContents;
   contents.setWindowOpenHandler(() => ({action:'deny'}));
@@ -202,8 +212,8 @@ async function openOutput({ source, width, height, fps }) {
   contents.setFrameRate(1);
   // Stage has no audio collector, so nothing it plays should reach the speakers.
   if (source === 'stage') contents.setAudioMuted(true);
-  contents.on('render-process-gone', (_event,details) => { if (outputs.get(source) === output) fail(`Renderer stopped: ${details.reason}`, source); });
-  contents.on('did-fail-load', (_event,code,description,_url,isMainFrame) => { if (isMainFrame && outputs.get(source) === output) fail(`${code}: ${description}`, source); });
+  contents.on('render-process-gone', (_event,details) => { if (outputs.get(source) === output) fail(`Renderer stopped: ${details.reason}`, output); });
+  contents.on('did-fail-load', (_event,code,description,_url,isMainFrame) => { if (isMainFrame && outputs.get(source) === output) fail(`${code}: ${description}`, output); });
   contents.on('paint', (_event,_dirty,image) => {
     if (outputs.get(source) !== output) return;
     let size = image.getSize();
@@ -226,40 +236,56 @@ async function openOutput({ source, width, height, fps }) {
       image = image.resize({ width, height, quality: 'good' });
       size = image.getSize();
     }
-    send({kind:'video',source,width:size.width,height:size.height}, image.toBitmap());
+    send({kind:'video',...tag(output),width:size.width,height:size.height}, image.toBitmap());
   });
-  await win.loadURL(`${origin}/ndi-output?source=${source}`);
+  try {
+    await withinLimit(win.loadURL(`${origin}/ndi-output?source=${source}`), 'The NDI page did not load within 20 seconds.');
+  } catch (error) {
+    if (outputs.get(source) === output) fail(error.message, output);
+    return;
+  }
   if (source !== 'stage' && outputs.get(source) === output) {
     const audioWin = new BrowserWindow({show:false,width:1,height:1,webPreferences:{...preferences,preload:path.join(__dirname,'audio.cjs')}});
     output.audioWin = audioWin;
     output.audioContents = audioWin.webContents;
-    await audioWin.loadURL(`${origin}/audio`);
+    // Audio is extra: the picture is already running, so the queue does not
+    // wait on it. A failed collector mutes the output instead of failing it.
+    withinLimit(audioWin.loadURL(`${origin}/audio`), 'The audio collector did not load within 20 seconds.').catch(error => {
+      if (outputs.get(source) !== output) return;
+      contents.setAudioMuted(true);
+      send({kind:'warning',...tag(output),message:`Audio capture failed, so this NDI output has no sound: ${error.message}`});
+    });
   }
 }
 
-function closeOutput(source) {
+function closeOutput(source, session) {
   const output = outputs.get(source);
-  if (!output) return;
+  // A close for an older session must not close a newer open of the source.
+  if (!output || (session !== undefined && output.session !== session)) return;
   outputs.delete(source);
   pendingFrames.delete(source);
   for (const win of [output.audioWin, output.win]) if (win && !win.isDestroyed()) win.destroy();
 }
 
-// Config, open and close run in order; an open waits for boot to finish.
-let chain = Promise.resolve();
-const queue = (task, source) => {
-  chain = chain.then(task).catch(error => {
-    fail(error?.stack || error, source);
-    if (!source) setTimeout(() => app.exit(1), 100);
-  });
+// Each source opens and closes in order on its own queue, so one slow page
+// never holds up another source. Every queue waits for boot first.
+let booted = null;
+const queues = new Map();
+const queueFor = (message, task) => {
+  if (!booted) { fail('The NDI renderer was asked to open an output before it was configured.', message); return; }
+  const previous = queues.get(message.source) || booted;
+  const next = previous.then(task).catch(error => fail(error?.stack || error, message));
+  queues.set(message.source, next);
 };
 const lines = readline.createInterface({input:process.stdin});
 lines.on('line', line => {
   try {
     const message = JSON.parse(line);
-    if (message.kind === 'config' && !config) queue(() => boot(message));
-    else if (message.kind === 'open') queue(() => openOutput(message), message.source);
-    else if (message.kind === 'close') queue(() => closeOutput(message.source), message.source);
+    if (message.kind === 'config' && !booted) {
+      booted = boot(message).catch(error => { fail(error?.stack || error); setTimeout(() => app.exit(1), 100); throw error; });
+    }
+    else if (message.kind === 'open') queueFor(message, () => openOutput(message));
+    else if (message.kind === 'close') queueFor(message, () => closeOutput(message.source, message.session));
     else if (message.kind === 'receivers') {
       const output = outputs.get(message.source);
       if (output) { output.receivers = message.count; output.contents.setFrameRate(message.count > 0 ? output.fps : 1); }

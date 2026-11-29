@@ -91,14 +91,21 @@ export const useNdiSceneBridge = () => {
   // Most operators never turn NDI on, so the deep watch over settings and
   // slide pairs only exists while an output is starting or broadcasting.
   let stopSceneWatch: (() => void) | undefined
+  // Restores only a stored record that matches the slide live right now.
+  // A missing or older record leaves the output blank until the next change,
+  // which beats showing a slide from an earlier part of the service.
   const loadCurrentLive = async () => {
+    const liveSlideId = app.currentState.liveSlideId
+    if (!liveSlideId) return
     const record = await nuxt.runWithContext(() => useLiveProjectionRepository().getCurrent())
-    if (record && record.slideId === app.currentState.liveSlideId && lastLiveTimestamp === 0) live.value=record.slides?.length ? record.slides : record.slide
+    const stillCurrent = app.currentState.liveSlideId === liveSlideId && lastLiveTimestamp === 0
+    if (record && record.slideId === liveSlideId && stillCurrent) live.value=record.slides?.length ? record.slides : record.slide
   }
   const stopActiveWatch = watch(active, (isActive) => {
     stopSceneWatch?.(); stopSceneWatch = undefined
+    // Live changes are skipped while idle, so whatever was kept is out of date.
+    live.value = null
     if (!isActive || !isTauri) return
-    // Live changes were skipped while idle, so pick up what is on screen now.
     lastLiveTimestamp = 0
     void loadCurrentLive().catch(() => {}).finally(schedule)
     stopSceneWatch = watch([

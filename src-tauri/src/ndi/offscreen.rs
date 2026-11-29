@@ -10,7 +10,7 @@ use super::status::{CapturePermission, NdiErrorCode, NdiErrorInfo};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
-  atomic::{AtomicBool, Ordering},
+  atomic::{AtomicBool, AtomicU64, Ordering},
   mpsc, Arc, Mutex,
 };
 use std::thread::JoinHandle;
@@ -23,7 +23,16 @@ struct SceneState {
   value: serde_json::Value,
 }
 
-type Routes = Arc<Mutex<[Option<Arc<CaptureContext>>; 3]>>;
+/// One open output. `session` changes on every open, and the helper stamps it
+/// on every packet, so frames an old window already wrote to the pipe never
+/// reach a restarted output with a new size.
+#[derive(Clone)]
+struct Route {
+  session: u64,
+  context: Arc<CaptureContext>,
+}
+
+type Routes = Arc<Mutex<[Option<Route>; 3]>>;
 
 struct HostProcess {
   child: Child,
@@ -40,6 +49,7 @@ struct HostProcess {
 pub struct RendererHost {
   scene: Arc<Mutex<SceneState>>,
   process: Arc<Mutex<Option<HostProcess>>>,
+  sessions: Arc<AtomicU64>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -70,9 +80,10 @@ impl RendererHost {
       *process = Some(spawn(&context.app, self.scene.clone())?);
     }
     let host = process.as_mut().expect("renderer host");
-    lock(&host.routes)[source.index()] = Some(Arc::new(context));
+    let session = self.sessions.fetch_add(1, Ordering::Relaxed) + 1;
+    lock(&host.routes)[source.index()] = Some(Route { session, context: Arc::new(context) });
     let open = serde_json::json!({
-      "kind":"open", "source":source,
+      "kind":"open", "source":source, "session":session,
       "width":quality.max_width, "height":quality.max_height, "fps":quality.fps,
     });
     if host.commands.send(open.to_string()).is_err() {
@@ -80,17 +91,20 @@ impl RendererHost {
       return Err(NdiErrorInfo::new(NdiErrorCode::CaptureStartFailed, "The NDI renderer stopped before it could open this output.", true));
     }
     Ok(CaptureStarted {
-      handle: Box::new(RendererCapture { host: self.clone(), source, attached: true }),
+      handle: Box::new(RendererCapture { host: self.clone(), source, session, attached: true }),
       permission: CapturePermission::NotRequired,
     })
   }
 
-  fn detach(&self, source: NdiSource) {
+  fn detach(&self, source: NdiSource, session: u64) {
     let mut process = lock(&self.process);
     let Some(host) = process.as_mut() else { return };
     let empty = {
       let mut routes = lock(&host.routes);
-      routes[source.index()] = None;
+      // A newer open of this source owns the slot now; leave it alone.
+      if routes[source.index()].as_ref().is_some_and(|route| route.session == session) {
+        routes[source.index()] = None;
+      }
       routes.iter().all(Option::is_none)
     };
     if empty {
@@ -98,7 +112,7 @@ impl RendererHost {
         shutdown(host);
       }
     } else {
-      let _ = host.commands.send(serde_json::json!({"kind":"close","source":source}).to_string());
+      let _ = host.commands.send(serde_json::json!({"kind":"close","source":source,"session":session}).to_string());
     }
   }
 }
@@ -106,12 +120,13 @@ impl RendererHost {
 struct RendererCapture {
   host: RendererHost,
   source: NdiSource,
+  session: u64,
   attached: bool,
 }
 impl ActiveCapture for RendererCapture {
   fn stop(&mut self) -> Result<(), NdiErrorInfo> {
     if std::mem::take(&mut self.attached) {
-      self.host.detach(self.source);
+      self.host.detach(self.source, self.session);
     }
     Ok(())
   }
@@ -228,7 +243,7 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
       }
       let counts: [Option<u32>; 3] = {
         let routes = lock(&writer_routes);
-        std::array::from_fn(|i| routes[i].as_ref().map(|route| route.status.current().connection_count))
+        std::array::from_fn(|i| routes[i].as_ref().map(|route| route.context.status.current().connection_count))
       };
       let mut broken = false;
       for source in NdiSource::ALL {
@@ -289,7 +304,7 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
       .map(|e| e.to_string())
       .unwrap_or_else(|| "The NDI renderer exited.".into());
     for route in lock(&reader_routes).iter_mut().filter_map(Option::take) {
-      fail_route(&route, message.clone());
+      fail_route(&route.context, message.clone());
     }
   }));
 
@@ -325,7 +340,12 @@ fn read_packets(
       return Err("Renderer packet exceeds 4K frame limit".into());
     }
     let source = serde_json::from_value::<NdiSource>(header["source"].clone()).ok();
-    let route = source.and_then(|source| lock(routes)[source.index()].clone());
+    let session = header["session"].as_u64();
+    // Only the output's current session; anything older is dropped below.
+    let route = source
+      .and_then(|source| lock(routes)[source.index()].clone())
+      .filter(|route| Some(route.session) == session)
+      .map(|route| route.context);
     let mut buffer = match (&route, header["kind"].as_str()) {
       (Some(route), Some("video")) => route.mailbox.take_buffer(),
       _ => Vec::new(),
