@@ -170,7 +170,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `STREAM_RECORDING_REVEALED` | none | "Show in Finder / folder" was clicked on the recording-saved toast | ✅ Added |
 | `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
 | `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
-| `NDI_START_FAILED` | `source`, `quality`, `error` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) | ✅ Added |
+| `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters | ✅ Added |
 
 ---
 
@@ -184,6 +184,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
 | `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
 | `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider` | Payment completed | ✅ Exists |
+| `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
 | `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
 | `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature | ✅ Exists |

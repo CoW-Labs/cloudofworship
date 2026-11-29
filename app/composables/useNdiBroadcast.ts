@@ -286,7 +286,15 @@ export const useNdiBroadcast = (source: NdiSource = "live") => {
       return result
     } catch (error) {
       const info = applyCommandError(error)
-      if (command !== "stop") track("NDI_START_FAILED", { source, quality: quality.value, error: info.code })
+      if (command !== "stop") {
+        // The message is the capture error text (OS or renderer detail), so a failure can be diagnosed without the church's log file.
+        track("NDI_START_FAILED", {
+          source,
+          quality: quality.value,
+          error: info.code,
+          errorMessage: info.message.slice(0, 300),
+        })
+      }
       throw info
     } finally {
       isInvoking.value = false
