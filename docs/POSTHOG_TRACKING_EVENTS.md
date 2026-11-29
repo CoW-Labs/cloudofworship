@@ -184,6 +184,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
 | `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
 | `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider` | Payment completed | ✅ Exists |
+| `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
 | `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
 | `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature | ✅ Exists |

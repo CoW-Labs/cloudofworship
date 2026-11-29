@@ -60,132 +60,129 @@ const buttonUi = {
 </script>
 
 <style scoped>
+/* Every variant shares one motion, the same as the design system's pill
+   button: hover lifts the button 4px while its ledge grows by 4px, so the
+   ledge's bottom edge stays put; press sinks it onto a 1px ledge. A variant
+   only sets its colours and ledge through the --cb-* variables. */
 .cow-button {
+  --cb-ledge-h: 4px;
+  --cb-shadow: 10px 16px -10px;
+  --cb-shadow-hover: 14px 20px -10px;
   position: relative;
+  box-shadow: var(--cb-inset), 0 var(--cb-ledge-h) 0 0 var(--cb-ledge),
+    0 var(--cb-shadow) var(--cb-glow);
   transition: transform 0.08s ease, box-shadow 0.08s ease,
     background-color 0.2s ease;
   will-change: transform;
 }
 
-/* Primary — purple with a darker bottom ledge that compresses on press */
+.cow-button:hover:not(:disabled) {
+  transform: translateY(-4px);
+  box-shadow: var(--cb-inset),
+    0 calc(var(--cb-ledge-h) + 4px) 0 0 var(--cb-ledge),
+    0 var(--cb-shadow-hover) var(--cb-glow);
+}
+
+.cow-button:active:not(:disabled) {
+  transform: translateY(calc(var(--cb-ledge-h) - 1px));
+  box-shadow: var(--cb-inset), 0 1px 0 0 var(--cb-ledge);
+}
+
+/* Primary — purple with a darker bottom ledge */
 .cow-button--primary {
+  --cb-ledge-h: 5px;
+  --cb-shadow: 12px 18px -8px;
+  --cb-shadow-hover: 16px 22px -8px;
+  --cb-inset: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --cb-ledge: #7e22ce;
+  --cb-glow: rgba(126, 34, 206, 0.45);
   color: #fff !important;
   background-color: #a855f7 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 5px 0 0 #7e22ce,
-    0 12px 18px -8px rgba(126, 34, 206, 0.45);
 }
 
 .cow-button--primary:hover {
   background-color: #9f4ff5 !important;
 }
 
-.cow-button--primary:active:not(:disabled) {
-  transform: translateY(4px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 0 0 #7e22ce,
-    0 4px 8px -6px rgba(126, 34, 206, 0.6);
-}
-
 /* Secondary — neutral surface with a subtle ledge, light + dark */
 .cow-button--secondary {
+  --cb-inset: inset 0 0 0 1px rgba(15, 23, 42, 0.12);
+  --cb-ledge: #cbd5e1;
+  --cb-glow: rgba(15, 23, 42, 0.35);
   color: #0f172a !important;
   background-color: #ffffff !important;
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 4px 0 0 #cbd5e1,
-    0 10px 16px -10px rgba(15, 23, 42, 0.35);
 }
 
 .cow-button--secondary:hover {
   background-color: #f8fafc !important;
 }
 
-.cow-button--secondary:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 1px 0 0 #cbd5e1;
-}
-
 .cow-button--dark {
+  --cb-inset: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --cb-ledge: #030712;
+  --cb-glow: rgba(3, 7, 18, 0.45);
   color: #fff !important;
   background-color: #111827 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 0 0 #030712,
-    0 10px 16px -10px rgba(3, 7, 18, 0.45);
 }
 
 .cow-button--dark:hover {
   background-color: #1f2937 !important;
 }
 
-.cow-button--dark:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 0 #030712;
-}
-
 .cow-button--danger {
+  --cb-inset: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --cb-ledge: #7f1d1d;
+  --cb-glow: rgba(127, 29, 29, 0.6);
   color: #fff !important;
   background-color: #dc2626 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 0 0 #7f1d1d,
-    0 10px 16px -10px rgba(127, 29, 29, 0.6);
 }
 
 .cow-button--danger:hover {
   background-color: #e23c3c !important;
 }
 
-.cow-button--danger:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 0 0 #7f1d1d;
-}
-
 .cow-button:disabled {
   transform: none !important;
 }
 
-/* Flat — a solid fill and nothing to press down into. */
+/* Flat — a solid fill and nothing to lift or press down into. */
 .cow-button--flat,
+.cow-button--flat:hover:not(:disabled),
 .cow-button--flat:active:not(:disabled) {
   transform: none;
+  box-shadow: none;
 }
 
-.cow-button--flat.cow-button--secondary,
-.cow-button--flat.cow-button--secondary:active:not(:disabled) {
+.cow-button--flat.cow-button--secondary {
   background-color: #e2e8f0 !important;
-  box-shadow: none;
 }
 
 .cow-button--flat.cow-button--secondary:hover {
   background-color: #d8e0ea !important;
 }
 
-.cow-button--flat.cow-button--primary,
-.cow-button--flat.cow-button--dark,
-.cow-button--flat.cow-button--danger,
-.cow-button--flat.cow-button--primary:active:not(:disabled),
-.cow-button--flat.cow-button--dark:active:not(:disabled),
-.cow-button--flat.cow-button--danger:active:not(:disabled) {
-  box-shadow: none;
+@media (prefers-reduced-motion: reduce) {
+  .cow-button:hover:not(:disabled) {
+    transform: none;
+  }
 }
 </style>
 
 <style>
 html.dark .cow-button--secondary {
+  --cb-inset: inset 0 0 0 1px rgba(148, 163, 184, 0.2);
+  --cb-ledge: #0d1320;
+  --cb-glow: rgba(0, 0, 0, 0.6);
   color: #f8fafc !important;
   background-color: #1c2433 !important;
-  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 4px 0 0 #0d1320,
-    0 10px 16px -10px rgba(0, 0, 0, 0.6);
 }
 
 html.dark .cow-button--secondary:hover {
   background-color: #232c3d !important;
 }
 
-html.dark .cow-button--secondary:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 1px 0 0 #0d1320;
-}
-
-html.dark .cow-button--flat.cow-button--secondary,
-html.dark .cow-button--flat.cow-button--secondary:active:not(:disabled) {
-  transform: none;
+html.dark .cow-button--flat.cow-button--secondary {
   background-color: #0d1320 !important;
-  box-shadow: none;
 }
 
 html.dark .cow-button--flat.cow-button--secondary:hover {
