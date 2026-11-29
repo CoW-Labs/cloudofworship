@@ -1,0 +1,394 @@
+//! One shared, windowless Chromium helper for every NDI source. Each source is
+//! an offscreen window inside that one process, so a second or third output
+//! costs a renderer window, not another Chromium with its own GPU and network
+//! processes. Only binary video and PCM audio cross the process boundary;
+//! rendering state is JSON on stdin.
+use super::capture::{ActiveCapture, CaptureContext, CaptureStarted};
+use super::pipeline::AudioFrame;
+use super::source::NdiSource;
+use super::status::{CapturePermission, NdiErrorCode, NdiErrorInfo};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::{
+  atomic::{AtomicBool, Ordering},
+  mpsc, Arc, Mutex,
+};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
+
+#[derive(Default)]
+struct SceneState {
+  revision: u64,
+  value: serde_json::Value,
+}
+
+type Routes = Arc<Mutex<[Option<Arc<CaptureContext>>; 3]>>;
+
+struct HostProcess {
+  child: Child,
+  commands: mpsc::Sender<String>,
+  routes: Routes,
+  stop: Arc<AtomicBool>,
+  dead: Arc<AtomicBool>,
+  workers: Vec<JoinHandle<()>>,
+}
+
+/// Owns the shared helper. It starts with the first NDI output and exits when
+/// the last one stops, so churches that never use NDI never run it.
+#[derive(Clone, Default)]
+pub struct RendererHost {
+  scene: Arc<Mutex<SceneState>>,
+  process: Arc<Mutex<Option<HostProcess>>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+  mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl RendererHost {
+  pub fn update_scene(&self, value: serde_json::Value) {
+    let mut scene = lock(&self.scene);
+    scene.revision = scene.revision.wrapping_add(1);
+    scene.value = value;
+  }
+
+  pub fn attach(&self, context: CaptureContext) -> Result<CaptureStarted, NdiErrorInfo> {
+    let source = context.source;
+    let quality = context.quality;
+    let mut process = lock(&self.process);
+    let exited = match process.as_mut() {
+      Some(host) => host.dead.load(Ordering::Acquire) || !matches!(host.child.try_wait(), Ok(None)),
+      None => false,
+    };
+    if exited {
+      if let Some(host) = process.take() {
+        shutdown(host);
+      }
+    }
+    if process.is_none() {
+      *process = Some(spawn(&context.app, self.scene.clone())?);
+    }
+    let host = process.as_mut().expect("renderer host");
+    lock(&host.routes)[source.index()] = Some(Arc::new(context));
+    let open = serde_json::json!({
+      "kind":"open", "source":source,
+      "width":quality.max_width, "height":quality.max_height, "fps":quality.fps,
+    });
+    if host.commands.send(open.to_string()).is_err() {
+      lock(&host.routes)[source.index()] = None;
+      return Err(NdiErrorInfo::new(NdiErrorCode::CaptureStartFailed, "The NDI renderer stopped before it could open this output.", true));
+    }
+    Ok(CaptureStarted {
+      handle: Box::new(RendererCapture { host: self.clone(), source, attached: true }),
+      permission: CapturePermission::NotRequired,
+    })
+  }
+
+  fn detach(&self, source: NdiSource) {
+    let mut process = lock(&self.process);
+    let Some(host) = process.as_mut() else { return };
+    let empty = {
+      let mut routes = lock(&host.routes);
+      routes[source.index()] = None;
+      routes.iter().all(Option::is_none)
+    };
+    if empty {
+      if let Some(host) = process.take() {
+        shutdown(host);
+      }
+    } else {
+      let _ = host.commands.send(serde_json::json!({"kind":"close","source":source}).to_string());
+    }
+  }
+}
+
+struct RendererCapture {
+  host: RendererHost,
+  source: NdiSource,
+  attached: bool,
+}
+impl ActiveCapture for RendererCapture {
+  fn stop(&mut self) -> Result<(), NdiErrorInfo> {
+    if std::mem::take(&mut self.attached) {
+      self.host.detach(self.source);
+    }
+    Ok(())
+  }
+}
+impl Drop for RendererCapture {
+  fn drop(&mut self) {
+    let _ = self.stop();
+  }
+}
+
+/// Asks the helper to quit so Chromium can close its own child processes,
+/// and only kills it if it has not gone within a few seconds.
+fn shutdown(host: HostProcess) {
+  let HostProcess { mut child, commands, stop, workers, .. } = host;
+  stop.store(true, Ordering::Release);
+  let _ = commands.send(serde_json::json!({"kind":"stop"}).to_string());
+  drop(commands);
+  let deadline = Instant::now() + Duration::from_secs(3);
+  while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  if matches!(child.try_wait(), Ok(None)) {
+    let _ = child.kill();
+  }
+  let _ = child.wait();
+  for worker in workers {
+    let _ = worker.join();
+  }
+}
+
+fn renderer_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, NdiErrorInfo> {
+  #[cfg(debug_assertions)]
+  let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ndi-renderer");
+  #[cfg(not(debug_assertions))]
+  let root = app
+    .path()
+    .resource_dir()
+    .map_err(|e| NdiErrorInfo::internal(e.to_string()))?
+    .join("ndi-renderer");
+  let _ = app;
+  Ok(root)
+}
+
+fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostProcess, NdiErrorInfo> {
+  let root = renderer_root(app)?;
+  #[cfg(target_os = "macos")]
+  let executable = root.join("runtime/Electron.app/Contents/MacOS/Electron");
+  #[cfg(target_os = "windows")]
+  let executable = root.join("runtime/electron.exe");
+  if !executable.is_file() {
+    return Err(
+      NdiErrorInfo::new(
+        NdiErrorCode::RendererUnavailable,
+        "The offscreen NDI renderer is not installed.",
+        true,
+      )
+      .hint("Run npm run ndi:prepare, then restart the desktop app."),
+    );
+  }
+  let data_root = app
+    .path()
+    .app_local_data_dir()
+    .map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
+  let profile_root = data_root.join("ndi-renderer");
+  std::fs::create_dir_all(&profile_root).map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
+  let mut child = Command::new(executable)
+    .arg(&root)
+    .env_remove("ELECTRON_RUN_AS_NODE")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .map_err(|e| NdiErrorInfo::internal(format!("Could not launch the NDI renderer: {e}")))?;
+  let mut input = child.stdin.take().expect("piped stdin");
+  let output = child.stdout.take().expect("piped stdout");
+  let errors = child.stderr.take().expect("piped stderr");
+  let mut config = serde_json::json!({
+    "kind":"config",
+    "mediaRoot":data_root.join("cow-media"), "profileRoot":profile_root,
+    "frontendRoot":root.join("frontend"),
+  });
+  #[cfg(debug_assertions)]
+  {
+    config["devUrl"] = serde_json::json!(app.config().build.dev_url.as_ref().map(|url| url.as_str()));
+  }
+  if let Err(error) = writeln!(input, "{config}") {
+    let _ = child.kill();
+    let _ = child.wait();
+    return Err(NdiErrorInfo::internal(error.to_string()));
+  }
+
+  let routes: Routes = Arc::new(Mutex::new([None, None, None]));
+  let stop = Arc::new(AtomicBool::new(false));
+  let dead = Arc::new(AtomicBool::new(false));
+  let (commands, inbox) = mpsc::channel::<String>();
+  let mut workers = Vec::new();
+
+  // Writer: commands in order, then receiver counts and the latest scene.
+  // It ends when the host drops its command sender or the pipe breaks.
+  let writer_routes = routes.clone();
+  workers.push(std::thread::spawn(move || {
+    let mut receivers = [u32::MAX; 3];
+    let mut revision = u64::MAX;
+    loop {
+      match inbox.recv_timeout(Duration::from_millis(20)) {
+        Ok(line) => {
+          if writeln!(input, "{line}").is_err() {
+            break;
+          }
+          continue;
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+      }
+      let counts: [Option<u32>; 3] = {
+        let routes = lock(&writer_routes);
+        std::array::from_fn(|i| routes[i].as_ref().map(|route| route.status.current().connection_count))
+      };
+      let mut broken = false;
+      for source in NdiSource::ALL {
+        let index = source.index();
+        match counts[index] {
+          // Resend after a reopen, which starts the window at 1 fps.
+          None => receivers[index] = u32::MAX,
+          Some(count) if count != receivers[index] => {
+            receivers[index] = count;
+            let line = serde_json::json!({"kind":"receivers","source":source,"count":count});
+            broken |= writeln!(input, "{line}").is_err();
+          }
+          Some(_) => {}
+        }
+      }
+      let update = {
+        let current = lock(&scene);
+        if current.revision == revision || current.value.is_null() {
+          None
+        } else {
+          revision = current.revision;
+          Some(serde_json::json!({"kind":"scene","scene":current.value}).to_string())
+        }
+      };
+      if let Some(update) = update {
+        broken |= writeln!(input, "{update}").is_err();
+      }
+      if broken {
+        break;
+      }
+    }
+  }));
+
+  let log_stop = stop.clone();
+  workers.push(std::thread::spawn(move || {
+    for line in BufReader::new(errors).lines() {
+      if log_stop.load(Ordering::Acquire) {
+        break;
+      }
+      if let Ok(line) = line {
+        log::debug!("NDI renderer: {}", line.chars().take(1000).collect::<String>());
+      }
+    }
+  }));
+
+  let reader_routes = routes.clone();
+  let reader_stop = stop.clone();
+  let reader_dead = dead.clone();
+  let app = app.clone();
+  workers.push(std::thread::spawn(move || {
+    let result = read_packets(BufReader::new(output), &app, &reader_routes);
+    reader_dead.store(true, Ordering::Release);
+    if reader_stop.load(Ordering::Acquire) {
+      return;
+    }
+    let message = result
+      .err()
+      .map(|e| e.to_string())
+      .unwrap_or_else(|| "The NDI renderer exited.".into());
+    for route in lock(&reader_routes).iter_mut().filter_map(Option::take) {
+      fail_route(&route, message.clone());
+    }
+  }));
+
+  Ok(HostProcess { child, commands, routes, stop, dead, workers })
+}
+
+fn fail_route(route: &CaptureContext, message: String) {
+  if route.stop.load(Ordering::Acquire) {
+    return;
+  }
+  route.status.fail(NdiErrorInfo::new(NdiErrorCode::CaptureStopped, message, true));
+  route.stop.store(true, Ordering::Release);
+  route.mailbox.close();
+}
+
+fn read_packets(
+  mut reader: impl Read,
+  app: &tauri::AppHandle,
+  routes: &Routes,
+) -> Result<(), Box<dyn std::error::Error>> {
+  loop {
+    let mut length = [0u8; 4];
+    reader.read_exact(&mut length)?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length == 0 || length > 65536 {
+      return Err("Invalid renderer packet header".into());
+    }
+    let mut header = vec![0u8; length];
+    reader.read_exact(&mut header)?;
+    let header: serde_json::Value = serde_json::from_slice(&header)?;
+    let bytes = header["bytes"].as_u64().ok_or("Missing packet size")? as usize;
+    if bytes > 3840 * 2160 * 4 {
+      return Err("Renderer packet exceeds 4K frame limit".into());
+    }
+    let source = serde_json::from_value::<NdiSource>(header["source"].clone()).ok();
+    let route = source.and_then(|source| lock(routes)[source.index()].clone());
+    let mut buffer = match (&route, header["kind"].as_str()) {
+      (Some(route), Some("video")) => route.mailbox.take_buffer(),
+      _ => Vec::new(),
+    };
+    buffer.resize(bytes, 0);
+    reader.read_exact(&mut buffer)?;
+    let kind = header["kind"].as_str();
+    // A whole-process error has no source; it ends every output.
+    if kind == Some("error") && source.is_none() {
+      return Err(header["message"].as_str().unwrap_or("Renderer error").to_string().into());
+    }
+    // A packet for an output that just closed is dropped.
+    let Some(route) = route else { continue };
+    match kind {
+      Some("video") => {
+        let width = header["width"].as_u64().ok_or("Missing width")? as u32;
+        let height = header["height"].as_u64().ok_or("Missing height")? as u32;
+        if width != route.quality.max_width
+          || height != route.quality.max_height
+          || bytes != width as usize * height as usize * 4
+        {
+          fail_route(&route, format!(
+            "The NDI renderer drew {width}x{height}, not the selected {}x{}.",
+            route.quality.max_width, route.quality.max_height
+          ));
+          continue;
+        }
+        route.mailbox.publish_owned_bgra(width, height, buffer);
+      }
+      Some("audio") => {
+        let channels = header["channels"].as_u64().ok_or("Missing channel count")? as usize;
+        let samples = header["samples"].as_u64().ok_or("Missing sample count")? as usize;
+        let rate = header["sampleRate"].as_u64().ok_or("Missing sample rate")? as u32;
+        if channels == 0
+          || channels > 8
+          || samples == 0
+          || samples > 8192
+          || bytes != channels * samples * 4
+          || !(8000..=192000).contains(&rate)
+        {
+          return Err("Invalid PCM frame".into());
+        }
+        let data = buffer
+          .chunks_exact(4)
+          .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+          .collect();
+        route.mailbox.publish_audio(AudioFrame { rate, channels: channels as u32, samples: samples as u32, data });
+      }
+      Some("playback") => {
+        let _ = app.emit(
+          "ndi://playback",
+          &serde_json::json!({"source":route.source,"payload":header["payload"]}),
+        );
+      }
+      Some("warning") => {
+        route
+          .status
+          .update(|value| value.warning = header["message"].as_str().map(str::to_string));
+      }
+      Some("error") => {
+        fail_route(&route, header["message"].as_str().unwrap_or("Renderer error").to_string());
+      }
+      _ => return Err("Unknown renderer packet".into()),
+    }
+  }
+}

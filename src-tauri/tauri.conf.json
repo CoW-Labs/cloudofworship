@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
-    "beforeDevCommand": "node scripts/fetch-ffmpeg.mjs && npm run dev",
-    "beforeBuildCommand": "node scripts/fetch-ffmpeg.mjs && npm run generate"
+    "beforeDevCommand": "node scripts/fetch-ffmpeg.mjs && node scripts/prepare-ndi-renderer.mjs && npm run dev",
+    "beforeBuildCommand": "node scripts/fetch-ffmpeg.mjs && npm run generate && node scripts/prepare-ndi-renderer.mjs --frontend"
   },
   "app": {
     "windows": [
@@ -36,7 +36,12 @@
       "capabilities": [
         {
           "identifier": "main-capability",
-          "windows": ["main", "live-output", "stage-display", "slides-output"],
+          "windows": [
+            "main",
+            "live-output",
+            "stage-display",
+            "slides-output"
+          ],
           "permissions": [
             "core:default",
             "core:webview:allow-create-webview-window",
@@ -89,7 +94,9 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["cloudofworship"]
+        "schemes": [
+          "cloudofworship"
+        ]
       }
     },
     "shell": {
@@ -108,11 +115,19 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "dmg", "deb", "appimage"],
+    "targets": [
+      "nsis",
+      "dmg",
+      "deb",
+      "appimage"
+    ],
     "createUpdaterArtifacts": true,
-    "externalBin": ["binaries/ffmpeg"],
+    "externalBin": [
+      "binaries/ffmpeg"
+    ],
     "resources": {
-      "licenses/ffmpeg.txt": "licenses/ffmpeg.txt"
+      "licenses/ffmpeg.txt": "licenses/ffmpeg.txt",
+      "ndi-renderer/": "ndi-renderer/"
     },
     "macOS": {
       "entitlements": "entitlements.plist",

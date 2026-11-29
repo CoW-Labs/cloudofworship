@@ -140,7 +140,7 @@
           variant: 'danger',
         },
       ]"
-      :is-live-window-active="windowRefs?.length > 0"
+      :is-live-window-active="windowRefs?.length > 0 || ndiOnlyActive"
     >
       <template #actions>
         <!-- One-tap Blank, exactly as the desktop header has always had it.
@@ -601,6 +601,11 @@ const editSlide = (slide: Slide) => {
 }
 
 const windowRefs = inject("windowRefs") as any[]
+const { enabled: ndiOnlyMode } = useNdiOnlyMode()
+const ndiOutputs = [useNdiBroadcast(),useNdiBroadcast("stage"),useNdiBroadcast("slides")]
+const ndiOffscreen = useNdiOffscreenOutputs()
+const ndiOnlyActive = computed(() => ndiOnlyMode.value && ndiOffscreen.enabled.value && ndiOutputs.some(({status}) => status.value.phase === "broadcasting"))
+
 
 // Live-output menu (output device, livestream link, blank). Shared with the Go
 // Live popover in AppSection so both offer the same link under the same Teams

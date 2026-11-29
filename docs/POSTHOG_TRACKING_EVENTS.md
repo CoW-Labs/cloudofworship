@@ -168,9 +168,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `STREAM_RECORDING_CHANGED` | `on` | Operator ticked or unticked "Also record this stream on this computer" in the pre-flight check | ✅ Added |
 | `STREAM_RECORDING_SAVED` | none | A local copy of a stream finished and was saved as an MP4 | ✅ Added |
 | `STREAM_RECORDING_REVEALED` | none | "Show in Finder / folder" was clicked on the recording-saved toast | ✅ Added |
-| `NDI_QUALITY_CHANGED` | `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
-| `NDI_STARTED` | `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
-| `NDI_START_FAILED` | `quality`, `error` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) | ✅ Added |
+| `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
+| `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
+| `NDI_START_FAILED` | `source`, `quality`, `error` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) | ✅ Added |
 
 ---
 

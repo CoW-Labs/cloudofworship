@@ -71,6 +71,7 @@ const isProjectionWindow = () =>
   PROJECTION_ROUTES.some((route) => window.location.pathname.startsWith(route))
 
 export default defineNuxtPlugin(() => {
+  if (window.cowNdi) return
   /**
    * Compare build identity, not release name.
    *
