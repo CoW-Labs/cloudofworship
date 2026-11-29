@@ -62,6 +62,7 @@
                 <div class="flex items-center gap-2">
                   <UBadge size="xs" label="New song" />
                   <span class="font-medium">{{ item.title }}</span>
+                  <span class="text-gray-500">· {{ item.artist || "Unknown artist" }}</span>
                   <UBadge size="xs" color="gray" :label="item.visibility === 'global' ? 'Shared globally' : 'Only our church'" />
                 </div>
                 <details class="mt-1">

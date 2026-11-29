@@ -204,7 +204,7 @@ export const usePillar = () => {
         return
       }
       if (status !== 200) {
-        notice.value = body?.message ?? "Apply didn't finish. Tap Apply again in a minute to carry on."
+        notice.value = body?.message ?? "Apply didn't finish. Tap Apply to try again."
         return
       }
 
@@ -225,7 +225,7 @@ export const usePillar = () => {
             : "The slides are in the schedule. They'll finish syncing when you're back online.",
       })
     } catch {
-      notice.value = "Apply didn't finish. Tap Apply again in a minute to carry on."
+      notice.value = "Apply didn't finish. Tap Apply to try again."
     } finally {
       busy.value = false
       progress.value = null
