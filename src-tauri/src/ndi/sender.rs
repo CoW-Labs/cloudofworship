@@ -7,13 +7,14 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use super::ffi::{
-  NdiSendCreate, NdiSendInstance, NdiVideoFrameV2, FOURCC_BGRA, FOURCC_NV12,
+  NdiSendCreate, NdiSendInstance, NdiVideoFrameV2, NdiAudioFrameV2, FOURCC_BGRA, FOURCC_NV12,
   FRAME_FORMAT_PROGRESSIVE, TIMECODE_SYNTHESIZE,
 };
 use super::pipeline::{CapturedFrame, FrameFormat, FrameMailbox};
 use super::quality::NdiQuality;
 use super::runtime::NdiRuntime;
-use super::status::{NdiErrorCode, NdiErrorInfo, NdiPhase, StatusSink, SOURCE_NAME};
+use super::source::NdiSource;
+use super::status::{NdiErrorCode, NdiErrorInfo, NdiPhase, StatusSink};
 
 pub(super) struct NdiSender {
   runtime: &'static NdiRuntime,
@@ -22,13 +23,13 @@ pub(super) struct NdiSender {
 }
 
 impl NdiSender {
-  pub(super) fn new(runtime: &'static NdiRuntime) -> Result<Self, NdiErrorInfo> {
-    let (source_name, create) = sender_configuration()?;
+  pub(super) fn new(runtime: &'static NdiRuntime, source: NdiSource) -> Result<Self, NdiErrorInfo> {
+    let (source_name, create) = sender_configuration(source)?;
     let instance = unsafe { (runtime.functions.send_create)(&create) };
     if instance.is_null() {
       return Err(NdiErrorInfo::new(
         NdiErrorCode::SenderCreateFailed,
-        "The NDI runtime could not create the CoW Live Output source.",
+        format!("The NDI runtime could not create {}.", source.name()),
         true,
       ));
     }
@@ -83,8 +84,8 @@ impl NdiSender {
   }
 }
 
-fn sender_configuration() -> Result<(CString, NdiSendCreate), NdiErrorInfo> {
-  let source_name = CString::new(SOURCE_NAME)
+fn sender_configuration(source: NdiSource) -> Result<(CString, NdiSendCreate), NdiErrorInfo> {
+  let source_name = CString::new(source.name())
     .map_err(|error| NdiErrorInfo::internal(format!("The NDI source name is invalid: {error}")))?;
   let create = NdiSendCreate {
     p_ndi_name: source_name.as_ptr(),
@@ -103,13 +104,14 @@ impl Drop for NdiSender {
 
 pub fn run_sender(
   runtime: &'static NdiRuntime,
+  source: NdiSource,
   quality: NdiQuality,
   mailbox: Arc<FrameMailbox>,
   stop: Arc<AtomicBool>,
   status: StatusSink,
   ready: SyncSender<Result<(), NdiErrorInfo>>,
 ) {
-  let result = run_sender_inner(runtime, quality, &mailbox, &stop, &status, &ready);
+  let result = run_sender_inner(runtime, source, quality, &mailbox, &stop, &status, &ready);
   if let Err(error) = result {
     let _ = ready.try_send(Err(error.clone()));
     if !stop.load(Ordering::Acquire) {
@@ -122,14 +124,15 @@ pub fn run_sender(
 
 fn run_sender_inner(
   runtime: &'static NdiRuntime,
+  source: NdiSource,
   quality: NdiQuality,
   mailbox: &FrameMailbox,
   stop: &AtomicBool,
   status: &StatusSink,
   ready: &SyncSender<Result<(), NdiErrorInfo>>,
 ) -> Result<(), NdiErrorInfo> {
-  let sender = NdiSender::new(runtime)?;
-  let mut current = mailbox.wait_first(Duration::from_secs(5), stop)?;
+  let sender = NdiSender::new(runtime, source)?;
+  let mut current = mailbox.wait_first(Duration::from_secs(25), stop)?;
   sender.send(&mut current, quality.fps)?;
   let mut frames_sent = 1_u64;
   status.update(|value| {
@@ -142,16 +145,32 @@ fn run_sender_inner(
 
   let mut last_status = Instant::now();
   while !stop.load(Ordering::Acquire) {
-    // No capture update means a static/minimized window. Re-send the current
-    // owned frame and let clock_video pace it at 30 fps.
-    mailbox.replace_with_latest(&mut current);
-    sender.send(&mut current, quality.fps)?;
-    frames_sent = frames_sent.saturating_add(1);
+    while let Some(mut audio) = mailbox.take_audio() {
+      let frame = NdiAudioFrameV2 {
+        sample_rate: audio.rate as i32, no_channels: audio.channels as i32,
+        no_samples: audio.samples as i32, timecode: TIMECODE_SYNTHESIZE,
+        p_data: audio.data.as_mut_ptr(), channel_stride_in_bytes: (audio.samples*4) as i32,
+        p_metadata: std::ptr::null(), timestamp: 0,
+      };
+      unsafe { (runtime.functions.send_audio_v2)(sender.instance, &frame) };
+    }
+    let connections = sender.connection_count();
+    let changed = mailbox.replace_with_latest(&mut current);
+    if connections > 0 || changed {
+      // Preserve constant frame cadence for connected video receivers. Without
+      // receivers, only refresh the SDK's cached frame when capture changes.
+      sender.send(&mut current, quality.fps)?;
+      frames_sent = frames_sent.saturating_add(1);
+    }
+    if connections == 0 {
+      // A clocked send is not our timer when there is nothing to submit. Keep
+      // discovery responsive without busy-spinning or feeding idle duplicates.
+      std::thread::sleep(Duration::from_millis(100));
+    }
 
     if last_status.elapsed() >= Duration::from_secs(1) {
       let age = current.captured_at.elapsed();
       let age_ms = u64::try_from(age.as_millis()).unwrap_or(u64::MAX);
-      let connections = sender.connection_count();
       status.update(|value| {
         if value.phase != NdiPhase::Error {
           value.phase = NdiPhase::Broadcasting;
@@ -161,7 +180,10 @@ fn run_sender_inner(
         value.frames_sent = frames_sent;
         value.connection_count = connections;
         value.last_frame_age_ms = Some(age_ms);
-        value.stalled = age >= Duration::from_secs(2);
+        // Native capture skips unchanged pictures. An old frame alone cannot
+        // distinguish a still slide from a frozen window; capture errors are
+        // reported by the platform delegate instead.
+        value.stalled = false;
       });
       last_status = Instant::now();
     }
@@ -176,12 +198,12 @@ mod tests {
 
   #[test]
   fn source_name_storage_outlives_the_ffi_configuration() {
-    let (source_name, configuration) = sender_configuration().unwrap();
+    let (source_name, configuration) = sender_configuration(NdiSource::Stage).unwrap();
     assert_eq!(
       unsafe { CStr::from_ptr(configuration.p_ndi_name) },
       source_name.as_c_str()
     );
-    assert_eq!(source_name.to_str().unwrap(), SOURCE_NAME);
+    assert_eq!(source_name.to_str().unwrap(), NdiSource::Stage.name());
     assert!(configuration.clock_video);
     assert!(!configuration.clock_audio);
   }

@@ -109,6 +109,7 @@
               @show-overlay="showSlideOverlay"
               @clear-overlay="clearSlideOverlay"
               @delete="(slideId: string) => deleteSlidesWithUndo([slideId])"
+              @rename="(name: string) => renameSlide(gridCardSlide(slide), name)"
               @save-slide="saveSlide(gridCardSlide(slide))"
               @save-as-template="openSaveTemplateModal(gridCardSlide(slide))"
               @bulk-selected="addToSelectedSlides(slide?.id, $event)"
@@ -3183,6 +3184,27 @@ const persistSlideOnline = useThrottleFn(
   2000,
   true
 )
+
+// Renamed from its card in the grid. Same path as any other edit. A typed name
+// is marked `customName` so later edits keep it; an empty name clears the mark
+// and the slide goes back to the name its content gives it.
+const renameSlide = (slide: Slide, name: string) => {
+  if (!slide) return
+  const reset = !name
+  if (reset && !slide.customName) return
+  if (!reset && name === slide.name && slide.customName) return
+  const renamed: Slide = {
+    ...slide,
+    customName: !reset,
+    name: reset ? "" : name,
+    updatedAt: new Date().toISOString(),
+  }
+  if (reset) renamed.name = useSlideName(renamed) || slide.name
+  appStore.updateSlideInActiveSlides(renamed)
+  if (activeSlide.value?.id === renamed.id) activeSlide.value = renamed
+  updateSlideOnline(renamed)
+  usePosthogCapture("SLIDE_RENAMED", { slideType: renamed.type, reset })
+}
 
 // Public entry point for "an edit happened": announce presence (once per
 // slide), broadcast fast, persist slow.

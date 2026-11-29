@@ -102,6 +102,7 @@ describe("chunk error recovery plugin", () => {
     )
 
     harness.trigger("Still missing")
+    harness.trigger("Another missing chunk")
     await vi.advanceTimersByTimeAsync(300)
 
     expect(harness.reload).not.toHaveBeenCalled()
@@ -112,6 +113,8 @@ describe("chunk error recovery plugin", () => {
       "chunk_load_unrecoverable",
       expect.objectContaining({ attempts: 2 })
     )
+    expect(posthogCapture).toHaveBeenCalledTimes(1)
+    expect(harness.toastAdd).toHaveBeenCalledTimes(1)
   })
 
   it("does not show recovery UI on a live output route", async () => {

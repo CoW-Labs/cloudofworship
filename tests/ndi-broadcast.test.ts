@@ -102,9 +102,60 @@ describe("NDI desktop command lifecycle", () => {
     await client.start("2160p60")
     await client.retry("1080p60")
     expect(calls).toEqual([
-      ["ndi_start", { quality: "2160p60" }],
-      ["ndi_stop", undefined],
-      ["ndi_start", { quality: "1080p60" }],
+      ["ndi_start", { quality: "2160p60", source: "live", offscreen: false }],
+      ["ndi_stop", { source: "live" }],
+      ["ndi_start", { quality: "1080p60", source: "live", offscreen: false }],
+    ])
+  })
+
+  it("routes commands and status events independently for all three sources", async () => {
+    const handlers: Array<(value: NdiStatus) => void> = []
+    const calls: unknown[] = []
+    const received = { live: vi.fn(), stage: vi.fn(), slides: vi.fn() }
+    const sources = ["live", "stage", "slides"] as const
+    const clients = sources.map((source) => createNdiCommandClient({
+      isDesktop: true,
+      async listen(_event, handler) { handlers.push(handler) },
+      async invoke<T>(command, args) {
+        calls.push([command, args])
+        return { ...status("idle"), source: args?.source } as T
+      },
+    }, received[source], source))
+    await Promise.all(clients.map((client) => client.initialize()))
+    for (const handler of Object.values(received)) handler.mockClear()
+    for (const handler of handlers) handler({ ...status("broadcasting"), source: "stage" })
+    expect(received.stage).toHaveBeenCalledOnce()
+    expect(received.live).not.toHaveBeenCalled()
+    expect(received.slides).not.toHaveBeenCalled()
+    calls.length = 0
+    await clients[1]!.retry("1080p30")
+    await clients[2]!.stop()
+    expect(calls).toEqual([
+      ["ndi_stop", { source: "stage" }],
+      ["ndi_start", { source: "stage", quality: "1080p30", offscreen: false }],
+      ["ndi_stop", { source: "slides" }],
+    ])
+  })
+
+  it("asks for the offscreen renderer only while the flag is on, read at each call", async () => {
+    const calls: unknown[] = []
+    let flag = false
+    const client = createNdiCommandClient({
+      isDesktop: true,
+      async listen() {},
+      async invoke<T>(command, args) {
+        calls.push([command, args])
+        return (command === "ndi_tiers" ? [] : status("idle")) as T
+      },
+    }, () => {}, "live", () => flag)
+    await client.start("1080p30")
+    flag = true
+    await client.start("1080p30")
+    await client.tiers()
+    expect(calls).toEqual([
+      ["ndi_start", { quality: "1080p30", source: "live", offscreen: false }],
+      ["ndi_start", { quality: "1080p30", source: "live", offscreen: true }],
+      ["ndi_tiers", { offscreen: true }],
     ])
   })
 

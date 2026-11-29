@@ -88,9 +88,9 @@
           :variant="bibleVersion?.isDownloaded ? 'secondary' : 'primary'"
           size="2xs"
           class="!px-3.5 !py-1.5 text-xs shrink-0"
-          :disabled="bibleVersion?.isDownloaded"
+          :disabled="bibleVersion?.isDownloaded || Boolean(bibleVersionLoading)"
           :loading="bibleVersionLoading === bibleVersion?.id"
-          @click="downloadBibleVersion(bibleVersion?.id)"
+          @click="saveBibleVersion(bibleVersion?.id)"
         >
           {{ bibleVersion?.isDownloaded ? "Saved" : "Save" }}
         </CowButton>
@@ -118,6 +118,7 @@
 <script setup lang="ts">
 import { useAppStore } from "~/store/app"
 const appStore = useAppStore()
+const toast = useToast()
 
 const {
   bibleVersionOptions,
@@ -128,6 +129,19 @@ const {
   bibleVersionMatches,
   searchBibleVersionIds,
 } = useBibleVersionManager()
+
+const saveBibleVersion = async (versionId: string) => {
+  try {
+    await downloadBibleVersion(versionId)
+  } catch {
+    toast.add({
+      title: `Could not save ${versionId}`,
+      description: "Check your internet connection and try again.",
+      icon: "i-bx-error",
+      color: "red",
+    })
+  }
+}
 
 populateBibleVersionOptions()
 

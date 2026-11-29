@@ -14,8 +14,8 @@ use super::{ActiveCapture, CaptureContext, CaptureStarted};
 use crate::ndi::pipeline::fit_within;
 use crate::ndi::status::{CapturePermission, NdiErrorCode, NdiErrorInfo};
 
-const LIVE_WINDOW_LABEL: &str = "live-output";
-const LIVE_WINDOW_TITLE: &str = "Cloud of Worship - Live Output";
+
+
 
 struct MacCapture {
   stream: SCStream,
@@ -36,11 +36,11 @@ impl ActiveCapture for MacCapture {
 pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiErrorInfo> {
   let window = context
     .app
-    .get_webview_window(LIVE_WINDOW_LABEL)
+    .get_webview_window(context.source.window_label())
     .ok_or_else(|| {
       NdiErrorInfo::new(
         NdiErrorCode::LiveWindowMissing,
-        "Open the live output window before starting NDI.",
+        "Open the selected output window before starting NDI.",
         true,
       )
     })?;
@@ -70,7 +70,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
   let outer_size = window.outer_size().map_err(|error| {
     NdiErrorInfo::new(
       NdiErrorCode::CaptureStartFailed,
-      format!("Could not read the live window size: {error}"),
+      format!("Could not read the output window size: {error}"),
       true,
     )
   })?;
@@ -78,6 +78,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
   let logical_width = outer_size.width as f64 / scale_factor;
   let logical_height = outer_size.height as f64 / scale_factor;
 
+  let title = context.source.window_title();
   let process_id = std::process::id() as i32;
 
   let frame_matches = |candidate: &SCWindow| {
@@ -86,10 +87,10 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
       && (frame.size.height - logical_height).abs() <= 8.0
   };
   let title_matches = |candidate: &SCWindow| {
-    candidate.title().as_deref() == Some(LIVE_WINDOW_TITLE)
+    candidate.title().as_deref() == Some(context.source.window_title())
   };
 
-  // Right after the live window is created or resized, ScreenCaptureKit's own
+  // Right after the output window is created or resized, ScreenCaptureKit's own
   // window list can still report its pre-settle title/frame for a beat, so none
   // of the match signals below line up on the first snapshot. Re-enumerate for a
   // short while before giving up, rather than failing on that first beat.
@@ -176,10 +177,10 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
         last_error = Some(
           NdiErrorInfo::new(
             NdiErrorCode::LiveWindowMissing,
-            "ScreenCaptureKit could not find the live output window.",
+            "ScreenCaptureKit could not find the selected output window.",
             true,
           )
-          .hint("If the live output window is open, check Cloud of Worship in Privacy & Security > Screen Recording, then restart the app."),
+          .hint("If the selected output window is open, check Cloud of Worship in Privacy & Security > Screen Recording, then restart the app."),
         );
       }
       None => {
@@ -200,8 +201,8 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
           NdiErrorInfo::new(
             NdiErrorCode::AmbiguousLiveWindow,
             format!(
-              "ScreenCaptureKit could not uniquely identify the live output window. \
-               Looking for {LIVE_WINDOW_TITLE:?} at {}x{}; saw: {seen}",
+              "ScreenCaptureKit could not uniquely identify the selected output window. \
+               Looking for {title:?} at {}x{}; saw: {seen}",
               logical_width.round(),
               logical_height.round()
             ),
@@ -221,7 +222,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
     Some(window) => window,
     None => {
       return Err(last_error.unwrap_or_else(|| {
-        capture_error("ScreenCaptureKit could not find the live output window.")
+        capture_error("ScreenCaptureKit could not find the selected output window.")
       }))
     }
   };
@@ -236,7 +237,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
   if target_width == 0 || target_height == 0 {
     return Err(NdiErrorInfo::new(
       NdiErrorCode::ScalingFailed,
-      "The live output window has an invalid capture size.",
+      "The selected output window has an invalid capture size.",
       true,
     ));
   }
@@ -330,7 +331,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
 
 fn appkit_window_number(window: &tauri::WebviewWindow) -> Result<isize, NdiErrorInfo> {
   let pointer = window.ns_window().map_err(|error| {
-    capture_error(format!("Could not access the native live window: {error}"))
+    capture_error(format!("Could not access the native output window: {error}"))
   })? as usize;
   let (sender, receiver) = mpsc::sync_channel(1);
   window

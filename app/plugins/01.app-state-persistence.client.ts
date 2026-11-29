@@ -6,6 +6,7 @@ import { persistAppState } from "~/utils/appStatePersistence"
  * it so a hydrating store is restored before its state is broadcast.
  */
 export default defineNuxtPlugin((nuxtApp) => {
+  if (import.meta.client && window.cowNdi) return
   const pinia = nuxtApp.$pinia as any
   pinia.use(({ store }: any) => {
     if (store.$id !== "app") return

@@ -1,9 +1,7 @@
 //! The size and frame rate tiers an NDI output can run at.
 //!
-//! NDI has no bitrate setting: the SDK compresses each frame itself and only
-//! when a receiver is connected. What an operator can choose is how big the
-//! picture is and how often it is sent. The capture never upscales, so a tier
-//! is a ceiling: a 1080p window under a 4K tier is still sent at 1080p.
+//! The offscreen renderer draws at this exact resolution and cadence,
+//! independently of physical monitors. NDI controls compression/bitrate.
 
 use serde::Serialize;
 
@@ -16,11 +14,13 @@ pub struct NdiQuality {
   pub fps: u32,
 }
 
-pub const TIERS: [NdiQuality; 4] = [
+pub const TIERS: [NdiQuality; 6] = [
   NdiQuality { id: "1080p30", max_width: 1920, max_height: 1080, fps: 30 },
   NdiQuality { id: "1080p60", max_width: 1920, max_height: 1080, fps: 60 },
   NdiQuality { id: "2160p30", max_width: 3840, max_height: 2160, fps: 30 },
   NdiQuality { id: "2160p60", max_width: 3840, max_height: 2160, fps: 60 },
+  NdiQuality { id: "720p15", max_width: 1280, max_height: 720, fps: 15 },
+  NdiQuality { id: "1080p15", max_width: 1920, max_height: 1080, fps: 15 },
 ];
 
 /// What NDI has always sent here, so an app that never picks a tier is unchanged.

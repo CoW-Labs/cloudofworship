@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::sync::{Arc, RwLock};
 use tauri::{AppHandle, Emitter};
 
-use super::quality;
+use super::{quality, source::NdiSource};
 
 pub const SOURCE_NAME: &str = "CoW Live Output";
 
@@ -36,6 +36,7 @@ pub enum NdiErrorCode {
   UnsupportedPlatform,
   UnsupportedOsVersion,
   RuntimeNotInstalled,
+  RendererUnavailable,
   RuntimeLoadFailed,
   RuntimeMissingSymbol,
   UnsupportedCpu,
@@ -98,6 +99,7 @@ impl std::error::Error for NdiErrorInfo {}
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NdiStatus {
+  pub source: NdiSource,
   pub phase: NdiPhase,
   pub source_name: String,
   pub runtime_available: bool,
@@ -114,11 +116,13 @@ pub struct NdiStatus {
   pub last_frame_age_ms: Option<u64>,
   pub stalled: bool,
   pub error: Option<NdiErrorInfo>,
+  pub warning: Option<String>,
 }
 
 impl Default for NdiStatus {
   fn default() -> Self {
     Self {
+      source: NdiSource::Live,
       phase: NdiPhase::Idle,
       source_name: SOURCE_NAME.to_string(),
       runtime_available: false,
@@ -134,7 +138,14 @@ impl Default for NdiStatus {
       last_frame_age_ms: None,
       stalled: false,
       error: None,
+      warning: None,
     }
+  }
+}
+
+impl NdiStatus {
+  pub fn for_source(source: NdiSource) -> Self {
+    Self { source, source_name: source.name().to_string(), fps: source.default_quality().fps, quality: source.default_quality().id.to_string(), ..Self::default() }
   }
 }
 
@@ -145,10 +156,10 @@ pub struct StatusSink {
 }
 
 impl StatusSink {
-  pub fn new(app: AppHandle) -> Self {
+  pub fn new(app: AppHandle, source: NdiSource) -> Self {
     Self {
       app,
-      status: Arc::new(RwLock::new(NdiStatus::default())),
+      status: Arc::new(RwLock::new(NdiStatus::for_source(source))),
     }
   }
 

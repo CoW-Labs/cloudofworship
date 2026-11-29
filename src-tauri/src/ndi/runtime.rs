@@ -1,12 +1,12 @@
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, Mutex};
 
 use libloading::Library;
 
 use super::ffi::{
   DestroyFn, InitializeFn, IsSupportedCpuFn, SendConnectionsFn, SendCreateFn, SendDestroyFn,
-  SendVideoV2Fn, VersionFn,
+  SendVideoV2Fn, SendAudioV2Fn, VersionFn,
 };
 use super::status::{NdiErrorCode, NdiErrorInfo};
 
@@ -16,6 +16,7 @@ pub struct NdiFunctions {
   pub send_create: SendCreateFn,
   pub send_destroy: SendDestroyFn,
   pub send_video_v2: SendVideoV2Fn,
+  pub send_audio_v2: SendAudioV2Fn,
   pub send_connections: SendConnectionsFn,
 }
 
@@ -36,8 +37,10 @@ impl NdiRuntime {
 }
 
 static RUNTIME: OnceLock<NdiRuntime> = OnceLock::new();
+static INITIALIZING: Mutex<()> = Mutex::new(());
 
 pub fn load() -> Result<&'static NdiRuntime, NdiErrorInfo> {
+  let _guard = INITIALIZING.lock().unwrap_or_else(|p| p.into_inner());
   cache_success(&RUNTIME, load_uncached)
 }
 
@@ -108,6 +111,7 @@ unsafe fn load_from_path(path: &Path) -> Result<NdiRuntime, NdiErrorInfo> {
     unsafe { required_symbol(&library, b"NDIlib_send_destroy\0", path)? };
   let send_video_v2: SendVideoV2Fn =
     unsafe { required_symbol(&library, b"NDIlib_send_send_video_v2\0", path)? };
+  let send_audio_v2: SendAudioV2Fn = unsafe { required_symbol(&library, b"NDIlib_send_send_audio_v2\0", path)? };
   let send_connections: SendConnectionsFn =
     unsafe { required_symbol(&library, b"NDIlib_send_get_no_connections\0", path)? };
 
@@ -142,6 +146,7 @@ unsafe fn load_from_path(path: &Path) -> Result<NdiRuntime, NdiErrorInfo> {
       send_create,
       send_destroy,
       send_video_v2,
+      send_audio_v2,
       send_connections,
     },
     path: path.to_path_buf(),

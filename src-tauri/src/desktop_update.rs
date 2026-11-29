@@ -95,11 +95,7 @@ pub async fn desktop_stage_update(
 ) -> Result<Option<String>, String> {
   main_window(&window)?;
   // Also guard native NDI callers, even if frontend status has not arrived yet.
-  let ndi_status = app.state::<crate::ndi::NdiBridge>().status();
-  if matches!(
-    ndi_status.phase,
-    crate::ndi::NdiPhase::Starting | crate::ndi::NdiPhase::Broadcasting
-  ) {
+  if app.state::<crate::ndi::NdiBridge>().is_active() {
     return Ok(None);
   }
   let state = state.inner().clone();

@@ -84,6 +84,11 @@ const postEnvelope = <T>(
   envelopeId = messageId(),
   timestamp = Date.now()
 ) => {
+  if (import.meta.client && window.cowNdi) {
+    // Rendering feedback only; the renderer never controls the operator store.
+    window.cowNdi.playback(payload)
+    return
+  }
   if (!bcInstance) {
     bcInstance = new BroadcastChannel(LIVE_CHANNEL_NAME)
   }
