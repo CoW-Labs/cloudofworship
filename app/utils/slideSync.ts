@@ -2,6 +2,7 @@ import type { Slide } from "~/types"
 import { backgroundTypes, slideTypes } from "~/utils/constants"
 import { toTransportSafeSlide } from "~/utils/mediaTransport"
 import { baseRevFor } from "~/utils/slideRev"
+import { pickSlidePosition } from "~/utils/slidePosition"
 
 /**
  * Shared shape of a slide update sent to the API.
@@ -65,3 +66,16 @@ export const slideUpdatePath = (
   scheduleId: string,
   serverId: string
 ) => `/church/${churchId}/schedules/${scheduleId}/slides/${serverId}`
+
+/**
+ * A move through the slide (verse, setlist song, page) sends only where it is.
+ * No base: it is live state, so it is never refused and never counts as an edit.
+ */
+export const toSlidePositionPayload = async (slide: Slide) =>
+  pickSlidePosition(await toTransportSafeSlide(slide))
+
+export const slidePositionPath = (
+  churchId: string,
+  scheduleId: string,
+  serverId: string
+) => `${slideUpdatePath(churchId, scheduleId, serverId)}/position`

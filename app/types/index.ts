@@ -108,6 +108,12 @@ export interface Slide {
    * `updatedAt`: the client stamps that locally on every edit.
    */
   rev?: number
+  /**
+   * When the API last moved this slide's position (verse, setlist song, page).
+   * Position is live state and never touches `rev`; an edit made from an older
+   * position cannot put it back. Server-stamped, carried on every copy.
+   */
+  positionAt?: number
   presentationObjects?: PresentationObject[] // only for presentation slides
   presentationPageIndex?: number // 0-based index of the currently displayed page
   slideMode?: "slide" | "overlay"
