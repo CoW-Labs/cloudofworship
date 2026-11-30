@@ -3,6 +3,9 @@ use std::sync::{
   Condvar, Mutex,
 };
 use std::time::{Duration, Instant};
+use std::collections::VecDeque;
+
+pub struct AudioFrame { pub rate: u32, pub channels: u32, pub samples: u32, pub data: Vec<f32> }
 
 use super::status::{NdiErrorCode, NdiErrorInfo};
 
@@ -63,9 +66,33 @@ impl MailboxState {
 pub struct FrameMailbox {
   state: Mutex<MailboxState>,
   changed: Condvar,
+  audio: Mutex<VecDeque<AudioFrame>>,
 }
 
 impl FrameMailbox {
+  pub fn take_buffer(&self) -> Vec<u8> {
+    self.state.lock().unwrap_or_else(|p|p.into_inner()).spare_buffers.pop().unwrap_or_default()
+  }
+
+  pub fn publish_owned_bgra(&self, width: u32, height: u32, pixels: Vec<u8>) {
+    let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
+    if state.closed { return; }
+    state.next_sequence=state.next_sequence.wrapping_add(1);
+    let frame=CapturedFrame {sequence:state.next_sequence,width,height,stride:width as usize*4,format:FrameFormat::Bgra,pixels,captured_at:Instant::now()};
+    if let Some(old)=state.latest.replace(frame) { state.keep_spare(old.pixels); }
+    self.changed.notify_one();
+  }
+
+  pub fn publish_audio(&self, frame: AudioFrame) {
+    let mut audio=self.audio.lock().unwrap_or_else(|p|p.into_inner());
+    if audio.len() >= 8 { audio.pop_front(); }
+    audio.push_back(frame);
+  }
+
+  pub fn take_audio(&self) -> Option<AudioFrame> {
+    self.audio.lock().unwrap_or_else(|p|p.into_inner()).pop_front()
+  }
+
   /// Publishes a packed BGRA frame.
   #[allow(dead_code)]
   pub fn publish(&self, width: u32, height: u32, stride: usize, pixels: &[u8]) {
@@ -210,10 +237,10 @@ impl FrameMailbox {
         return Err(
           NdiErrorInfo::new(
             NdiErrorCode::FirstFrameTimeout,
-            "The live output did not produce a frame within five seconds.",
+            "The selected display did not produce a frame within five seconds.",
             true,
           )
-          .hint("Make sure the live output window is visible and not minimized."),
+          .hint("Make sure the selected display window is visible and not minimized."),
         );
       }
       let wait = deadline.saturating_duration_since(now);
@@ -267,6 +294,21 @@ pub fn fit_within(width: u32, height: u32, max_width: u32, max_height: u32) -> (
 mod tests {
   use super::*;
   use std::sync::atomic::AtomicBool;
+
+  #[test]
+  fn offscreen_frames_keep_owned_buffers_and_audio_is_bounded() {
+    let mailbox=FrameMailbox::default();
+    let pixels=vec![42;16];
+    let pointer=pixels.as_ptr();
+    mailbox.publish_owned_bgra(2,2,pixels);
+    let frame=mailbox.wait_first(Duration::from_millis(1),&AtomicBool::new(false)).unwrap();
+    assert_eq!(frame.pixels.as_ptr(),pointer);
+    assert_eq!(frame.stride,8);
+    for i in 0..10 { mailbox.publish_audio(AudioFrame{rate:48000,channels:1,samples:1,data:vec![i as f32]}); }
+    assert_eq!(mailbox.take_audio().unwrap().data,vec![2.0]);
+    for _ in 0..7 { assert!(mailbox.take_audio().is_some()); }
+    assert!(mailbox.take_audio().is_none());
+  }
 
   #[test]
   fn mailbox_keeps_only_the_latest_frame() {

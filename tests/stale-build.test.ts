@@ -143,7 +143,7 @@ describe("stale build detection", () => {
     posthogCapture.mockClear()
   })
 
-  it("reports once and stops sending exceptions when the origin is ahead", async () => {
+  it("reports once and retains unrelated exceptions when the origin is ahead", async () => {
     const harness: PluginHarness = await installPlugin()
     expect(harness.filters.isBuildStale()).toBe(false)
 
@@ -157,8 +157,8 @@ describe("stale build detection", () => {
         deployed_version: DEPLOYED_VERSION,
       })
     )
-    // Crashes from code this build no longer contains are not worth a report.
-    expect(harness.filters.shouldSuppressError(new Error("anything"))).toBe(true)
+    expect(harness.filters.shouldSuppressError(new Error("anything"))).toBe(false)
+    expect(harness.filters.shouldSuppressExceptionEvent({ properties: { $exception_message: "real bug" } })).toBe(false)
   })
 
   it("treats an unreadable version as fresh rather than silencing the tab", async () => {

@@ -73,16 +73,12 @@
 
             <div v-if="showStream && showNdi" class="h-4 w-px shrink-0 bg-gray-200 dark:bg-white/10" />
 
-            <div v-if="showNdi" class="flex shrink-0 items-center gap-3">
-              <span class="flex w-[10.25rem] items-center gap-1.5 whitespace-nowrap font-semibold text-gray-900 dark:text-white">
-                <span class="h-2 w-2 shrink-0 rounded-full" :class="ndiPhaseDotClass" />
-                <span class="truncate">NDI {{ ndiPhaseLabel }}</span>
-              </span>
-              <span class="w-[7.75rem] truncate tabular-nums text-gray-500 dark:text-[#9aa3b2]">{{ ndiResolution }}</span>
-              <span class="w-[4.4rem] whitespace-nowrap tabular-nums text-gray-500 dark:text-[#9aa3b2]">
-                {{ ndiStatus.connectionCount }} receiver{{ ndiStatus.connectionCount === 1 ? "" : "s" }}
-              </span>
-            </div>
+            <NdiBroadcastReadout
+              v-for="output in activeNdiOutputs"
+              :key="output.source"
+              :label="output.label"
+              :status="output.status.value"
+            />
           </div>
         </div>
         <CowScrollFade :start="fadeStart" :end="fadeEnd" color="var(--bar-bg)" />
@@ -129,7 +125,14 @@ const { isStreaming, isRecording, isRecordOnly, stats: streamStats, status: stre
 // editor toolbars do.
 const scrollStrip = ref<HTMLElement | null>(null)
 const { start: fadeStart, end: fadeEnd } = useScrollEdgeFade(scrollStrip)
-const { status: ndiStatus } = useNdiBroadcast()
+const ndiOutputs = [
+  { source: "live", label: "Live", ...useNdiBroadcast() },
+  { source: "stage", label: "Stage", ...useNdiBroadcast("stage") },
+  { source: "slides", label: "Slides", ...useNdiBroadcast("slides") },
+]
+const activeNdiOutputs = computed(() => isTauri ? ndiOutputs.filter(({ status }) =>
+  ["starting", "broadcasting", "error"].includes(status.value.phase)
+) : [])
 
 const showStream = computed(() => isTauri && isStreaming.value)
 
@@ -177,7 +180,7 @@ watch(
 )
 
 const showNdi = computed(
-  () => isTauri && ["starting", "broadcasting"].includes(ndiStatus.value.phase)
+  () => activeNdiOutputs.value.length > 0
 )
 
 const SILENT_DB = -60
@@ -213,31 +216,6 @@ const kbpsParts = (kbps: number) =>
     ? { value: (kbps / 1000).toFixed(1), unit: " Mbps" }
     : { value: String(Math.round(kbps)), unit: " kbps" }
 
-const ndiPhaseLabel = computed(() => {
-  if (ndiStatus.value.stalled) return "broadcasting last frame"
-  return {
-    idle: "not broadcasting",
-    starting: "starting",
-    broadcasting: "broadcasting",
-    error: "needs attention",
-    unsupported: "unsupported on this system",
-  }[ndiStatus.value.phase]
-})
-
-const ndiPhaseDotClass = computed(() => ({
-  "bg-gray-400": ndiStatus.value.phase === "idle",
-  "bg-amber-500 animate-pulse": ndiStatus.value.phase === "starting",
-  "bg-green-500": ndiStatus.value.phase === "broadcasting" && !ndiStatus.value.stalled,
-  "bg-amber-500": ndiStatus.value.phase === "broadcasting" && ndiStatus.value.stalled,
-  "bg-red-500": ndiStatus.value.phase === "error",
-  "bg-gray-500": ndiStatus.value.phase === "unsupported",
-}))
-
-const ndiResolution = computed(() =>
-  ndiStatus.value.width && ndiStatus.value.height
-    ? `${ndiStatus.value.width} x ${ndiStatus.value.height} at ${ndiStatus.value.fps} fps`
-    : `Waiting for live output at ${ndiStatus.value.fps} fps`
-)
 </script>
 
 <style scoped>

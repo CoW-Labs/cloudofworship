@@ -38,7 +38,7 @@
     </div>
 
     <DisplayWindowBanner
-      v-if="!isFullScreen"
+      v-if="!isFullScreen && !isTauri"
       floating
       :label="isSlidesOutput ? 'Slides Output' : 'Live Output'"
       :active="!!primarySlide"

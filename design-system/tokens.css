@@ -24,11 +24,13 @@
   --ds-lavender-wash: #fbf7ff;
   --ds-night: #0c0f19;
   --ds-night-raised: #131723;
+  --ds-night-card: #222838;
   --ds-mist: #e6e7eb;
   --ds-ink-900: #1a1f2e;
   --ds-graphite: #3b4151;
   --ds-graphite-hover: #464d60;
   --ds-graphite-ledge: #1f232c;
+  --ds-graphite-rim: #505866;
   --ds-stage: #101010;
   --ds-snow: #f8f9fb;
   --ds-slate-600: #4b5263;
@@ -46,6 +48,7 @@
   --ds-cursor-violet: #bc7be8;
   --ds-cursor-blue: #528bfe;
   --ds-cursor-gold: #f1c778;
+  --ds-star-gold: #f6d08e;
   --ds-white: #ffffff;
   --ds-black: #000000;
   --ds-surface: var(--ds-white);

@@ -34,7 +34,7 @@ const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 // back off from here and never exceed the regular interval.
 const RETRY_BASE_MS = 10 * 60 * 1000
 // Windows that put something on a screen the congregation can see.
-const PROJECTION_WINDOW_LABELS = ["live-output", "stage-display"]
+const PROJECTION_WINDOW_LABELS = ["live-output", "stage-display", "slides-output"]
 
 // Module-level so the banner, the navbar chip and the quit handler all read
 // one source of truth.
@@ -114,12 +114,13 @@ const refreshProjectionWindow = async () => {
 
 export default function useAppUpdater() {
   const { isTauri } = useTauri()
-  const { status: ndiStatus, initialize: initializeNdi } = useNdiBroadcast()
+  const ndiOutputs = [useNdiBroadcast(), useNdiBroadcast("stage"), useNdiBroadcast("slides")]
+  const initializeNdi = () => Promise.all(ndiOutputs.map((output) => output.initialize()))
 
   const isUpdateReady = computed(() => status.value === "ready")
 
   const isNdiLive = () =>
-    ndiStatus.value.phase === "starting" || ndiStatus.value.phase === "broadcasting"
+    ndiOutputs.some(({ status }) => ["starting", "broadcasting"].includes(status.value.phase))
 
   /** Suppress the prompt while anything is on the projector. */
   const isServiceLive = () => {

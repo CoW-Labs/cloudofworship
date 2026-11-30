@@ -173,6 +173,38 @@ describe("applyLook", () => {
     expect(lookTextPercent({ w: 0.875, h: 0.22 })).toBeLessThan(60)
   })
 
+  it("clears the last template's motion, motion picture, colour and transition", () => {
+    const first = starter("verse")
+    const withMotion = {
+      ...first,
+      design: {
+        ...first.design,
+        motion: "reveal",
+        motionBackground: "/templates/old.jpg",
+        textColor: "#ff0000",
+        transition: "fade",
+      },
+    } as never
+    const plain = {
+      ...starter("verse"),
+      design: {
+        ...starter("verse").design,
+        motion: undefined,
+        motionBackground: undefined,
+        textColor: undefined,
+        transition: undefined,
+      },
+    } as never
+    const once = applyLook(verse(), withMotion)!
+    expect(once.slideStyle!.backgroundMotion).toBe("reveal")
+    const twice = applyLook(once, plain)!
+    expect(twice.slideStyle!.backgroundMotion).toBeUndefined()
+    expect(twice.slideStyle!.backgroundMotionBase).toBeUndefined()
+    expect(twice.slideStyle!.textColor).toBeUndefined()
+    expect(twice.slideStyle!.transition).toBeUndefined()
+    expect(twice.background).toBe((plain as any).design.background)
+  })
+
   it("drops every box that has no role", () => {
     const slide = applyLook(verse(), starter("poster-verse"))!
     expect(slide.slideStyle!.textBoxes).toHaveLength(2)

@@ -1,7 +1,11 @@
 mod capture;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod offscreen;
 mod pipeline;
 mod quality;
 mod status;
+mod source;
+pub use source::NdiSource;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod ffi;
@@ -27,15 +31,21 @@ pub use status::{NdiErrorInfo, NdiStatus, NdiPhase};
 use status::{CapturePermission, NdiErrorCode, StatusSink};
 
 #[derive(Clone)]
-pub struct NdiBridge {
+struct OutputBridge {
   inner: Arc<BridgeInner>,
 }
 
 struct BridgeInner {
   app: AppHandle,
+  source: NdiSource,
   operation: Mutex<()>,
   session: Mutex<Option<NdiSession>>,
   status: StatusSink,
+  /// True while this output captures its physical display window rather
+  /// than the offscreen renderer, so closing that window stops it.
+  window_mode: AtomicBool,
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  renderer: offscreen::RendererHost,
 }
 
 struct NdiSession {
@@ -45,14 +55,18 @@ struct NdiSession {
   sender_thread: Option<JoinHandle<()>>,
 }
 
-impl NdiBridge {
-  pub fn new(app: AppHandle) -> Self {
+impl OutputBridge {
+  pub fn new(app: AppHandle, source: NdiSource, #[cfg(any(target_os = "macos", target_os = "windows"))] renderer: offscreen::RendererHost) -> Self {
     Self {
       inner: Arc::new(BridgeInner {
-        status: StatusSink::new(app.clone()),
+        status: StatusSink::new(app.clone(), source),
+        source,
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        renderer,
         app,
         operation: Mutex::new(()),
         session: Mutex::new(None),
+        window_mode: AtomicBool::new(false),
       }),
     }
   }
@@ -61,8 +75,11 @@ impl NdiBridge {
     self.inner.status.current()
   }
 
+  /// `offscreen` renders in the shared helper (the `ndi-offscreen-outputs`
+  /// flag); otherwise this captures the output's own display window, which
+  /// must already be open, as NDI always did.
   #[cfg(any(target_os = "macos", target_os = "windows"))]
-  pub fn start_blocking(&self, quality: NdiQuality) -> Result<NdiStatus, NdiErrorInfo> {
+  pub fn start_blocking(&self, quality: NdiQuality, offscreen: bool) -> Result<NdiStatus, NdiErrorInfo> {
     let _operation = self
       .inner
       .operation
@@ -92,7 +109,7 @@ impl NdiBridge {
     }
 
     self.inner.status.update(|status| {
-      *status = NdiStatus::default();
+      *status = NdiStatus::for_source(self.inner.source);
       status.phase = NdiPhase::Starting;
       status.fps = quality.fps;
       status.quality = quality.id.to_string();
@@ -115,14 +132,16 @@ impl NdiBridge {
     let mailbox = Arc::new(FrameMailbox::default());
     let (ready_sender, ready_receiver) = std::sync::mpsc::sync_channel(1);
     let sender_runtime = runtime;
+    let source = self.inner.source;
     let sender_mailbox = mailbox.clone();
     let sender_stop = stop.clone();
     let sender_status = self.inner.status.clone();
     let sender_thread = match std::thread::Builder::new()
-      .name("cow-ndi-sender".to_string())
+      .name(format!("cow-ndi-{}", self.inner.source.window_label()))
       .spawn(move || {
         sender::run_sender(
           sender_runtime,
+          source,
           quality,
           sender_mailbox,
           sender_stop,
@@ -140,13 +159,21 @@ impl NdiBridge {
         }
       };
 
-    let capture = match capture::start_capture(capture::CaptureContext {
+    let context = capture::CaptureContext {
       app: self.inner.app.clone(),
+      source: self.inner.source,
       quality,
       mailbox: mailbox.clone(),
       stop: stop.clone(),
       status: self.inner.status.clone(),
-    }) {
+    };
+    self.inner.window_mode.store(!offscreen, Ordering::Release);
+    let started = if offscreen {
+      self.inner.renderer.attach(context)
+    } else {
+      capture::start_capture(context)
+    };
+    let capture = match started {
       Ok(capture) => capture,
       Err(error) => {
         stop.store(true, Ordering::Release);
@@ -161,7 +188,7 @@ impl NdiBridge {
       status.capture_permission = capture.permission.clone();
     });
 
-    let ready = match ready_receiver.recv_timeout(std::time::Duration::from_secs(6)) {
+    let ready = match ready_receiver.recv_timeout(std::time::Duration::from_secs(30)) {
       Ok(ready) => ready,
       Err(error) => Err(NdiErrorInfo::new(
           NdiErrorCode::FirstFrameTimeout,
@@ -170,6 +197,7 @@ impl NdiBridge {
       )),
     };
     if let Err(error) = ready {
+      let error = self.inner.status.current().error.unwrap_or(error);
       stop.store(true, Ordering::Release);
       mailbox.close();
       let mut handle = capture.handle;
@@ -198,7 +226,7 @@ impl NdiBridge {
   }
 
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  pub fn start_blocking(&self, _quality: NdiQuality) -> Result<NdiStatus, NdiErrorInfo> {
+  pub fn start_blocking(&self, _quality: NdiQuality, _offscreen: bool) -> Result<NdiStatus, NdiErrorInfo> {
     let error = NdiErrorInfo::new(
       NdiErrorCode::UnsupportedPlatform,
       "NDI live output is currently available only on macOS and Windows.",
@@ -268,29 +296,90 @@ fn update_permission_from_error(status: &StatusSink, error: &NdiErrorInfo) {
   }
 }
 
+/// Sessions never share a frame mailbox, sender, stop flag or operation lock.
+/// They do share one offscreen renderer process, so each extra output costs a
+/// Chromium window rather than a whole Chromium.
+#[derive(Clone)]
+pub struct NdiBridge {
+  outputs: [OutputBridge; 3],
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  renderer: offscreen::RendererHost,
+}
+
+impl NdiBridge {
+  pub fn new(app: AppHandle) -> Self {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let renderer = offscreen::RendererHost::default();
+    Self {
+      outputs: NdiSource::ALL.map(|source| OutputBridge::new(app.clone(), source, #[cfg(any(target_os = "macos", target_os = "windows"))] renderer.clone())),
+      #[cfg(any(target_os = "macos", target_os = "windows"))]
+      renderer,
+    }
+  }
+
+  fn output(&self, source: NdiSource) -> &OutputBridge { &self.outputs[source.index()] }
+
+  pub fn is_active(&self) -> bool {
+    self.outputs.iter().any(|output| matches!(output.status().phase, NdiPhase::Starting | NdiPhase::Broadcasting))
+  }
+
+  /// The operator window ends every output. A display window ends only the
+  /// output that was capturing it; offscreen outputs carry on without it.
+  pub fn stop_window(&self, label: &str) {
+    for source in NdiSource::ALL {
+      let output = self.output(source);
+      let captures_window = output.inner.window_mode.load(Ordering::Acquire) && source.window_label() == label;
+      if label == "main" || captures_window {
+        if let Err(error) = output.stop_blocking() {
+          log::warn!("Could not stop {}: {error}", source.name());
+        }
+      }
+    }
+  }
+}
+
+#[tauri::command]
+pub fn ndi_update_scene(window: tauri::WebviewWindow, state: State<'_, NdiBridge>, scene: serde_json::Value) -> Result<(), String> {
+  if window.label() != "main" { return Err("Only the operator can update NDI outputs.".into()); }
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  state.renderer.update_scene(scene);
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  let _ = (state, scene);
+  Ok(())
+}
+
 #[tauri::command]
 pub async fn ndi_start(
   state: State<'_, NdiBridge>,
   quality: Option<String>,
+  source: Option<NdiSource>,
+  offscreen: Option<bool>,
 ) -> Result<NdiStatus, NdiErrorInfo> {
-  let bridge = state.inner().clone();
-  let quality = NdiQuality::by_id(quality.as_deref());
-  tauri::async_runtime::spawn_blocking(move || bridge.start_blocking(quality))
+  let source = source.unwrap_or_default();
+  // Older clients send nothing and keep the window capture they were built for.
+  let offscreen = offscreen.unwrap_or(false);
+  let bridge = state.output(source).clone();
+  // A tier this computer can't hold falls back to the source default, even
+  // when an older client asks for it.
+  let quality = quality.as_deref().map(|id| NdiQuality::by_id(Some(id)))
+    .filter(|tier| tier_support(tier, offscreen).0)
+    .unwrap_or_else(|| source.default_quality());
+  tauri::async_runtime::spawn_blocking(move || bridge.start_blocking(quality, offscreen))
     .await
     .map_err(|error| NdiErrorInfo::internal(format!("The NDI start task failed: {error}")))?
 }
 
 #[tauri::command]
-pub async fn ndi_stop(state: State<'_, NdiBridge>) -> Result<NdiStatus, NdiErrorInfo> {
-  let bridge = state.inner().clone();
+pub async fn ndi_stop(state: State<'_, NdiBridge>, source: Option<NdiSource>) -> Result<NdiStatus, NdiErrorInfo> {
+  let bridge = state.output(source.unwrap_or_default()).clone();
   tauri::async_runtime::spawn_blocking(move || bridge.stop_blocking())
     .await
     .map_err(|error| NdiErrorInfo::internal(format!("The NDI stop task failed: {error}")))?
 }
 
 #[tauri::command]
-pub fn ndi_status(state: State<'_, NdiBridge>) -> NdiStatus {
-  state.status()
+pub fn ndi_status(state: State<'_, NdiBridge>, source: Option<NdiSource>) -> NdiStatus {
+  state.output(source.unwrap_or_default()).status()
 }
 
 #[tauri::command]
@@ -314,19 +403,61 @@ pub struct NdiTierInfo {
 
 /// Whether this computer can send `tier`.
 ///
-/// Both captures scale and convert to NV12 on the GPU, so every tier is
-/// offered. Whether a computer can *hold* 4K60 depends on its CPU (the NDI
-/// runtime compresses on it) and its network, which can't be known up front.
-fn tier_support(_tier: &NdiQuality) -> (bool, Option<String>) {
-  (true, None)
+/// Every frame is read back from Chromium as BGRA and compressed by the NDI
+/// runtime on the CPU: about 250 MB/s at 1080p30 and 2 GB/s at 4K60. Low-end
+/// church laptops (4 threads) cannot hold the larger tiers, so they are only
+/// offered where there are enough CPU threads.
+fn tier_support(tier: &NdiQuality, offscreen: bool) -> (bool, Option<String>) {
+  // Window capture scales and converts to NV12 on the GPU, so it offers
+  // every tier, as before.
+  if !offscreen {
+    return (true, None);
+  }
+  let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+  tier_support_for(tier, threads)
+}
+
+fn tier_support_for(tier: &NdiQuality, threads: usize) -> (bool, Option<String>) {
+  let needed = match (tier.max_height >= 2160, tier.fps >= 60) {
+    (true, true) => 12,
+    (true, false) => 8,
+    (false, true) => 6,
+    (false, false) => 0,
+  };
+  if threads >= needed {
+    (true, None)
+  } else {
+    (false, Some(format!("Needs at least {needed} CPU threads. This computer has {threads}.")))
+  }
+}
+
+#[cfg(test)]
+mod tier_tests {
+  use super::*;
+
+  #[test]
+  fn large_tiers_need_more_cpu_threads() {
+    let tier = |id| NdiQuality::by_id(Some(id));
+    for id in ["720p15", "1080p15", "1080p30"] {
+      assert!(tier_support_for(&tier(id), 2).0, "{id} must work everywhere");
+    }
+    assert!(!tier_support_for(&tier("1080p60"), 4).0);
+    assert!(tier_support_for(&tier("1080p60"), 6).0);
+    assert!(!tier_support_for(&tier("2160p30"), 6).0);
+    assert!(tier_support_for(&tier("2160p30"), 8).0);
+    assert!(!tier_support_for(&tier("2160p60"), 8).0);
+    assert!(tier_support_for(&tier("2160p60"), 12).0);
+    assert!(tier_support_for(&tier("2160p60"), 4).1.unwrap().contains("12"));
+  }
 }
 
 #[tauri::command]
-pub fn ndi_tiers() -> Vec<NdiTierInfo> {
+pub fn ndi_tiers(offscreen: Option<bool>) -> Vec<NdiTierInfo> {
+  let offscreen = offscreen.unwrap_or(false);
   quality::TIERS
     .iter()
     .map(|tier| {
-      let (available, reason) = tier_support(tier);
+      let (available, reason) = tier_support(tier, offscreen);
       NdiTierInfo { tier: *tier, available, reason }
     })
     .collect()

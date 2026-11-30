@@ -71,6 +71,7 @@ const isProjectionWindow = () =>
   PROJECTION_ROUTES.some((route) => window.location.pathname.startsWith(route))
 
 export default defineNuxtPlugin(() => {
+  if (window.cowNdi) return
   /**
    * Compare build identity, not release name.
    *
@@ -169,9 +170,6 @@ export default defineNuxtPlugin(() => {
   }
 
   const onStale = (deployedVersion: string) => {
-    // Exceptions thrown by code this build no longer contains are noise: the
-    // fix has already shipped, the frames point at chunks the origin deleted,
-    // and there is nothing anyone can act on. Dropped from here on.
     markBuildStale()
 
     if (detectedAt) return
@@ -218,8 +216,7 @@ export default defineNuxtPlugin(() => {
         ? payload?.buildId
         : payload?.releaseVersion ?? payload?.appVersion
       // Only a confirmed mismatch counts. A missing or unreadable version must
-      // never mark a tab stale: that would silence its error reports for the
-      // rest of the session over a deploy that forgot to write the file.
+      // never mark a tab stale over a deploy that forgot to write the file.
       if (!deployedVersion || deployedVersion === runningVersion) return
       const release = payload?.releaseVersion
       // A rebuild between releases keeps the release name, and "Version 1.1.5

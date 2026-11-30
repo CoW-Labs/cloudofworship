@@ -18,7 +18,8 @@
     "test:media-1gb": "COW_MEDIA_1GB_TEST=1 vitest run tests/local-media-storage.contract.test.ts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "ndi:prepare": "node scripts/prepare-ndi-renderer.mjs"
   },
   "dependencies": {
     "@bachs/js": "^0.2.0",

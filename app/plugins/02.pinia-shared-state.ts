@@ -12,6 +12,7 @@ import { synchronizeStore, type SharedStateMessage } from "~/utils/sharedStateSy
  * ahead of the Pinia module plugin itself, leaving `nuxtApp.$pinia` undefined.
  */
 export default defineNuxtPlugin((nuxtApp) => {
+  if (import.meta.client && window.cowNdi) return
   const pinia = nuxtApp.$pinia as any
   pinia.use(({ store, options }: any) => {
     if (options?.share?.enable === false) return

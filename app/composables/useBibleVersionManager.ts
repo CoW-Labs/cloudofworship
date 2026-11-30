@@ -4,6 +4,7 @@ import type { BibleVersion } from "~/types"
 import { bibleVersionObjects } from "~/utils/constants"
 import { bibleVersionCountries } from "~/utils/flags"
 import { safeDBOperation } from "~/composables/useIndexedDB"
+import posthog from "posthog-js"
 
 /**
  * Composable for managing Bible versions.
@@ -50,8 +51,7 @@ export const useBibleVersionManager = () => {
   const downloadBibleVersion = async (bibleVersionId: string) => {
     const online = useOnline()
     if (!online.value) {
-      console.warn(`Skipping download of ${bibleVersionId}: offline`)
-      return
+      throw new Error("No internet connection")
     }
 
     const tempBibleVersionRecord = (version: string, data: any) => ({
@@ -62,6 +62,7 @@ export const useBibleVersionManager = () => {
     })
 
     bibleVersionLoading.value = bibleVersionId
+    downloadProgress.value = "0"
     try {
       let bibleResponse = await useDetailedFetch(
         await bibleVersionAssetUrl(bibleVersionId),
@@ -69,6 +70,13 @@ export const useBibleVersionManager = () => {
       )
       bibleResponse = await bibleResponse.json()
       await safeDBOperation((d) => d.bibleAndHymns.put(tempBibleVersionRecord(bibleVersionId, bibleResponse)))
+    } catch (error) {
+      posthog.capture?.("bible_version_download_failed", {
+        version_id: bibleVersionId,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+        online: online.value,
+      })
+      throw error
     } finally {
       bibleVersionLoading.value = false
       await populateBibleVersionOptions()

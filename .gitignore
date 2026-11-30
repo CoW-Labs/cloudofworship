@@ -48,3 +48,7 @@ docs/*_FIX*.md
 docs/kit-*-template.html
 skills/documentation-skills.md
 public/large_assets/
+
+# Offscreen Chromium runtime and generated frontend, prepared for desktop builds
+src-tauri/ndi-renderer/runtime/
+src-tauri/ndi-renderer/frontend/
