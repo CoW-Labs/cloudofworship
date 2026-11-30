@@ -23,6 +23,7 @@ export interface NdiErrorInfo {
   message: string
   hint?: string | null
   helpUrl?: string | null
+  detail?: string | null
   recoverable: boolean
 }
 
@@ -92,6 +93,7 @@ const asErrorInfo = (error: unknown): NdiErrorInfo => {
       message: String(value.message || "NDI could not start."),
       hint: value.hint,
       helpUrl: value.helpUrl,
+      detail: value.detail,
       recoverable: value.recoverable ?? true,
     }
   }
@@ -293,6 +295,8 @@ export const useNdiBroadcast = (source: NdiSource = "live") => {
           quality: quality.value,
           error: info.code,
           errorMessage: info.message.slice(0, 300),
+          // Helper exit code and last stderr lines when the NDI renderer died.
+          ...(info.detail ? { errorDetail: info.detail.slice(0, 600) } : {}),
         })
       }
       throw info
