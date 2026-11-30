@@ -325,6 +325,16 @@ fn read_packets(
   app: &tauri::AppHandle,
   routes: &Routes,
 ) -> Result<(), Box<dyn std::error::Error>> {
+  // electron.exe is a GUI program, and Windows writes a bare "\r\n" to the
+  // piped stdout before any script runs. Drop it so the first packet length is
+  // read from the right place; any other first bytes are kept as the length.
+  #[cfg(windows)]
+  let mut reader = {
+    let mut start = [0u8; 2];
+    reader.read_exact(&mut start)?;
+    let kept = if &start == b"\r\n" { Vec::new() } else { start.to_vec() };
+    std::io::Cursor::new(kept).chain(reader)
+  };
   loop {
     let mut length = [0u8; 4];
     reader.read_exact(&mut length)?;
