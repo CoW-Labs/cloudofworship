@@ -1,7 +1,7 @@
 // Loads the Google tag so Google Ads can measure conversions (e.g. signups)
 // from campaigns run on app.cloudofworship.com. Not loaded on localhost so
 // dev traffic never pollutes conversion data.
-const GOOGLE_ADS_TAG_ID = "AW-18593474794"
+const GOOGLE_ADS_TAG_ID = "AW-18595666411"
 
 export default defineNuxtPlugin(() => {
   const isLocal =

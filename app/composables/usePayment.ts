@@ -166,6 +166,7 @@ export const usePayment = () => {
               if (status === 'succeeded') {
                 DodoPayments.Checkout.close()
                 usePosthogCapture('PAYMENT_SUCCESSFUL', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo' })
+                useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount / 100, currency: planDetails.currency, transactionId: checkoutReference })
 
                 // Confirm subscription with backend and refresh church state immediately
                 try {
@@ -361,6 +362,7 @@ export const usePayment = () => {
         usePosthogCapture('PAYMENT_SUCCESSFUL', {
           plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs',
         })
+        useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: checkoutReference })
 
         awaitingConfirmation.value = true
         const status = await confirmBachsCheckout(checkoutReference)
@@ -396,6 +398,7 @@ export const usePayment = () => {
           usePosthogCapture('PAYMENT_SUCCESSFUL', {
             plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs',
           })
+          useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: checkoutReference })
           activate()
           return
         }
@@ -590,6 +593,7 @@ export const usePayment = () => {
             plan, amount: planDetails.amount, currency: planDetails.currency,
             reference: txRef, status: transaction?.status, provider: 'paystack',
           })
+          useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: txRef })
           successPlanName.value = planDetails.name
           showSuccessModal.value = true
           onSuccess?.(txRef)
