@@ -4,8 +4,8 @@
       <div
         v-for="slide in built.slides"
         :key="slide.id"
-        class="relative aspect-video overflow-hidden rounded"
-        style="container-type: inline-size"
+        class="relative w-full overflow-hidden rounded"
+        style="aspect-ratio: 16 / 9; container-type: inline-size"
       >
         <DeferredSlidePreview
           eager
