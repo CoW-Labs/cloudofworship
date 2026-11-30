@@ -105,6 +105,10 @@ fn frame(format: FrameFormat, width: u32, height: u32, shade: u8) -> CapturedFra
 }
 
 fn run(format: FrameFormat, width: u32, height: u32, fps: u32, seconds: u32) {
+  run_source(super::source::NdiSource::Live, format, width, height, fps, seconds)
+}
+
+fn run_source(source: super::source::NdiSource, format: FrameFormat, width: u32, height: u32, fps: u32, seconds: u32) {
   let runtime = runtime::load().expect("NDI runtime");
   let library = runtime.library();
   let find_create: FindCreateFn = unsafe { *library.get(b"NDIlib_find_create_v2\0").unwrap() };
@@ -117,7 +121,7 @@ fn run(format: FrameFormat, width: u32, height: u32, fps: u32, seconds: u32) {
   let recv_capture: RecvCaptureFn = unsafe { *library.get(b"NDIlib_recv_capture_v2\0").unwrap() };
   let recv_free: RecvFreeVideoFn = unsafe { *library.get(b"NDIlib_recv_free_video_v2\0").unwrap() };
 
-  let sender = NdiSender::new(runtime).expect("sender");
+  let sender = NdiSender::new(runtime, source).expect("sender");
 
   // Find our own source, then receive from it.
   let finder = unsafe {
@@ -131,7 +135,7 @@ fn run(format: FrameFormat, width: u32, height: u32, fps: u32, seconds: u32) {
     let sources = unsafe { find_sources(finder, &mut count) };
     for i in 0..count as usize {
       let name = unsafe { CStr::from_ptr((*sources.add(i)).name) };
-      if name.to_string_lossy().contains("CoW Live Output") {
+      if name.to_string_lossy().ends_with(&format!("({})", source.name())) {
         source_name = Some(name.to_owned());
       }
     }
@@ -208,15 +212,28 @@ fn run(format: FrameFormat, width: u32, height: u32, fps: u32, seconds: u32) {
   drop(sender);
 
   println!(
-    "{width}x{height} {fps} fps {:?}: sent {total} frames in {elapsed:.2}s = {:.1} fps (need {fps}), \
+    "{} {width}x{height} {fps} fps {:?}: sent {total} frames in {elapsed:.2}s = {:.1} fps (need {fps}), \
      {late} late sends, slowest {:?}; receiver got {:.1} fps; CPU {:.0}% of one core \
      (sender and loopback receiver together)",
+    source.name(),
     format,
     total as f64 / elapsed,
     slowest,
     received_frames as f64 / elapsed,
     cpu / elapsed * 100.0,
   );
+}
+
+/// Requires the installed NDI runtime and local discovery. Each source has its
+/// own connected receiver, so this exercises three independent SDK encoders.
+#[test]
+#[ignore]
+fn three_sources_with_connected_receivers() {
+  std::thread::scope(|scope| {
+    for source in super::source::NdiSource::ALL {
+      scope.spawn(move || run_source(source, FrameFormat::Nv12, 1920, 1080, source.default_quality().fps, 3));
+    }
+  });
 }
 
 #[test]

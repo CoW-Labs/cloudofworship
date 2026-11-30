@@ -7,6 +7,7 @@
     <!-- WINDOW ACTIONS — hidden until the mouse is on this screen, so nothing
          sits over the stage display while the band is reading it. -->
     <div
+      v-if="!isTauri"
       class="window-actions absolute right-3 top-3 z-20"
       :class="{ 'menu-open': windowMenuOpen }"
     >

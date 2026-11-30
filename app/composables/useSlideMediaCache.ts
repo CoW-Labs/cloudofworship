@@ -453,6 +453,9 @@ export default function useSlideMediaCache() {
     slide: Slide,
     opts: RehydrateOptions = {}
   ): Promise<{ slide: Slide; pendingKeys: string[] }> => {
+    // The offscreen renderer receives URLs resolved on the operator computer.
+    // Its isolated IndexedDB cannot resolve native local-media keys itself.
+    if (typeof window !== "undefined" && window.cowNdi) return {slide,pendingKeys:[]}
     const allowDownload = opts.allowDownload ?? false
     const fingerprint = mediaSourceFingerprint(slide)
     const pending: PendingCollector = {

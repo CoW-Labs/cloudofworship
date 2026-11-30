@@ -22,7 +22,7 @@ use crate::ndi::quality::NdiQuality;
 use crate::ndi::status::{CapturePermission, NdiErrorCode, NdiErrorInfo, StatusSink};
 use std::sync::{atomic::AtomicBool, Arc};
 
-const LIVE_WINDOW_LABEL: &str = "live-output";
+
 
 #[derive(Clone)]
 struct CaptureFlags {
@@ -107,7 +107,7 @@ impl GraphicsCaptureApiHandler for WindowsFrameHandler {
       self.flags.mailbox.close();
       self.flags.status.fail(NdiErrorInfo::new(
         NdiErrorCode::CaptureStopped,
-        "Windows stopped capturing the live output window.",
+        "Windows stopped capturing the selected output window.",
         true,
       ));
     }
@@ -155,18 +155,18 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
 
   let webview = context
     .app
-    .get_webview_window(LIVE_WINDOW_LABEL)
+    .get_webview_window(context.source.window_label())
     .ok_or_else(|| {
       NdiErrorInfo::new(
         NdiErrorCode::LiveWindowMissing,
-        "Open the live output window before starting NDI.",
+        "Open the selected output window before starting NDI.",
         true,
       )
     })?;
   let hwnd = webview.hwnd().map_err(|error| {
     NdiErrorInfo::new(
       NdiErrorCode::LiveWindowMissing,
-      format!("Could not access the native live window: {error}"),
+      format!("Could not access the native output window: {error}"),
       true,
     )
   })?;
@@ -174,7 +174,7 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
   if !window.is_valid() {
     return Err(NdiErrorInfo::new(
       NdiErrorCode::LiveWindowMissing,
-      "The live output window is not available for capture.",
+      "The selected output window is not available for capture.",
       true,
     ));
   }

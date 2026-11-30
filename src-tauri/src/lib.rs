@@ -217,13 +217,10 @@ pub fn run() {
           bridge.stop_audio_meter();
         });
       }
-      if window.label() == "live-output" && matches!(event, WindowEvent::Destroyed) {
+      if matches!(event, WindowEvent::Destroyed) {
         let bridge = window.state::<ndi::NdiBridge>().inner().clone();
-        tauri::async_runtime::spawn_blocking(move || {
-          if let Err(error) = bridge.stop_blocking() {
-            log::warn!("failed to stop NDI after the live window closed: {error}");
-          }
-        });
+        let label = window.label().to_string();
+        tauri::async_runtime::spawn_blocking(move || bridge.stop_window(&label));
       }
     })
     .invoke_handler(tauri::generate_handler![
@@ -234,6 +231,7 @@ pub fn run() {
       desktop_update::desktop_cancel_update,
       desktop_update::desktop_install_update,
       ndi::ndi_start,
+      ndi::ndi_update_scene,
       ndi::ndi_stop,
       ndi::ndi_status,
       ndi::ndi_open_capture_settings,
@@ -253,6 +251,12 @@ pub fn run() {
       stream::stream_plan,
       stream::stream_check_youtube
     ])
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(|handle, event| {
+      if matches!(event, tauri::RunEvent::Exit) {
+        // Stop render helpers synchronously before the runtime shuts down.
+        handle.state::<ndi::NdiBridge>().stop_window("main");
+      }
+    });
 }

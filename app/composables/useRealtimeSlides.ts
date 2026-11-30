@@ -19,6 +19,7 @@ import useSlideUploadProgress from "~/composables/useSlideUploadProgress"
 import { applyPendingState } from "~/composables/usePendingSlideState"
 import { hasCloudMedia, stayedBehindFromSync } from "~/utils/pendingUpload"
 import { baseRevFor, forgetOwnSlideRev } from "~/utils/slideRev"
+import { applySlidePosition, pickSlidePosition } from "~/utils/slidePosition"
 import { hasSlideConflict } from "~/composables/useSlideResync"
 
 interface RealtimeSlidesOptions {
@@ -270,7 +271,10 @@ export const useRealtimeSlides = (options: RealtimeSlidesOptions = {}) => {
           const candidate = appStore.activeSlides.find(
             (slide) => slideMatchesId(slide, slideId, data._id)
           )
-          if (candidate && (
+          // A position move is live state, not an edit: it lands even while
+          // this window holds a draft or an open conflict for the slide.
+          const positionOnly = data.positionOnly === true
+          if (!positionOnly && candidate && (
             hasSlideConflict(candidate._id) ||
             await getPendingSlideDraft(candidate.scheduleId, candidate.id)
           )) return
@@ -278,7 +282,31 @@ export const useRealtimeSlides = (options: RealtimeSlidesOptions = {}) => {
             (slide) => slideMatchesId(slide, slideId, data._id)
           )
 
-          if (slideIndex !== -1) {
+          if (slideIndex !== -1 && positionOnly) {
+            const existing = appStore.activeSlides[slideIndex]!
+            // The acknowledged move carries the server's stamp. Never go back
+            // to an older one, and never let a speculative copy set it.
+            const incomingAt = typeof data.positionAt === 'number' ? data.positionAt : undefined
+            if (incomingAt !== undefined && typeof existing.positionAt === 'number' &&
+              incomingAt < existing.positionAt) return
+            const position = pickSlidePosition(data as Slide)
+            const mergedSlide = applySlidePosition(existing, {
+              ...position,
+              ...(incomingAt !== undefined ? { positionAt: incomingAt } : {}),
+            })
+            const nextSlides = [...appStore.activeSlides]
+            nextSlides.splice(slideIndex, 1, mergedSlide)
+            appStore.setActiveSlides(nextSlides)
+            options.onSlideUpdated?.(mergedSlide, data.updatedByName)
+            if (appStore.isSlideLive(mergedSlide.id)) {
+              projectLiveSlide(mergedSlide, { keepShape: true })
+            }
+            if (appStore.currentState.activeOverlaySlide?.id === mergedSlide.id) {
+              const overlaySlide = applyOverlaySettings(mergedSlide)
+              appStore.setActiveOverlaySlide(overlaySlide)
+              useBroadcastOverlayPost(appWideActions.showSlideOverlay, overlaySlide)
+            }
+          } else if (slideIndex !== -1) {
             const updatedSlide = { ...data } as Slide
             delete (updatedSlide as any).updatedBy
             delete (updatedSlide as any).updatedByName

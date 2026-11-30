@@ -15,6 +15,9 @@ import { cameraSlideName } from "~/utils/camera"
 const useSlideName = (slide: Slide) => {
   const appStore = useAppStore()
 
+  // A name someone typed outlives edits to the slide's content and style.
+  if (slide?.customName && slide.name?.trim()) return slide.name
+
   switch (slide?.type) {
     case slideTypes.media:
       return (slide?.data as ExtendedFileT)?.name

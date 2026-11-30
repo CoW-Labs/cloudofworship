@@ -26,6 +26,19 @@ pub struct NdiVideoFrameV2 {
   pub timestamp: i64,
 }
 
+#[repr(C)]
+pub struct NdiAudioFrameV2 {
+  pub sample_rate: c_int,
+  pub no_channels: c_int,
+  pub no_samples: c_int,
+  pub timecode: i64,
+  pub p_data: *mut f32,
+  pub channel_stride_in_bytes: c_int,
+  pub p_metadata: *const c_char,
+  pub timestamp: i64,
+}
+pub type SendAudioV2Fn = unsafe extern "C" fn(NdiSendInstance, *const NdiAudioFrameV2);
+
 pub const FOURCC_BGRA: c_int = 0x4152_4742;
 pub const FOURCC_NV12: c_int = 0x3231_564E;
 pub const FRAME_FORMAT_PROGRESSIVE: c_int = 1;
@@ -47,6 +60,9 @@ mod tests {
   #[test]
   #[cfg(target_pointer_width = "64")]
   fn ndi_struct_layout_matches_the_64_bit_c_abi() {
+    assert_eq!(std::mem::size_of::<NdiAudioFrameV2>(), 56);
+    assert_eq!(std::mem::offset_of!(NdiAudioFrameV2, p_data), 24);
+    assert_eq!(std::mem::offset_of!(NdiAudioFrameV2, channel_stride_in_bytes), 32);
     assert_eq!(std::mem::size_of::<NdiSendCreate>(), 24);
     assert_eq!(std::mem::align_of::<NdiSendCreate>(), 8);
     assert_eq!(std::mem::offset_of!(NdiSendCreate, clock_video), 16);

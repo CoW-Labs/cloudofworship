@@ -56,13 +56,8 @@ export const IGNORED_ERROR_FRAGMENTS = [
  * Set by `plugins/build-freshness.client.ts` once this tab has confirmed the
  * origin is serving a newer build than the one it is running.
  *
- * Everything such a tab throws is unactionable. The code is not in the
- * repository any more, so the "fix" has already shipped; the frames point at
- * chunks the origin deleted on deploy, so they cannot be symbolicated; and the
- * fingerprint changes with every build, so each stale client opens a fresh
- * issue that looks like a new regression. Three of those cost an afternoon
- * before this flag existed. The tab reports `stale_build_detected` instead,
- * which is the one fact worth knowing about it.
+ * Staleness is diagnostic context, not proof that every exception is fixed.
+ * Continue reporting unrelated errors so real failures are not hidden.
  *
  * Deliberately one-way: a tab that has fallen behind does not catch up without
  * a reload, and a reload resets this.
@@ -93,7 +88,6 @@ export const shouldSuppressError = (error: unknown) => {
   // it; those rejections are the operator's own request arriving late.
   if (isDatabaseWiping() && isDatabaseClosedError(err?.name)) return true
 
-  if (buildIsStale) return true
   if (!err) return false
   return Boolean(
     (err.message && IGNORED_ERROR_MESSAGES.has(err.message)) ||
@@ -128,8 +122,6 @@ export const shouldSuppressExceptionEvent = (event: any) => {
   if (text && isHandledChunkLoadError(text)) return true
 
   if (isDatabaseWiping() && isDatabaseClosedError(text)) return true
-
-  if (buildIsStale) return true
 
   if (message && IGNORED_ERROR_MESSAGES.has(message)) return true
 

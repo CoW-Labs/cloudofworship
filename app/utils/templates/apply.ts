@@ -291,6 +291,17 @@ export const applyLook = (slide: Slide, template: Template): Slide | null => {
       : { ...rest, source: from.source, fontSizePercent: designedPercent(box) }
   })
   const boxes = [...mainBoxes, ...carried]
+  // What an earlier template left behind. designStyle only sets these when the
+  // new template has them, so a plain template would otherwise keep the last
+  // one's motion, its motion picture (which the projector shows in place of the
+  // new background), text colour and transition.
+  const {
+    backgroundMotion: _motion,
+    backgroundMotionBase: _motionBase,
+    textColor: _textColor,
+    transition: _transition,
+    ...keptStyle
+  } = slide.slideStyle ?? {}
   return {
     ...slide,
     backgroundType: template.design.backgroundType,
@@ -298,7 +309,7 @@ export const applyLook = (slide: Slide, template: Template): Slide | null => {
     backgroundVideoKey: null,
     backgroundImageKey: null,
     slideStyle: {
-      ...slide.slideStyle,
+      ...keptStyle,
       ...designStyle(template.design),
       textBoxes: boxes,
     },

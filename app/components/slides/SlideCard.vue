@@ -12,7 +12,7 @@
         'pair-drop-candidate': isPairCandidate && !isPairDropTarget,
       },
     ]"
-    :draggable="!selectable && !isLocked"
+    :draggable="!selectable && !isLocked && !isRenaming"
     @contextmenu.prevent="!isLocked && moreActionsMenuRef?.open()"
     @dragstart="onSlideDragStart"
     @dragend="onSlideDragEnd"
@@ -81,20 +81,6 @@
           class="overlay-gradient absolute inset-0"
           :class="{ 'border-4 border-primary': selected }"
         ></div>
-        <div
-          class="texts flex items-start gap-2 text-white absolute top-1 right-2 left-2"
-        >
-          <h4 class="font-medium ws-nowrap mt-2 text-left text-xs">
-            {{ useShortSlideName(slide) }}
-          </h4>
-          <SlideChip
-            :slide-type="slide?.type"
-            :slide-mode="slide?.slideMode"
-            class="mt-1"
-            dark-mode
-          />
-        </div>
-
         <!-- Dropping another slide on a camera pairs the two (or, on a pair's
              card, puts it in place of the camera's partner). -->
         <div
@@ -134,6 +120,45 @@
         </div>
       </button>
     </CowTooltip>
+
+    <!-- NAME + CHIP — outside the card's button so the name can turn into an
+         input. Clicks on the empty space pass through to the card; a click on
+         the name renames the slide, putting the input on its own line and the
+         chip on the next. -->
+    <div
+      class="texts pointer-events-none absolute top-1 right-2 left-2 z-[6] flex flex-wrap items-start gap-x-2 text-white"
+    >
+      <input
+        v-if="isRenaming"
+        ref="renameInputRef"
+        v-model="renameValue"
+        type="text"
+        maxlength="120"
+        aria-label="Slide name"
+        class="pointer-events-auto basis-full min-w-0 mt-1 rounded-md bg-black/60 px-1.5 py-1 text-xs font-medium text-white outline-none ring-1 ring-white/40 focus:ring-white"
+        @keydown.enter.prevent="commitRename"
+        @keydown.esc.prevent="cancelRename"
+        @blur="commitRename"
+        @click.stop
+        @dblclick.stop
+        @mousedown.stop
+      />
+      <h4
+        v-else
+        class="pointer-events-auto font-medium ws-nowrap mt-2 text-left text-xs"
+        :class="{ 'cursor-text': canRename }"
+        @click.stop="onNameClick"
+        @dblclick.stop="onCardDoubleClick"
+      >
+        {{ useShortSlideName(slide) }}
+      </h4>
+      <SlideChip
+        :slide-type="slide?.type"
+        :slide-mode="slide?.slideMode"
+        class="mt-1"
+        dark-mode
+      />
+    </div>
 
     <!-- STAYED BEHIND label, bottom left, once nothing is uploading. The device
          that owns the files can send them again; nobody else has them. A real
@@ -364,7 +389,50 @@ const emit = defineEmits([
   "click",
   "take-live",
   "pair-drop",
+  "rename",
 ])
+
+// ── Rename from the card ─────────────────────────────────────────────────────
+// Clicking the name swaps it for an input. Enter or leaving the field saves;
+// Escape puts the old name back. Only a real change reaches the parent.
+const isRenaming = ref(false)
+const renameValue = ref("")
+// The name when the field opened. If something renames the slide while the
+// field is open, leaving it untouched must not put this old name back.
+let nameAtRenameStart = ""
+const renameInputRef = ref<HTMLInputElement | null>(null)
+const canRename = computed(() => !props.selectable && !isLocked.value)
+
+const onNameClick = () => {
+  if (!canRename.value) return onCardClick()
+  clearPendingClick()
+  nameAtRenameStart = props.slide?.name || ""
+  renameValue.value = nameAtRenameStart
+  isRenaming.value = true
+  usePosthogCapture("SLIDE_RENAME_OPENED", { slideType: props.slide?.type })
+  nextTick(() => {
+    renameInputRef.value?.focus()
+    renameInputRef.value?.select()
+  })
+}
+
+const commitRename = () => {
+  if (!isRenaming.value) return
+  isRenaming.value = false
+  const name = renameValue.value.trim()
+  // Emptying the field hands naming back to the slide's content.
+  if (!name) {
+    if (props.slide?.customName) emit("rename", "")
+    return
+  }
+  if (name !== nameAtRenameStart && name !== props.slide?.name) {
+    emit("rename", name)
+  }
+}
+
+const cancelRename = () => {
+  isRenaming.value = false
+}
 
 // A double-click is two clicks and then a dblclick. In the grid a click opens
 // the slide in the editor, so without this a double-click would open it AND take

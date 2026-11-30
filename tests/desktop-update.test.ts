@@ -60,6 +60,17 @@ describe("desktop update scheduling", () => {
     })
   })
 
+  it.each(["stage", "slides"])("does not download while the %s NDI output broadcasts", async (source) => {
+    vi.stubGlobal("useNdiBroadcast", (selected = "live") => ({
+      status: ref({ phase: selected === source ? "broadcasting" : "idle" }), initialize: vi.fn(),
+    }))
+    const { default: useAppUpdater } = await import("~/composables/useAppUpdater")
+    const updater = useAppUpdater()
+    await updater.checkForUpdate()
+    expect(mocks.invoke).not.toHaveBeenCalled()
+    expect(updater.showBanner.value).toBe(false)
+  })
+
   it("ignores a live slide restored from the last session when nothing is projecting", async () => {
     const { default: useAppUpdater } = await import("~/composables/useAppUpdater")
     // Persisted state says a slide is live, but no projection window exists.

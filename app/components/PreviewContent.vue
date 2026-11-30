@@ -109,6 +109,7 @@
               @show-overlay="showSlideOverlay"
               @clear-overlay="clearSlideOverlay"
               @delete="(slideId: string) => deleteSlidesWithUndo([slideId])"
+              @rename="(name: string) => renameSlide(gridCardSlide(slide), name)"
               @save-slide="saveSlide(gridCardSlide(slide))"
               @save-as-template="openSaveTemplateModal(gridCardSlide(slide))"
               @bulk-selected="addToSelectedSlides(slide?.id, $event)"
@@ -3222,6 +3223,87 @@ const persistSlideOnline = useThrottleFn(
   true
 )
 
+// A move through a slide (next verse, another song in a setlist, a page) is
+// live state. It is saved on its own route with no base and no revision, so it
+// can never be refused, never opens the conflict dialog, and never makes
+// another window's draft look stale. The last move to arrive wins.
+const notePositionAt = (slide: Slide, positionAt?: number) => {
+  if (typeof positionAt !== "number") return
+  const stored = appStore.activeSlidesById.get(slide.id)
+  if (stored) stored.positionAt = positionAt
+  if (activeSlide.value?.id === slide.id) activeSlide.value.positionAt = positionAt
+  slide.positionAt = positionAt
+}
+
+const broadcastSlidePosition = (slide: Slide) => {
+  if (!online.value || isMediaVideoSlide(slide)) return
+  broadcastSlideUpdate("update-slide", {
+    ...pickSlidePosition(slide),
+    positionAt: slide.positionAt,
+    positionOnly: true,
+    id: slide.id,
+    _id: slide._id,
+    slideId: slide.id,
+  })
+}
+
+const persistSlidePosition = useThrottleFn(
+  async (slide: Slide) => {
+    const activeChurchId = authStore.user?.churchId
+    if (!activeChurchId || !slide?._id || !online.value) return
+    try {
+      await runSlideSave(slide._id, async () => {
+        const { data, error } = await useAPIFetch<Slide>(
+          slidePositionPath(activeChurchId, slide.scheduleId, slide._id!),
+          { method: "PUT", body: await toSlidePositionPayload(slide) }
+        )
+        if (!error.value) {
+          notePositionAt(slide, data.value?.positionAt)
+          broadcastSlidePosition(slide)
+          appStore.setLastSynced(new Date().toISOString())
+        } else if (isNotFoundError(error.value)) {
+          appStore.removeActiveSlide(slide)
+        } else if (!isNetworkError(error.value)) {
+          reportSlideUpdateFailure(slide, error.value, false)
+        }
+      })
+    } catch (error) {
+      reportSlideUpdateFailure(slide, error, false)
+    }
+  },
+  500,
+  true
+)
+
+const moveSlidePosition = (slide: Slide) => {
+  // Any server snapshot already in flight predates this move.
+  slideEditGeneration += 1
+  // Peers see it at once; the acknowledged copy follows with `positionAt`.
+  broadcastSlidePosition(slide)
+  void persistSlidePosition(slide)
+}
+
+// Renamed from its card in the grid. Same path as any other edit. A typed name
+// is marked `customName` so later edits keep it; an empty name clears the mark
+// and the slide goes back to the name its content gives it.
+const renameSlide = (slide: Slide, name: string) => {
+  if (!slide) return
+  const reset = !name
+  if (reset && !slide.customName) return
+  if (!reset && name === slide.name && slide.customName) return
+  const renamed: Slide = {
+    ...slide,
+    customName: !reset,
+    name: reset ? "" : name,
+    updatedAt: new Date().toISOString(),
+  }
+  if (reset) renamed.name = useSlideName(renamed) || slide.name
+  appStore.updateSlideInActiveSlides(renamed)
+  if (activeSlide.value?.id === renamed.id) activeSlide.value = renamed
+  updateSlideOnline(renamed)
+  usePosthogCapture("SLIDE_RENAMED", { slideType: renamed.type, reset })
+}
+
 // Public entry point for "an edit happened": announce presence (once per
 // slide), broadcast fast, persist slow.
 const updateSlideOnline = (
@@ -3434,7 +3516,8 @@ const onUpdateSlide = (slide: Slide, meta?: SlideUpdateMeta) => {
   makeSlideActive(updatedSlide)
   if (meta?.navigation) activeVerseNavigation.remember()
 
-  updateSlideOnline(updatedSlide)
+  if (meta?.navigation) moveSlidePosition(updatedSlide)
+  else updateSlideOnline(updatedSlide)
   updateLiveOutput(updatedSlide)
 
   if (
@@ -3771,9 +3854,10 @@ const gotoAction = async (
     else activeVerseNavigation.remember()
     appStore.updateSlideInActiveSlides(updatedSlide)
     updateLiveOutput(activeSlide.value)
-    // Regular verse navigation is live runtime state and skips IndexedDB.
-    // Explicit version changes opt into durability after their lookup succeeds.
-    updateSlideOnline(activeSlide.value, { durable: options.durable === true })
+    // Regular verse navigation is live position state: its own save, no
+    // revision. An explicit version change is an edit and stays durable.
+    if (options.durable) updateSlideOnline(activeSlide.value)
+    else moveSlidePosition(activeSlide.value)
   }
 }
 

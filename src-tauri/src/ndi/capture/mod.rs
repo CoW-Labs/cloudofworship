@@ -24,6 +24,7 @@ pub struct CaptureStarted {
 
 pub struct CaptureContext {
   pub app: AppHandle,
+  pub source: super::source::NdiSource,
   pub quality: NdiQuality,
   pub mailbox: Arc<FrameMailbox>,
   pub stop: Arc<AtomicBool>,

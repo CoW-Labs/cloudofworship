@@ -138,8 +138,19 @@ const { appInfo, fetchAppInfo } = useAppInfo()
 const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
+const { hasAccessToFeature } = useSubscription()
+const { enabled: ndiOnlySetting } = useNdiOnlyMode()
+// Stage, Slides and NDI-only Go Live are behind `ndi-offscreen-outputs`.
+// Off, NDI is Live only and captures the open live window, as it always did.
+const ndiOffscreen = useNdiOffscreenOutputs()
+const ndiOnly = computed(() => ndiOnlySetting.value && ndiOffscreen.enabled.value)
 const ndiBroadcast = useNdiBroadcast()
+const ndiStageBroadcast = useNdiBroadcast("stage")
+const ndiSlidesBroadcast = useNdiBroadcast("slides")
+const { enabled: ndiStageEnabled } = useNdiOutputPreference("stage")
+const { enabled: ndiSlidesEnabled } = useNdiOutputPreference("slides")
 const streamOutput = useStreamOutput()
+useNdiSceneBridge()
 // Track stream status app-wide (not only while Live Stream Settings is open), so
 // the Go Live controls always show whether the stream is live.
 onMounted(() => streamOutput.initialize())
@@ -267,9 +278,9 @@ provide("windowRefs", windowRefs)
 // ineligible. useLiveOutputControl reads nothing else to decide it.
 const localOutputPresent = useLocalOutputPresence()
 watch(
-  windowRefs,
-  (refs) => {
-    localOutputPresent.value = (refs?.length ?? 0) > 0
+  [windowRefs, () => ndiBroadcast.status.value.phase, () => ndiSlidesBroadcast.status.value.phase],
+  ([refs, livePhase, slidesPhase]) => {
+    localOutputPresent.value = (refs?.length ?? 0) > 0 || livePhase === "broadcasting" || slidesPhase === "broadcasting"
   },
   { immediate: true }
 )
@@ -504,6 +515,15 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   }
 
   let browserLiveOpening: Promise<void> | undefined
+  if (isTauri && ndiOnly.value && !willStreamOnGoLive()) {
+    if (!appStore.currentState.settings.ndiEnabled && !ndiStageEnabled.value && !ndiSlidesEnabled.value) {
+      useToast().add({title:"Enable an NDI output in Live Stream Settings first",icon:"i-ph-info",color:"amber"})
+    } else await startConfiguredNdiOutputs()
+    pendingStreamGoLive = false
+    skipStreamThisGoLive = false
+    usePosthogCapture("GO_LIVE_BUTTON_CLICKED", { outputMode: "ndi" })
+    return
+  }
   if (isTauri) {
     await openTauriLiveWindow()
   } else {
@@ -528,6 +548,9 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
 
 emitter.on("close-live-window", async () => {
   await streamOutput.stop()
+  if (ndiOnly.value) {
+    await Promise.all([ndiBroadcast.stop(),ndiStageBroadcast.stop(),ndiSlidesBroadcast.stop()])
+  }
   await closeAllWindows()
   usePosthogCapture("CLOSE_LIVE_WINDOW_BUTTON_CLICKED")
 })
@@ -1173,23 +1196,22 @@ const setCachedVideosURL = async () => {
 // WINDOW MANAGEMENT CODE STARTS HERE
 
 // Tauri window management for desktop app
-async function startNdiForLiveWindow() {
-  if (!appStore.currentState.settings.ndiEnabled) return
-  try {
-    await ndiBroadcast.start()
-  } catch (error: any) {
-    console.warn("NDI live output could not start:", error)
-    useToast().add({
-      title: "The live window opened without NDI",
-      description:
-        error?.message || "Open Live Stream Settings for details and retry options.",
-      icon: "i-bx-info-circle",
-      color: "amber",
-    })
-  }
+async function startConfiguredNdiOutputs() {
+  const offscreen = ndiOffscreen.check()
+  const outputs = [
+    { enabled: appStore.currentState.settings.ndiEnabled, broadcast: ndiBroadcast },
+    { enabled: offscreen && ndiStageEnabled.value && hasAccessToFeature("open-stage-display"), broadcast: ndiStageBroadcast },
+    { enabled: offscreen && ndiSlidesEnabled.value, broadcast: ndiSlidesBroadcast },
+  ]
+  await Promise.all(outputs.filter((output) => output.enabled).map(async ({ broadcast }) => {
+    try { await broadcast.start() }
+    catch (error: any) {
+      useToast().add({ title: "An NDI output could not start", description: error?.message, icon: "i-bx-info-circle", color: "amber" })
+    }
+  }))
 }
 
-// Mirrors startNdiForLiveWindow: when the operator has turned on "stream when I go live"
+// Mirrors startConfiguredNdiOutputs: when the operator has turned on "stream when I go live"
 // and entered a key, start the broadcast once
 // the live window is open (it is captured by window ID; see useStreamOutput).
 function willStreamOnGoLive() {
@@ -1274,9 +1296,10 @@ async function trackTauriLiveWindow(liveWindow: any) {
       console.log("Live window closed")
       try {
         await streamOutput.stop()
-        await ndiBroadcast.stop()
+        // Window-capture NDI has nothing left to capture once the window goes.
+        if (!ndiOffscreen.check()) await ndiBroadcast.stop()
       } catch (error) {
-        console.warn("NDI cleanup after live window close failed:", error)
+        console.warn("Stream or NDI cleanup after live window close failed:", error)
       } finally {
         windowRefs.value = []
         tauriLiveWindowCloseListenerBound = false
@@ -1302,7 +1325,7 @@ async function restoreExistingTauriLiveWindow() {
     if (!existingLiveWindow) return
 
     await trackTauriLiveWindow(existingLiveWindow)
-    await startNdiForLiveWindow()
+    await startConfiguredNdiOutputs()
   } catch (error) {
     console.warn("Could not restore the existing live window:", error)
   }
@@ -1402,7 +1425,7 @@ async function openTauriLiveWindow() {
     if (existingLiveWindow) {
       await trackTauriLiveWindow(existingLiveWindow)
       await existingLiveWindow.setFocus()
-      await startNdiForLiveWindow()
+      await startConfiguredNdiOutputs()
       if (willStreamOnGoLive()) {
         await existingLiveWindow.setFullscreen(true).catch(console.error)
       }
@@ -1520,7 +1543,7 @@ async function openTauriLiveWindow() {
         )
       }
       await trackTauriLiveWindow(liveWindow)
-      await startNdiForLiveWindow()
+      await startConfiguredNdiOutputs()
     })
   } catch (error) {
     console.error("Error opening Tauri window:", error)
@@ -1574,7 +1597,7 @@ async function closeAllWindows() {
     )
     if (existingLiveWindow) {
       try {
-        await ndiBroadcast.stop()
+        if (!ndiOffscreen.check()) await ndiBroadcast.stop()
         await existingLiveWindow.close()
       } catch (error) {
         console.log("Window already closed or error closing:", error)
@@ -1593,7 +1616,7 @@ async function closeAllWindows() {
     })
   }
   windowRefs.value = []
-  // The slides-only display belongs to the live session, so it ends with it.
+  // The physical slides window belongs to the local projection session.
   await closeSlidesOutput()
 }
 
@@ -2150,7 +2173,7 @@ onMounted(async () => {
 
   const { isTauri } = useTauri()
   if (isTauri) {
-    await ndiBroadcast.initialize()
+    await Promise.all([ndiBroadcast.initialize(), ndiStageBroadcast.initialize(), ndiSlidesBroadcast.initialize()])
     await restoreExistingTauriLiveWindow()
     bindTauriLiveWindowLifecycle()
     displayHotplug.start()

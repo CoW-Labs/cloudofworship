@@ -67,10 +67,52 @@ const clearAttempts = () => {
   } catch {}
 }
 
+/** Longest the refresh below may hold up the reload. */
+const REFRESH_TIMEOUT_MS = 5_000
+
+/**
+ * Overwrite this browser's cached copy of the chunk that failed, and of the
+ * chunks it imports, before reloading.
+ *
+ * Every `/_nuxt/*` response used to carry `max-age=31536000, immutable`, 404s
+ * included. A chunk that 404'd once (a deploy-window race, a stale tab) was
+ * kept as a 404 for a year, so each reload replayed it from disk and the
+ * church saw a white screen on every visit, on any network. Cloudflare now
+ * sends `no-store` on those 404s, but browsers that already hold one keep it
+ * until something refetches with `cache: "reload"`. Chromium names only the
+ * module it was asked to import, while the 404 may be any of its imports, so
+ * the direct imports are refreshed too.
+ */
+const refreshFailedChunk = async (message: string) => {
+  const url = message.match(/https?:\/\/\S+?\/_nuxt\/[\w-]+\.js/)?.[0]
+  if (!url || new URL(url).origin !== window.location.origin) return
+
+  const refresh = (target: string) =>
+    fetch(target, { cache: "reload", credentials: "same-origin" })
+
+  const work = (async () => {
+    const res = await refresh(url)
+    if (!res.ok) return
+    const source = await res.text()
+    const imports = new Set(
+      Array.from(source.matchAll(/["']\.\/([\w-]+\.js)["']/g), (m) =>
+        new URL(m[1]!, url).href
+      )
+    )
+    await Promise.allSettled(Array.from(imports, refresh))
+  })()
+
+  await Promise.race([
+    work.catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, REFRESH_TIMEOUT_MS)),
+  ])
+}
+
 export default defineNuxtPlugin((nuxtApp) => {
   let reloadScheduled = false
   let sawChunkError = false
   let waitingForOnline = false
+  let reportedUnrecoverable = false
 
   // A clean run means whatever went wrong is behind us. Without this, one
   // failure would count against an unrelated failure days later in the same tab.
@@ -102,6 +144,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     const attempts = readAttempts()
 
     if (attempts.length >= MAX_ATTEMPTS) {
+      if (reportedUnrecoverable) return
+      reportedUnrecoverable = true
       posthog.capture?.("chunk_load_unrecoverable", {
         chunk_error: message,
         attempts: attempts.length,
@@ -112,9 +156,9 @@ export default defineNuxtPlugin((nuxtApp) => {
       if (!window.location.pathname.startsWith("/live")) {
         nuxtApp.runWithContext(() => {
           useToast().add({
-            title: "Some features could not load",
+            title: "Part of the app would not load",
             description:
-              "The app was updated while this tab was open and reloading has not fixed it. Close the tab and open Cloud of Worship again.",
+              "Reloading has not fixed it. Check your internet, then reload. Still stuck? Try another browser.",
             icon: "i-bx-error",
             color: "amber",
             // Nuxt UI v2: 0 disables auto-dismiss. This is the only prompt the
@@ -123,8 +167,9 @@ export default defineNuxtPlugin((nuxtApp) => {
             actions: [
               {
                 label: "Reload anyway",
-                click: () => {
+                click: async () => {
                   clearAttempts()
+                  await refreshFailedChunk(message)
                   window.location.reload()
                 },
               },
@@ -138,7 +183,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     reloadScheduled = true
     markChunkRecoveryClaimed()
 
-    setTimeout(() => {
+    setTimeout(async () => {
+      await refreshFailedChunk(message)
       writeAttempts([...attempts, Date.now()])
       // Batched captures were being lost to the reload that follows: PostHog
       // showed exceptions with no recovery event, and recovery events with no

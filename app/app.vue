@@ -1,11 +1,12 @@
 <template>
   <div class="app-root dark:bg-gray-900">
     <NuxtLoadingIndicator
+      v-if="!isNdiRenderer"
       color="repeating-linear-gradient(to right, #A855F7 0%, #8946C9 50%, #A855F7 100%)"
     />
     <NuxtLayout :app-version="appVersion">
       <NuxtPage />
-      <CowToast>
+      <CowToast v-if="!isNdiRenderer">
         <template #title="{ title }">
           <img
             v-if="title === 'Still not convinced?'"
@@ -32,6 +33,7 @@
 import mitt from "mitt"
 import { useAppStore } from "~/store/app"
 
+const isNdiRenderer = import.meta.client && !!window.cowNdi
 const nuxtApp = useNuxtApp()
 const emitter = mitt()
 const appStore = useAppStore()
@@ -60,6 +62,7 @@ const warmOfflineRoutes = async () => {
 }
 
 onMounted(() => {
+  if (isNdiRenderer) return
   initializeTauri()
 
   if ("serviceWorker" in navigator) {
