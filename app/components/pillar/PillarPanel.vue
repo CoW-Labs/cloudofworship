@@ -65,18 +65,22 @@
                   <span class="text-gray-500">· {{ item.artist || "Unknown artist" }}</span>
                   <UBadge size="xs" color="gray" :label="item.visibility === 'global' ? 'Shared globally' : 'Only our church'" />
                 </div>
-                <details class="mt-1">
-                  <summary class="cursor-pointer text-xs text-gray-500">Lyrics</summary>
-                  <p class="mt-1 whitespace-pre-wrap text-xs">{{ item.lyrics }}</p>
-                </details>
+                <PillarSlides :item="item">
+                  <details class="mt-1">
+                    <summary class="cursor-pointer text-xs text-gray-500">Lyrics</summary>
+                    <p class="mt-1 whitespace-pre-wrap text-xs">{{ item.lyrics }}</p>
+                  </details>
+                </PillarSlides>
               </template>
               <template v-else>
                 <p>
                   <span class="font-medium">{{ item.song.title }}</span>
                   <span class="text-gray-500"> · {{ item.position.label }}</span>
                 </p>
-                <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-gray-500">{{ item.song.lyrics }}</p>
-                <p v-if="item.song.partial" class="text-xs text-gray-400">First lines only. The full song is added when you apply.</p>
+                <PillarSlides :item="item">
+                  <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-gray-500">{{ item.song.lyrics }}</p>
+                  <p v-if="item.song.partial" class="text-xs text-gray-400">First lines only. The full song is added when you apply.</p>
+                </PillarSlides>
               </template>
             </div>
             <UButton block label="Apply" :loading="busy" :disabled="busy" @click="apply" />
@@ -118,6 +122,7 @@ import { computed, nextTick, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { useAppStore } from "~/store/app"
 import { splitPaste } from "~/utils/pillar"
+import PillarSlides from "./PillarSlides.vue"
 
 const MAX_MESSAGE_CHARS = 2000
 const MAX_ATTACHMENTS = 3

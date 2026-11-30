@@ -97,3 +97,35 @@ export async function completeWhenSaved(
   }
   return result
 }
+
+export type PreviewSong = { title: string; artist?: string | null; lyrics: string }
+
+/**
+ * The slides a preview card shows, built by `pages` (the app's own song slide
+ * builder, one slide per page). A new song shows every slide it will make; a
+ * library song only its first, because only its opening lines arrive before
+ * Apply claims it. The placement of a new song draws nothing, since that
+ * song's slides are on its own card. `null` means show the text instead.
+ */
+export async function previewSlidesFor<S>(
+  item: any,
+  pages: (song: PreviewSong) => S[] | Promise<S[]>
+): Promise<{ slides: S[]; firstOnly: boolean } | null> {
+  let song: PreviewSong | null = null
+  let firstOnly = false
+  if (item?.kind === "newSong") {
+    song = { title: item.title, artist: item.artist, lyrics: item.lyrics }
+  } else if (item?.kind === "addSong" && item.song?.lyrics && !item.song.ref) {
+    song = { title: item.song.title, artist: item.song.artist, lyrics: item.song.lyrics }
+    firstOnly = !!item.song.partial
+  }
+  if (!song?.lyrics) return null
+
+  try {
+    const built = await pages(song)
+    if (!built?.length) return null
+    return { slides: firstOnly ? built.slice(0, 1) : built, firstOnly }
+  } catch {
+    return null
+  }
+}

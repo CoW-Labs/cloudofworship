@@ -5,6 +5,7 @@ import {
   createEventStreamReader,
   insertionIndex,
   PASTE_ATTACHMENT_THRESHOLD,
+  previewSlidesFor,
   slidesToAdd,
   splitPaste,
 } from "~/utils/pillar"
@@ -112,5 +113,44 @@ describe("completeWhenSaved", () => {
       missing: ["s1"],
     })
     expect(complete).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("previewSlidesFor", () => {
+  // Stands in for the app's slide builder: one slide per page of lyrics.
+  const pages = vi.fn((song: { lyrics: string }) => song.lyrics.split("\n\n").map((page, i) => ({ id: `page_${i}`, contents: [page] }) as any))
+
+  it("shows every slide a new song will make, built from the lyrics Apply will save", async () => {
+    const item = { kind: "newSong", title: "Lantern on the Hill", artist: "Our Choir", lyrics: "page one\n\npage two\n\npage three" }
+
+    const result = await previewSlidesFor(item, pages)
+
+    expect(pages).toHaveBeenCalledWith({ title: "Lantern on the Hill", artist: "Our Choir", lyrics: item.lyrics })
+    expect(result).toEqual({ slides: [expect.objectContaining({ contents: ["page one"] }), expect.anything(), expect.anything()], firstOnly: false })
+  })
+
+  it("shows only the first slide of a library song, since only its opening lines arrive before Apply", async () => {
+    const item = { kind: "addSong", song: { title: "Way Maker", artist: "Sinach", lyrics: "opening lines\n\nmore", partial: true } }
+
+    expect(await previewSlidesFor(item, pages)).toEqual({ slides: [expect.objectContaining({ contents: ["opening lines"] })], firstOnly: true })
+  })
+
+  it("shows every slide of the church's own song, whose full lyrics are in the preview", async () => {
+    const item = { kind: "addSong", song: { title: "Our Anthem", artist: "Choir", lyrics: "one\n\ntwo", isOwn: true } }
+
+    expect((await previewSlidesFor(item, pages))?.slides).toHaveLength(2)
+  })
+
+  it("draws nothing for the placement of a new song, whose slides are on its own card", async () => {
+    const item = { kind: "addSong", song: { ref: "new-1", title: "Lantern on the Hill", isNew: true } }
+
+    expect(await previewSlidesFor(item, pages)).toBeNull()
+  })
+
+  it("falls back to the text when the slides can't be built", async () => {
+    const item = { kind: "newSong", title: "Broken", artist: null, lyrics: "x" }
+
+    expect(await previewSlidesFor(item, () => { throw new Error("no settings yet") })).toBeNull()
+    expect(await previewSlidesFor(item, () => [])).toBeNull()
   })
 })
