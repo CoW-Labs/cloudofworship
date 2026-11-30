@@ -5,6 +5,7 @@ import { safeDBGet } from './useIndexedDB'
 // import songsObj from '../public/songs.json'
 import useURLFriendlyString from './useURLFriendlyString'
 import { SECTION_LABEL } from '~/utils/songTranslation'
+import { splitSongIntoVerses } from '~/utils/songVerses'
 
 const addIdToReturnedSongs = (songs: Array<Song>) => {
   return songs?.map((song) => ({
@@ -58,51 +59,9 @@ const useSong = async (
     }
     // console.log('song', song)
 
-    // If [song] param, comes as an object, begin division process immediately
-    // Divide songs into verses
-    const verses = []
-    let tempVerse = ''
-    let lineCount = 0
-    // const lyricLines = song.lyrics?.replaceAll('\n\n', '\n')?.replaceAll('\n \n', '\n')?.split('\n')
-    const lyricLines = song.lyrics?.replaceAll('\n \n', '\n\n')?.split('\n')
-
-    for (let i = 0; i < lyricLines.length; i++) {
-      let line = lyricLines[i]
-
-      // Clean up line
-      line = line?.replaceAll("â", "'").replaceAll('solo: ', '')?.replaceAll(' ??? ', '')?.replaceAll(' ?? ', '')?.replaceAll('[force-verse-break]', '')
-
-      // if line is empty, pick new line and start new verse
-      if (line?.trim() === '') {
-        verses.push(tempVerse?.replace('\n\n', ''))
-        lineCount = 0
-        tempVerse = ''
-        continue
-      }
-
-      tempVerse += `${line}\n`
-      lineCount += 1
-
-      if (tempVerse.includes('\n\n')) {
-        verses.push(tempVerse?.replace('\n\n', ''))
-        lineCount = 0
-        tempVerse = ''
-        continue
-      }
-
-      if (lineCount === linesPerDisplay) {
-        verses.push(tempVerse?.replace('\n\n', ''))
-        lineCount = 0
-        tempVerse = ''
-        // }
-      }
-
-      if ((lyricLines.length - i) === 1) {
-        verses.push(tempVerse?.replace('\n\n', ''))
-      }
-    }
-
-    song.verses = verses?.filter(verse => verse !== '')
+    // Divide the lyrics into pages (see splitSongIntoVerses)
+    // A song without lyrics throws here and is reported as not found, as before.
+    song.verses = splitSongIntoVerses(song.lyrics as string, linesPerDisplay)
     return song
   } catch (err) {
     // console.log(err)

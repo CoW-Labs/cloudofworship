@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { remapChunkIndex, splitVerseByLines } from "~/composables/useHymn"
+import { splitSongIntoVerses } from "~/utils/songVerses"
 
 /**
  * Changing "lines per slide" must keep the operator on the line they are
@@ -7,40 +8,8 @@ import { remapChunkIndex, splitVerseByLines } from "~/composables/useHymn"
  * both chunkers: splitVerseByLines (hymns) and useSong's verse builder (songs).
  */
 
-// useSong's chunking loop, kept in sync with app/composables/useSong.ts
-const songVerses = (lyrics: string, linesPerDisplay: number): string[] => {
-  const verses: string[] = []
-  let tempVerse = ""
-  let lineCount = 0
-  const lyricLines = lyrics.replaceAll("\n \n", "\n\n").split("\n")
-
-  for (let i = 0; i < lyricLines.length; i++) {
-    const line = lyricLines[i] as string
-    if (line?.trim() === "") {
-      verses.push(tempVerse?.replace("\n\n", ""))
-      lineCount = 0
-      tempVerse = ""
-      continue
-    }
-    tempVerse += `${line}\n`
-    lineCount += 1
-    if (tempVerse.includes("\n\n")) {
-      verses.push(tempVerse?.replace("\n\n", ""))
-      lineCount = 0
-      tempVerse = ""
-      continue
-    }
-    if (lineCount === linesPerDisplay) {
-      verses.push(tempVerse?.replace("\n\n", ""))
-      lineCount = 0
-      tempVerse = ""
-    }
-    if (lyricLines.length - i === 1) {
-      verses.push(tempVerse?.replace("\n\n", ""))
-    }
-  }
-  return verses.filter((verse) => verse !== "")
-}
+// useSong's split, so these tests follow the real chunking.
+const songVerses = splitSongIntoVerses
 
 const firstLineOf = (chunk?: string) =>
   chunk?.split("\n")?.filter(Boolean)?.[0]
@@ -69,20 +38,21 @@ describe("remapChunkIndex — songs", () => {
 
   it("follows the reader when slides get bigger", () => {
     expect(firstLineOf(at2[remapChunkIndex(at1, 6, at2)])).toBe("line 7")
-    // 8 chunks → 2 chunks: the old code indexed past the end and blanked the slide
+    // 8 chunks → 2 chunks: the old code indexed past the end and blanked the slide.
+    // At 6 per slide the 8 lines split evenly, [1-4] [5-8], so line 8 is on the second.
     expect(remapChunkIndex(at1, 7, at6)).toBe(at6.length - 1)
-    expect(firstLineOf(at6[remapChunkIndex(at1, 7, at6)])).toBe("line 7")
+    expect(at6[remapChunkIndex(at1, 7, at6)]).toContain("line 8")
   })
 
   it("respects stanza breaks, which chunk independently of the line count", () => {
     const multi = ["a1", "a2", "a3", "", "b1", "b2", "b3", "b4", "b5"].join("\n")
     const m1 = songVerses(multi, 1)
     const m2 = songVerses(multi, 2) // [a1 a2] [a3] [b1 b2] [b3 b4] [b5]
-    const m4 = songVerses(multi, 4) // [a1 a2 a3] [b1..b4] [b5]
+    const m4 = songVerses(multi, 4) // [a1 a2 a3] [b1 b2 b3] [b4 b5]
 
     expect(firstLineOf(m1[remapChunkIndex(m2, 3, m1)])).toBe("b3")
     expect(firstLineOf(m4[remapChunkIndex(m2, 3, m4)])).toBe("b1")
-    expect(firstLineOf(m4[remapChunkIndex(m1, 7, m4)])).toBe("b5")
+    expect(m4[remapChunkIndex(m1, 7, m4)]).toContain("b5")
   })
 })
 
