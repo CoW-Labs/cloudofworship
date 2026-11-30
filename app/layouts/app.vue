@@ -516,7 +516,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   let browserLiveOpening: Promise<void> | undefined
   if (isTauri && ndiOnly.value && !willStreamOnGoLive()) {
     if (!appStore.currentState.settings.ndiEnabled && !ndiStageEnabled.value && !ndiSlidesEnabled.value) {
-      useToast().add({title:"Enable an NDI output in Live Stream Settings first",icon:"i-ph-info",color:"amber"})
+      useToast().add({title:"Enable an NDI output in NDI / Live Stream Settings first",icon:"i-ph-info",color:"amber"})
     } else await startConfiguredNdiOutputs()
     pendingStreamGoLive = false
     skipStreamThisGoLive = false
@@ -1272,7 +1272,7 @@ function offerStreamWindowPicker(reason: string | null) {
 function showYoutubeStartError(error: string | null) {
   useToast().add({
     title: "Live window opened, but streaming didn't start",
-    description: error || "Open Live Stream Settings to check the stream.",
+    description: error || "Open NDI / Live Stream Settings to check the stream.",
     icon: "i-bx-info-circle",
     color: "amber",
   })
