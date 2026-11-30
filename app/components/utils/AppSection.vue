@@ -286,7 +286,7 @@ const goLiveMenuItems = computed(() => [
           label: "Go live and stream",
           desc: hasKey.value
             ? "Opens the live display and streams it"
-            : "Add your stream key in Live Stream Settings first",
+            : "Add your stream key in NDI / Live Stream Settings first",
           icon: "i-ph-broadcast",
           svgIcon: undefined,
           disabled: props.isLiveWindowActive,

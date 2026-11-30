@@ -50,7 +50,7 @@
             "
             @click="activeTab = tab.name"
           >
-            {{ tab?.name }}
+            {{ tab?.label || tab?.name }}
           </button>
         </div>
         <div
@@ -65,7 +65,7 @@
             <h3
               class="shrink-0 font-semibold text-lg mb-4 text-gray-900 dark:text-white"
             >
-              {{ activeTab }}
+              {{ activeTabLabel }}
             </h3>
             <div class="min-h-0 flex-1 overflow-clip">
               <Transition name="fade-sm">
@@ -137,12 +137,14 @@ const { fetchUserSettings, saveSettingsLocally, debouncedSaveSettings } =
   useUserSettings()
 const settingsModalOpen = ref(props.isOpen)
 const { isTauri } = useTauri()
-const tabs = computed(() => [
+// `name` is the tab's id: openSettings callers pass it and SETTINGS_TAB_SWITCHED
+// reports it, so a rename changes only `label` and keeps that history whole.
+const tabs = computed<{ name: string; label?: string; active: boolean }[]>(() => [
   { name: "Account/Profile Settings", active: false },
   { name: "Subscription Settings", active: false },
   { name: "Display Settings", active: false },
   ...(isTauri
-    ? [{ name: "Live Stream Settings", active: false }]
+    ? [{ name: "Live Stream Settings", label: "NDI / Live Stream Settings", active: false }]
     : []),
   { name: "Audio/Video Settings", active: false },
   { name: "Slide Settings", active: false },
@@ -154,6 +156,9 @@ const tabs = computed(() => [
   { name: "Other Settings", active: false },
 ])
 const activeTab = ref(props.page || "Slide Settings")
+const activeTabLabel = computed(
+  () => tabs.value.find((tab) => tab.name === activeTab.value)?.label || activeTab.value
+)
 
 watch(
   () => props.isOpen,

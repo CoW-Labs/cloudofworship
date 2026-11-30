@@ -59,6 +59,9 @@ pub struct NdiErrorInfo {
   pub message: String,
   pub hint: Option<String>,
   pub help_url: Option<String>,
+  /// Technical detail for diagnostics (process exit code, last helper output).
+  /// Never shown to the operator; it is only sent with the failure event.
+  pub detail: Option<String>,
   pub recoverable: bool,
 }
 
@@ -69,6 +72,7 @@ impl NdiErrorInfo {
       message: message.into(),
       hint: None,
       help_url: None,
+      detail: None,
       recoverable,
     }
   }
