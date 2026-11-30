@@ -279,6 +279,7 @@ import {
 import {
   getAPIErrorMessage,
   getAPIErrorStatus,
+  isConflictError,
   isNetworkError,
   isNotFoundError,
 } from "~/utils/apiErrors"
@@ -3170,7 +3171,11 @@ const persistSlideOnline = useThrottleFn(
           return data.value
         }
         if (isNotFoundError(error.value)) appStore.removeActiveSlide(slide)
-        else if (!isNetworkError(error.value)) {
+        // A 409 here means another window or teammate saved the slide first.
+        // This write is runtime-only (no draft), so there is nothing of the
+        // operator's to lose, and a real edit is reconciled by the durable
+        // path's conflict dialog instead of a misleading "didn't save" toast.
+        else if (!isNetworkError(error.value) && !isConflictError(error.value)) {
           reportSlideUpdateFailure(slide, error.value, false)
         }
         return null
