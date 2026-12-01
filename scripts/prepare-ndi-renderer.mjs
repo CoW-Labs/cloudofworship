@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Install the pinned official Electron runtime used only for offscreen NDI.
 // No npm dependency is added to the web app. Archives are checksum-verified.
-import {existsSync,mkdirSync,readFileSync,writeFileSync,cpSync,rmSync,chmodSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,writeFileSync,cpSync,rmSync,chmodSync,realpathSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {dirname,join} from 'node:path'
@@ -41,5 +41,7 @@ if(process.argv.includes('--frontend')){
   const dist=join(project,'dist')
   if(!existsSync(join(dist,'index.html')))throw new Error('Generate the frontend before packaging NDI.')
   const target=join(root,'frontend')
-  rmSync(target,{recursive:true,force:true});cpSync(dist,target,{recursive:true})
+  // nuxt generate leaves dist as a link to .output/public. Copying the link
+  // itself made a link the bundler dropped, so releases shipped no NDI page.
+  rmSync(target,{recursive:true,force:true});cpSync(realpathSync(dist),target,{recursive:true,dereference:true})
 }

@@ -167,7 +167,26 @@ fn renderer_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, NdiErrorI
     .map_err(|e| NdiErrorInfo::internal(e.to_string()))?
     .join("ndi-renderer");
   let _ = app;
-  Ok(root)
+  Ok(plain_path(root))
+}
+
+/// Tauri hands out verbatim paths on Windows (`\\?\C:\...`). Electron cannot
+/// load an app from one ("Unable to find Electron app"), and the helper builds
+/// its file paths from these, so give it the ordinary form.
+fn plain_path(path: std::path::PathBuf) -> std::path::PathBuf {
+  #[cfg(windows)]
+  {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+      if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{share}"));
+      }
+      if rest.as_bytes().get(1) == Some(&b':') {
+        return std::path::PathBuf::from(rest.to_string());
+      }
+    }
+  }
+  path
 }
 
 fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostProcess, NdiErrorInfo> {
@@ -186,10 +205,12 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
       .hint("Run npm run ndi:prepare, then restart the desktop app."),
     );
   }
-  let data_root = app
-    .path()
-    .app_local_data_dir()
-    .map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
+  let data_root = plain_path(
+    app
+      .path()
+      .app_local_data_dir()
+      .map_err(|e| NdiErrorInfo::internal(e.to_string()))?,
+  );
   let profile_root = data_root.join("ndi-renderer");
   std::fs::create_dir_all(&profile_root).map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
   let mut child = Command::new(executable)
@@ -420,5 +441,21 @@ fn read_packets(
       }
       _ => return Err("Unknown renderer packet".into()),
     }
+  }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+  use super::plain_path;
+  use std::path::PathBuf;
+
+  #[test]
+  fn verbatim_paths_become_ordinary_paths_for_electron() {
+    let plain = |s: &str| plain_path(PathBuf::from(s)).to_string_lossy().into_owned();
+    assert_eq!(plain(r"\\?\C:\Users\me\AppData\Local\Cloud of Worship\ndi-renderer"), r"C:\Users\me\AppData\Local\Cloud of Worship\ndi-renderer");
+    assert_eq!(plain(r"\\?\UNC\server\share\ndi-renderer"), r"\\server\share\ndi-renderer");
+    assert_eq!(plain(r"C:\already\plain"), r"C:\already\plain");
+    // A verbatim path that is not a drive or UNC path is left alone.
+    assert_eq!(plain(r"\\?\Volume{1234}\x"), r"\\?\Volume{1234}\x");
   }
 }
