@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
+  chainSharedPositions,
   completeWhenSaved,
+  describeFinish,
   createEventStreamReader,
   insertionIndex,
   PASTE_ATTACHMENT_THRESHOLD,
   previewSlidesFor,
+  readPillarStream,
   slidesToAdd,
   splitPaste,
+  withTimeout,
 } from "~/utils/pillar"
 
 describe("createEventStreamReader", () => {
@@ -31,6 +35,42 @@ describe("createEventStreamReader", () => {
     read(": keep-alive\n\ndata: not json\n\n")
 
     expect(events).toEqual([])
+  })
+
+  it("accepts CRLF frames with multiline data across chunk boundaries", () => {
+    const onEvent = vi.fn()
+    const read = createEventStreamReader(onEvent)
+    read('event: message\r\ndata: {"type":"message",\r\ndata: "text":"Ready"}\r\n\r')
+    expect(onEvent).not.toHaveBeenCalled()
+    read("\n")
+    expect(onEvent).toHaveBeenCalledWith({ type: "message", text: "Ready" })
+  })
+})
+
+describe("readPillarStream", () => {
+  it("delivers each event in wire order even when a single network chunk contains several events", async () => {
+    const events = [
+      { type: "progress", text: "Searching songs" },
+      { type: "preview", draftId: "draft", version: 1, items: [] },
+      { type: "message", text: "Here's a draft." },
+      { type: "message", text: "Review it when you're ready." },
+      { type: "done" },
+    ]
+    const body = new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")).body!
+    const received: unknown[] = []
+    const stream = readPillarStream(body, (event) => received.push(event), new AbortController().signal)
+
+    await vi.waitFor(() => expect(received).toEqual(events.slice(0, 1)), { interval: 5 })
+    await stream
+    expect(received).toEqual(events)
+  })
+
+  it("drops buffered events when the active chat is reset", async () => {
+    const request = new AbortController()
+    const body = new Response('data: {"type":"progress","text":"Searching songs"}\n\ndata: {"type":"message","text":"Ready"}\n\n').body!
+    const onEvent = vi.fn(() => request.abort())
+    await readPillarStream(body, onEvent, request.signal)
+    expect(onEvent).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -69,6 +109,28 @@ describe("slidesToAdd", () => {
 
   it("refuses a slide whose song Apply didn't hand back", () => {
     expect(() => slidesToAdd({ songs: [] as any[], slides: [{ slideId: "s", songId: "missing", position: { at: "end" } }] })).toThrow(/missing/)
+  })
+})
+
+describe("chainSharedPositions", () => {
+  const slide = (slideId: string, position: any) => ({ slideId, position })
+
+  it("chains songs given the same anchor so they keep the previewed order", () => {
+    const out = chainSharedPositions([slide("a", { after: "w" }), slide("b", { after: "w" }), slide("c", { after: "w" })])
+    expect(out.map((s) => s.position)).toEqual([{ after: "w" }, { after: "a" }, { after: "b" }])
+  })
+
+  it("chains songs at the start or the end, and leaves different places alone", () => {
+    const out = chainSharedPositions([slide("a", { at: "start" }), slide("b", { at: "start" }), slide("c", { at: "end" }), slide("d", { at: "end" }), slide("e", { after: "x" })])
+    expect(out.map((s) => s.position)).toEqual([{ at: "start" }, { after: "a" }, { at: "end" }, { after: "c" }, { after: "x" }])
+  })
+
+  it("inserts in the previewed order when applied one at a time", () => {
+    let schedule = [{ id: "w" }, { id: "s" }]
+    for (const { slideId, position } of chainSharedPositions([slide("a", { after: "w" }), slide("b", { after: "w" })])) {
+      schedule.splice(insertionIndex(schedule, position), 0, { id: slideId })
+    }
+    expect(schedule.map((s) => s.id)).toEqual(["w", "a", "b", "s"])
   })
 })
 
@@ -152,5 +214,41 @@ describe("previewSlidesFor", () => {
 
     expect(await previewSlidesFor(item, () => { throw new Error("no settings yet") })).toBeNull()
     expect(await previewSlidesFor(item, () => [])).toBeNull()
+  })
+})
+
+describe("describeFinish", () => {
+  it("says done and drops the retry once applied", () => {
+    expect(describeFinish({ status: "applied" }, true)).toEqual({ text: "Done. It's in the schedule.", keepPending: false, notice: null })
+  })
+
+  it("keeps the retry while slides are still saving, and only blames the connection when offline", () => {
+    const online = describeFinish({ status: "slides_missing" }, true)
+    const offline = describeFinish({ status: "slides_missing" }, false)
+    expect(online.keepPending).toBe(true)
+    expect(online.text).not.toMatch(/online/i)
+    expect(offline.keepPending).toBe(true)
+    expect(offline.text).toMatch(/back online/)
+  })
+
+  it("drops the retry and shows the reason when the server refuses or has lost the draft", () => {
+    expect(describeFinish({ status: "refused", message: "These slides aren't part of this draft." }, true)).toEqual({
+      text: null,
+      keepPending: false,
+      notice: "These slides aren't part of this draft.",
+    })
+    const lost = describeFinish({}, true)
+    expect(lost.keepPending).toBe(false)
+    expect(lost.notice).toBeTruthy()
+  })
+})
+
+describe("withTimeout", () => {
+  it("passes the result through when the work finishes in time", async () => {
+    await expect(withTimeout(Promise.resolve("ok"), 50, "late")).resolves.toBe("ok")
+  })
+
+  it("rejects when nothing answers in time", async () => {
+    await expect(withTimeout(new Promise(() => {}), 10, "The schedule didn't answer.")).rejects.toThrow("The schedule didn't answer.")
   })
 })

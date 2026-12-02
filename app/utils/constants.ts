@@ -26,6 +26,8 @@ export const appWideActions = {
   // Pillar hands the schedule editor song slides to insert and save after
   // Apply (payload: PillarAddSlidesRequest, see usePillar).
   pillarAddSlides: 'pillar-add-slides',
+  // Opens the Pillar panel (payload: where it was opened from, e.g. "mobile-bar").
+  openPillar: 'open-pillar',
   newBible: 'new-bible',
   updateOrCreateBible: 'update-or-create-bible',
   newHymn: 'new-hymn',

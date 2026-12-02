@@ -893,6 +893,9 @@ const duplicatePreviewSlide = (slide: Slide) => {
 const insertSlideAt = (newSlide: Slide, at: number) => {
   const scheduleSlides = [...slides.value]
   if (at >= scheduleSlides.length) {
+    // Last in the order, so it needs its own index: a copy would otherwise keep
+    // its source's and sort back beside it on the next refresh.
+    newSlide.index = scheduleSlides.length
     makeSlideActive(newSlide, { goLive: false, newlyCreated: true })
     return
   }
@@ -1998,7 +2001,7 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, done }: Pilla
     for (const { slideId, song, position } of toAdd) {
       if (slides.value.some((slide) => slide.id === slideId)) continue
       const resolved = await useSong({ ...song })
-      const newSlide = createSongSlide(resolved || song)
+      const newSlide = createSongSlide(resolved || song, "pillar")
       newSlide.id = slideId
       insertSlideAt(newSlide, insertionIndex(slides.value, position))
       saveSlide(newSlide)

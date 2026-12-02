@@ -10,10 +10,16 @@ export const PASTE_ATTACHMENT_THRESHOLD = 500
 
 export type PillarPosition = { after: string } | { at: "start" | "end" }
 
+export type PillarPreviewItem =
+  | { opId: string; kind: "newSong"; title: string; artist?: string | null; visibility: "global" | "private"; lyrics: string }
+  | { opId: string; kind: "addSong"; song: { title: string; artist?: string | null; lyrics?: string; partial?: boolean }; position: PillarPosition & { label: string } }
+
+export type PillarPreview = { draftId: string; version: number; items: PillarPreviewItem[] }
+
 export type PillarEvent =
   | { type: "progress"; text: string }
   | { type: "ask"; askId: string; questions: PillarQuestion[] }
-  | { type: "preview"; draftId: string; version: number; items: any[] }
+  | ({ type: "preview" } & PillarPreview)
   | { type: "message"; text: string; code?: string }
   | { type: "error"; code: string; message: string }
   | { type: "done" }
@@ -33,21 +39,57 @@ export function createEventStreamReader(onEvent: (event: PillarEvent) => void) {
   let buffer = ""
   return (chunk: string) => {
     buffer += chunk
-    const parts = buffer.split("\n\n")
+    const parts = buffer.split(/\r?\n\r?\n/)
     buffer = parts.pop() ?? ""
     for (const part of parts) {
       const data = part
-        .split("\n")
+        .split(/\r?\n/)
         .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart())
+        .map((line) => line.slice(5).replace(/^ /, ""))
         .join("\n")
       if (!data) continue
+      let event: PillarEvent
       try {
-        onEvent(JSON.parse(data))
+        event = JSON.parse(data)
       } catch {
-        // Not an event Pillar sent; nothing to show.
+        continue
       }
+      if (typeof event?.type === "string") onEvent(event)
     }
+  }
+}
+
+/** Gives coalesced SSE events a chance to render individually in the transcript. */
+export async function readPillarStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: PillarEvent) => void,
+  signal: AbortSignal
+) {
+  const pending: PillarEvent[] = []
+  const feed = createEventStreamReader((event) => pending.push(event))
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let lastEventAt = -Infinity
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read()
+      feed(decoder.decode(value, { stream: !done }))
+      for (const event of pending) {
+        if (signal.aborted) return
+        const wait = 45 - (performance.now() - lastEventAt)
+        if (wait > 0 && event.type !== "done") {
+          await new Promise((resolve) => setTimeout(resolve, wait))
+        }
+        if (signal.aborted) return
+        onEvent(event)
+        lastEventAt = performance.now()
+      }
+      pending.length = 0
+      if (done) break
+    }
+  } finally {
+    if (signal.aborted) await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
 }
 
@@ -59,14 +101,32 @@ type ApplyResult = {
   slides: { slideId: string; songId: string; position: PillarPosition }[]
 }
 
+/**
+ * Slides are inserted one at a time, so two slides given the same place (both
+ * "after Welcome", both "at the start") would end up in reverse. Each later one
+ * is chained after the one before it instead, which keeps the order the
+ * preview showed.
+ */
+export function chainSharedPositions<T extends { slideId: string; position: PillarPosition }>(slides: T[]): T[] {
+  const lastAt = new Map<string, string>()
+  return slides.map((slide) => {
+    const key = "after" in slide.position ? `after:${slide.position.after}` : slide.position.at
+    const previous = lastAt.get(key)
+    lastAt.set(key, slide.slideId)
+    return previous ? { ...slide, position: { after: previous } } : slide
+  })
+}
+
 /** Each reserved slide with the full song it shows, in the order Apply gave them. */
 export function slidesToAdd(result: ApplyResult) {
   const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
-  return result.slides.map(({ slideId, songId, position }) => {
-    const song = songs.get(songId)
-    if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
-    return { slideId, song, position }
-  })
+  return chainSharedPositions(
+    result.slides.map(({ slideId, songId, position }) => {
+      const song = songs.get(songId)
+      if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
+      return { slideId, song, position }
+    })
+  )
 }
 
 /**
@@ -96,6 +156,39 @@ export async function completeWhenSaved(
     result = await complete(slideIds)
   }
   return result
+}
+
+/**
+ * What to tell the user, and whether to keep the saved retry, once the finish
+ * step has run. Only "slides_missing" is worth retrying later: the slides are
+ * in the schedule and still uploading. A refusal or a missing draft will never
+ * succeed on its own, so the retry is dropped and the reason shown instead.
+ */
+export function describeFinish(result: { status?: string; message?: string }, online: boolean) {
+  if (result.status === "applied") return { text: "Done. It's in the schedule.", keepPending: false, notice: null }
+  if (result.status === "slides_missing") {
+    return {
+      text: online
+        ? "The slides are in the schedule and still saving. Open Pillar again in a moment to finish."
+        : "The slides are in the schedule. They'll finish saving when you're back online.",
+      keepPending: true,
+      notice: null,
+    }
+  }
+  return {
+    text: null,
+    keepPending: false,
+    notice: result.message ?? "Pillar couldn't confirm the changes. The slides are in your schedule, so check it before trying again.",
+  }
+}
+
+/** Rejects if `work` hasn't finished in `ms`, so a missing listener can't leave Apply spinning. */
+export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms)
+  })
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
 export type PreviewSong = { title: string; artist?: string | null; lyrics: string }
