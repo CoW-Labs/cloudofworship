@@ -1,80 +1,33 @@
 <template>
   <nav
-    class="mobile-action-bar shrink-0 flex items-center justify-between px-3 pt-2 bg-white dark:bg-[#171d2b] border-t border-white/80 dark:border-[#202838]"
-    :class="showPillar ? 'gap-1' : 'gap-2'"
-    :style="{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }"
+    class="grid shrink-0 gap-1 border-t border-gray-200 bg-white px-2 pt-1.5 dark:border-gray-800 dark:bg-[#171d2b]"
+    :class="showPillar ? 'grid-cols-4' : 'grid-cols-3'"
+    :style="{ paddingBottom: 'calc(0.375rem + env(safe-area-inset-bottom))' }"
     aria-label="Mobile actions"
   >
-    <!-- SCHEDULES — the service you are working on. Secondary because it is a
-         once-per-session switch, not something touched mid-service. -->
-    <button
-      type="button"
-      class="bar-btn flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] px-2 rounded-xl transition-colors"
-      :class="
-        activeTab === 'schedules'
-          ? 'text-primary-600 dark:text-primary-300 bg-primary-500/10'
-          : 'text-gray-600 dark:text-[#9aa3b2] hover:bg-gray-100 dark:hover:bg-[#222938]'
-      "
-      @click="$emit('open-schedules')"
-    >
-      <SchedulesIcon class="w-5 h-5" />
-      <span class="text-[11px] font-medium leading-none">Schedules</span>
+    <button type="button" class="bar-action" :aria-expanded="activeTab === 'schedules'" @click="$emit('open-schedules')">
+      <span class="bar-icon"><SchedulesIcon class="size-5" aria-hidden="true" /></span>
+      <span class="bar-label">Schedules</span>
     </button>
 
-    <!-- QUICK ACTIONS — the whole point of the phone: adding slides, so it
-         stays the one filled control in the bar. Sized to its own content
-         rather than stretched across the gap: at full width it read as a form
-         submit rather than one of three destinations, and the 48px height is
-         what actually makes it a thumb-sized target. -->
-    <CowButton
-      variant="primary"
-      size="lg"
-      class="shrink-0 !rounded-xl !min-h-[48px] font-semibold"
-      :class="showPillar ? '!px-4' : '!px-5'"
-      @click="$emit('open-quick-actions')"
-    >
-      <template #leading><PlusIcon class="w-5 h-5" /></template>
-      <!-- With Pillar there are four slots, and "Quick Actions" no longer fits
-           next to them on a phone narrower than 390px. -->
-      <template v-if="showPillar">
-        <span class="max-[389px]:hidden">Quick Actions</span>
-        <span class="min-[390px]:hidden">Add</span>
-      </template>
-      <template v-else>Quick Actions</template>
-    </CowButton>
+    <button type="button" class="bar-action bar-add" aria-label="Add slides and quick actions" :aria-expanded="activeTab === 'quick-actions'" @click="$emit('open-quick-actions')">
+      <span class="bar-icon"><PlusIcon class="size-5" aria-hidden="true" /></span>
+      <span class="bar-label">Add</span>
+    </button>
 
-    <!-- PILLAR — the assistant. On desktop it floats in the corner; on a phone
-         that corner is this bar, so it takes a slot instead of covering it. -->
-    <button
-      v-if="showPillar"
-      type="button"
-      class="bar-btn flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] px-1 rounded-xl transition-colors text-gray-600 dark:text-[#9aa3b2] hover:bg-gray-100 dark:hover:bg-[#222938]"
-      aria-haspopup="dialog"
-      @click="openPillar"
-    >
-      <span class="grid size-5 place-items-center overflow-hidden rounded-full bg-white">
-        <img src="/images/pillar-mascot.svg" width="18" height="18" alt="" />
+    <button v-if="showPillar" type="button" class="bar-action" aria-haspopup="dialog" @click="openPillar">
+      <span class="bar-icon"><img src="/images/pillar-mascot.svg" width="24" height="24" alt="" /></span>
+      <span class="bar-label">Pillar</span>
+    </button>
+
+    <button type="button" class="bar-action" :aria-expanded="activeTab === 'live'" @click="$emit('open-live')">
+      <span class="bar-icon">
+        <span class="relative grid size-5 place-items-center">
+          <GoLiveIcon class="size-5" aria-hidden="true" />
+          <span v-if="isLive" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#171d2b]" aria-hidden="true" />
+        </span>
       </span>
-      <span class="text-[11px] font-medium leading-none">Pillar</span>
-    </button>
-
-    <!-- LIVE — the live preview and the slide schedule, i.e. what is on screen
-         right now and what is queued behind it. This slot used to open
-         Settings, which is already reachable from Quick Actions ("Open App
-         Settings") and is not something anyone opens mid-service. -->
-    <button
-      type="button"
-      class="bar-btn flex flex-col items-center justify-center gap-1 min-w-[56px] min-h-[48px] px-2 rounded-xl transition-colors"
-      :class="[
-        isLive
-          ? 'text-red-600 dark:text-red-400 hover:bg-red-500/10'
-          : 'text-gray-600 dark:text-[#9aa3b2] hover:bg-gray-100 dark:hover:bg-[#222938]',
-        activeTab === 'live' ? 'bg-primary-500/10' : '',
-      ]"
-      @click="$emit('open-live')"
-    >
-      <GoLiveIcon class="w-5 h-5" />
-      <span class="text-[11px] font-medium leading-none">Live</span>
+      <span class="bar-label">Live<span v-if="isLive" class="sr-only">, on air</span></span>
     </button>
   </nav>
 </template>
@@ -94,8 +47,7 @@ defineEmits<{
   (e: "open-live"): void
 }>()
 
-// Tints the Live entry while something is actually on screen, so the bar says
-// whether the congregation is looking at a slide without opening the sheet.
+// Show an on-air indicator while a slide is being projected.
 const appStore = useAppStore()
 const isLive = computed(() => !!appStore.currentState.liveSlideId)
 
@@ -105,3 +57,38 @@ const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 const showPillar = computed(() => pillarEnabled.value && !!appStore.currentState.activeSchedule?._id)
 const openPillar = () => useGlobalEmit(appWideActions.openPillar, "mobile-bar")
 </script>
+
+<style scoped>
+.bar-action {
+  @apply grid min-h-[52px] min-w-0 grid-rows-[28px_16px] content-center justify-items-center gap-1 rounded-xl px-1 py-0.5 text-gray-700 active:bg-gray-100 dark:text-gray-300 dark:active:bg-gray-800;
+}
+
+.bar-icon {
+  @apply grid h-7 w-12 place-items-center rounded-full;
+}
+
+.bar-label {
+  @apply block text-center text-xs font-medium leading-4;
+}
+
+.bar-action[aria-expanded="true"] {
+  @apply text-primary-700 dark:text-primary-300;
+}
+
+.bar-action[aria-expanded="true"] .bar-icon {
+  @apply bg-primary-100 dark:bg-primary-900;
+}
+
+.bar-add .bar-icon,
+.bar-add[aria-expanded="true"] .bar-icon {
+  @apply bg-primary-700 text-white;
+}
+
+.bar-add[aria-expanded="true"] .bar-icon {
+  @apply bg-primary-800;
+}
+
+.bar-action:focus-visible {
+  @apply outline outline-2 outline-offset-1 outline-primary-500;
+}
+</style>
