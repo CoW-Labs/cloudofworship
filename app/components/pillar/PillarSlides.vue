@@ -1,6 +1,6 @@
 <template>
-  <div v-if="built && current" class="mt-2 space-y-1.5">
-    <div class="relative w-full overflow-hidden rounded" style="aspect-ratio: 16 / 9; container-type: inline-size">
+  <div v-if="built && current" class="mx-auto mt-1 max-w-[21rem] space-y-2">
+    <div class="relative w-full overflow-hidden rounded-lg" style="aspect-ratio: 16 / 9; container-type: inline-size">
       <DeferredSlidePreview
         :key="current.id"
         eager
@@ -10,22 +10,22 @@
         :slide-styles="appStore.currentState.settings.slideStyles"
       />
     </div>
-    <div class="flex items-center justify-between text-xs text-gray-500">
+    <p v-if="built.firstOnly" class="text-center text-xs text-[var(--ds-ink-muted)]">First slide preview. Apply to add the full song.</p>
+    <div v-else-if="built.slides.length > 1" class="flex items-center justify-between text-xs text-[var(--ds-ink-muted)]">
       <UButton
         size="2xs"
         variant="ghost"
+        :ui="{ rounded: 'rounded-full' }"
         icon="i-bx-chevron-left"
         aria-label="Previous slide"
         :disabled="page === 0"
         @click="page--"
       />
-      <span>
-        <template v-if="built.firstOnly">First slide only. The rest arrive when you apply.</template>
-        <template v-else>Slide {{ page + 1 }} of {{ built.slides.length }}</template>
-      </span>
+      <span>Slide {{ page + 1 }} of {{ built.slides.length }}</span>
       <UButton
         size="2xs"
         variant="ghost"
+        :ui="{ rounded: 'rounded-full' }"
         icon="i-bx-chevron-right"
         aria-label="Next slide"
         :disabled="page >= built.slides.length - 1"
@@ -45,8 +45,9 @@ import { computed, ref, watch } from "vue"
 import type { Slide } from "~/types"
 import { useAppStore } from "~/store/app"
 import { previewSlidesFor } from "~/utils/pillar"
+import type { PillarPreviewItem } from "~/utils/pillar"
 
-const props = defineProps<{ item: any }>()
+const props = defineProps<{ item: PillarPreviewItem }>()
 
 const appStore = useAppStore()
 const { buildSongSlidePages } = useSlideCreation()
@@ -56,12 +57,16 @@ const current = computed(() => built.value?.slides[page.value])
 
 watch(
   () => props.item,
-  async (item) => {
+  async (item, _, onCleanup) => {
+    let currentItem = true
+    onCleanup(() => { currentItem = false })
     page.value = 0
-    built.value = await previewSlidesFor(item, async (song) => {
+    built.value = null
+    const slides = await previewSlidesFor(item, async (song) => {
       const split = await useSong({ ...song } as any, undefined, { silent: true })
       return split ? buildSongSlidePages(split) : []
     })
+    if (currentItem) built.value = slides
   },
   { immediate: true }
 )

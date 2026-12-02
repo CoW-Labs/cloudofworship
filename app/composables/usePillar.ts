@@ -1,11 +1,14 @@
 import type { Emitter } from "mitt"
-import { ref } from "vue"
+import { computed, onScopeDispose, ref, type Ref } from "vue"
 import { useAppStore } from "~/store/app"
 import {
   completeWhenSaved,
-  createEventStreamReader,
+  describeFinish,
+  withTimeout,
+  readPillarStream,
   slidesToAdd,
   type PillarEvent,
+  type PillarPreview,
   type PillarQuestion,
 } from "~/utils/pillar"
 
@@ -20,13 +23,13 @@ import {
  * added by hand is saved; finally it tells the server the draft is applied.
  */
 
-export type PillarChatMessage = {
-  role: "user" | "pillar"
-  text: string
-  attachments?: number
-}
+type PillarAsk = { askId: string; questions: PillarQuestion[] }
 
-export type PillarPreview = { draftId: string; version: number; items: any[] }
+export type PillarChatEntry =
+  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number }
+  | { type: "activity"; steps: string[] }
+  | { type: "ask"; ask: PillarAsk }
+  | { type: "preview"; preview: PillarPreview; applied?: boolean }
 
 export type PillarAddSlidesRequest = {
   slides: ReturnType<typeof slidesToAdd>
@@ -38,14 +41,15 @@ export type PillarAddSlidesRequest = {
 // anything, and slides already in the schedule are skipped). Per-device
 // convenience only, so a missing or blocked localStorage just means no resume.
 const PENDING_KEY = "pillar:pending-apply"
-const readPending = (): { draftId: string; version: number } | null => {
+type PendingApply = { draftId: string; version: number; scheduleId?: string }
+const readPending = (): PendingApply | null => {
   try {
     return JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null")
   } catch {
     return null
   }
 }
-const writePending = (value: { draftId: string; version: number } | null) => {
+const writePending = (value: PendingApply | null) => {
   try {
     if (value) localStorage.setItem(PENDING_KEY, JSON.stringify(value))
     else localStorage.removeItem(PENDING_KEY)
@@ -54,18 +58,28 @@ const writePending = (value: { draftId: string; version: number } | null) => {
   }
 }
 
-export const usePillar = () => {
+// Long enough for a slow upload on church wifi, short enough that a schedule
+// editor that isn't there doesn't leave Apply spinning for good.
+const ADD_SLIDES_TIMEOUT_MS = 60_000
+
+export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
   const config = useRuntimeConfig()
   const { getToken } = useAuthToken()
   const appStore = useAppStore()
+  const nuxtApp = useNuxtApp()
 
   const chatId = ref<string | null>(null)
-  const messages = ref<PillarChatMessage[]>([])
-  const progress = ref<string | null>(null)
-  const ask = ref<{ askId: string; questions: PillarQuestion[] } | null>(null)
+  const entries = ref<PillarChatEntry[]>([])
+  const applyProgress = ref<string | null>(null)
+  const ask = ref<PillarAsk | null>(null)
   const preview = ref<PillarPreview | null>(null)
-  const busy = ref(false)
+  const starting = ref(false)
+  const streaming = ref(false)
+  const applying = ref(false)
+  const busy = computed(() => streaming.value || applying.value)
   const notice = ref<string | null>(null)
+  let startRequest: AbortController | undefined
+  let streamRequest: AbortController | undefined
 
   const headers = () => ({
     "Content-Type": "application/json",
@@ -74,163 +88,251 @@ export const usePillar = () => {
   })
   const url = (path: string) => `${config.public.BASE_URL}/pillar${path}`
 
-  const post = async (path: string, body: unknown) => {
-    const response = await fetch(url(path), { method: "POST", headers: headers(), body: JSON.stringify(body) })
+  const post = async (path: string, body: unknown, signal?: AbortSignal) => {
+    const response = await fetch(url(path), { method: "POST", headers: headers(), body: JSON.stringify(body), signal })
     const json = await response.json().catch(() => ({}))
     return { status: response.status, body: json }
   }
 
+  const showPreview = (draft: PillarPreview, refreshed = false) => {
+    preview.value = draft
+    usePosthogCapture("PILLAR_PREVIEW_SHOWN", {
+      items: draft.items.length,
+      newSongs: draft.items.filter((item) => item.kind === "newSong").length,
+      refreshed,
+    })
+    entries.value.push({ type: "preview", preview: draft })
+  }
+
   const onEvent = (event: PillarEvent) => {
     switch (event.type) {
-      case "progress":
-        progress.value = event.text
+      case "progress": {
+        const latest = entries.value.at(-1)
+        if (latest?.type === "activity") latest.steps.push(event.text)
+        else entries.value.push({ type: "activity", steps: [event.text] })
         break
+      }
       case "ask":
         ask.value = { askId: event.askId, questions: event.questions }
+        entries.value.push({ type: "ask", ask: ask.value })
         break
       case "preview":
-        preview.value = { draftId: event.draftId, version: event.version, items: event.items }
+        showPreview({ draftId: event.draftId, version: event.version, items: event.items })
         break
       case "message":
-        messages.value.push({ role: "pillar", text: event.text })
+        entries.value.push({ type: "message", role: "pillar", text: event.text })
         break
       case "error":
         notice.value = event.message
-        break
-      case "done":
-        progress.value = null
+        usePosthogCapture("PILLAR_REPLY_FAILED", { reason: event.code })
         break
     }
   }
 
-  /** Starts a chat on the schedule that's open. */
-  const start = async (scheduleId: string) => {
-    const { status, body } = await post("/chats", { scheduleId })
-    if (status !== 201) {
-      notice.value = body?.message ?? "Pillar isn't available right now."
-      return false
-    }
-    chatId.value = body.chatId
-    messages.value = []
+  const reset = () => {
+    startRequest?.abort()
+    streamRequest?.abort()
+    starting.value = false
+    streaming.value = false
+    chatId.value = null
+    entries.value = []
     ask.value = null
     preview.value = null
+    applyProgress.value = null
     notice.value = null
-    return true
+  }
+  onScopeDispose(reset)
+
+  /** Starts a chat on the schedule that's open. */
+  const start = async () => {
+    const activeSchedule = scheduleId.value
+    if (!activeSchedule || starting.value || busy.value) return false
+    const request = (startRequest = new AbortController())
+    starting.value = true
+    notice.value = null
+    try {
+      const { status, body } = await post("/chats", { scheduleId: activeSchedule }, request.signal)
+      if (request.signal.aborted) return false
+      if (status !== 201 || typeof body?.chatId !== "string") {
+        notice.value = body?.message ?? "Pillar isn't available right now."
+        usePosthogCapture("PILLAR_START_FAILED", { reason: body?.code ?? `http_${status}` })
+        return false
+      }
+      chatId.value = body.chatId
+      entries.value = []
+      ask.value = null
+      preview.value = null
+      return true
+    } catch {
+      if (!request.signal.aborted) {
+        notice.value = "Pillar couldn't connect. Check your connection and try again."
+        usePosthogCapture("PILLAR_START_FAILED", { reason: "network" })
+      }
+      return false
+    } finally {
+      if (startRequest === request) {
+        starting.value = false
+        startRequest = undefined
+      }
+    }
   }
 
   const stream = async (body: unknown) => {
-    if (!chatId.value) return
-    busy.value = true
+    const request = (streamRequest = new AbortController())
+    streaming.value = true
     notice.value = null
-    progress.value = "Sending"
     try {
       const response = await fetch(url(`/chats/${chatId.value}/messages`), {
         method: "POST",
         headers: headers(),
         body: JSON.stringify(body),
+        signal: request.signal,
       })
       if (!response.ok || !response.body) {
         const json = await response.json().catch(() => ({}))
-        notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
+        if (!request.signal.aborted) {
+          notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
+          usePosthogCapture("PILLAR_REPLY_FAILED", { reason: json?.code ?? `http_${response.status}` })
+        }
         return
       }
-      const read = createEventStreamReader(onEvent)
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        read(value)
+      let finished = false
+      await readPillarStream(response.body, (event) => {
+        finished ||= event.type === "done" || event.type === "error"
+        onEvent(event)
+      }, request.signal)
+      if (!finished && !request.signal.aborted) {
+        notice.value = "The reply was interrupted. You can ask Pillar to continue."
+        usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "interrupted" })
       }
     } catch {
-      notice.value = "Pillar couldn't be reached. Check your connection and try again."
+      if (!request.signal.aborted) {
+        notice.value = "Pillar couldn't be reached. Check your connection and try again."
+        usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "network" })
+      }
     } finally {
-      busy.value = false
-      progress.value = null
+      if (streamRequest === request) {
+        streaming.value = false
+        streamRequest = undefined
+      }
     }
   }
 
   /** Sends a typed message, with any pasted text as attachments. */
   const send = async (text: string, attachments: string[] = []) => {
-    messages.value.push({ role: "user", text, attachments: attachments.length || undefined })
+    if (!chatId.value || busy.value || starting.value) return
+    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined })
+    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length })
     ask.value = null
     await stream({ text, attachments })
   }
 
   /** Sends the buttons the user tapped. */
   const answer = async (choices: Record<string, string>) => {
-    if (!ask.value) return
+    if (!chatId.value || !ask.value || busy.value || starting.value) return
     const labels = ask.value.questions.map((question) => question.options.find((option) => option.id === choices[question.id])?.label)
-    messages.value.push({ role: "user", text: labels.filter(Boolean).join(" · ") })
+    entries.value.push({ type: "message", role: "user", text: labels.filter(Boolean).join(" · ") })
     const { askId } = ask.value
+    usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length })
     ask.value = null
     await stream({ answer: { askId, choices } })
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
   const addSlides = (slides: PillarAddSlidesRequest["slides"]) =>
-    new Promise<void>((resolve, reject) => {
-      const emitter = (useNuxtApp().$emitter || appStore.currentState.emitter) as Emitter<any>
-      const request: PillarAddSlidesRequest = { slides, done: (error) => (error ? reject(error) : resolve()) }
-      emitter.emit(appWideActions.pillarAddSlides, request)
-    })
+    withTimeout(
+      new Promise<void>((resolve, reject) => {
+        const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
+        const request: PillarAddSlidesRequest = { slides, done: (error) => (error ? reject(error) : resolve()) }
+        emitter.emit(appWideActions.pillarAddSlides, request)
+      }),
+      ADD_SLIDES_TIMEOUT_MS,
+      "The schedule didn't answer."
+    )
 
   /** Applies the previewed draft. */
   const apply = async () => {
-    if (!preview.value) return
-    await applyDraft(preview.value.draftId, preview.value.version)
+    if (!preview.value?.items.length || busy.value || starting.value) return
+    await applyDraft(preview.value.draftId, preview.value.version, false)
   }
 
   /** Finishes an Apply that was interrupted on this device, if there is one. */
   const resume = async () => {
     const pending = readPending()
-    if (pending && !busy.value) await applyDraft(pending.draftId, pending.version)
+    if (pending && (!pending.scheduleId || pending.scheduleId === scheduleId.value) && !busy.value && !starting.value) {
+      await applyDraft(pending.draftId, pending.version, true)
+    }
   }
 
-  const applyDraft = async (draftId: string, version: number) => {
-    busy.value = true
+  const applyDraft = async (draftId: string, version: number, resumed: boolean) => {
+    const activeSchedule = scheduleId.value
+    const activeChat = chatId.value
+    const isCurrentChat = () => activeSchedule === scheduleId.value && activeChat === chatId.value
+    applying.value = true
     notice.value = null
+    usePosthogCapture("PILLAR_APPLY_ATTEMPTED", { resumed })
     try {
-      progress.value = "Saving the songs"
+      applyProgress.value = "Saving the songs"
       const { status, body } = await post(`/drafts/${draftId}/apply`, { version })
 
       if (status === 404) {
+        usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "draft_gone" })
         writePending(null)
+        if (isCurrentChat()) {
+          preview.value = null
+          notice.value = body?.message ?? "This draft is no longer available."
+        }
         return
       }
       if (status === 409 && (body.code === "DRAFT_STALE" || body.code === "DRAFT_CHANGED")) {
         writePending(null)
-        preview.value = { draftId, version: body.version, items: body.preview.items }
-        notice.value = body.message
+        if (isCurrentChat()) {
+          showPreview({ draftId, version: body.version, items: body.preview.items }, true)
+          notice.value = body.message
+        }
         return
       }
       if (status !== 200) {
-        notice.value = body?.message ?? "Apply didn't finish. Tap Apply to try again."
+        // Out of library songs this month: the same upgrade prompt as adding a song by hand.
+        if (body?.code === "SONG_QUOTA") {
+          useUsageQuotas().refresh()
+          useGlobalEmit(appWideActions.showUpgradeModal, { feature: appWideActions.newSongSearch })
+          usePosthogCapture("SONG_QUOTA_REACHED", { source: "pillar" })
+        }
+        usePosthogCapture("PILLAR_APPLY_FAILED", { reason: body?.code ?? `http_${status}` })
+        if (isCurrentChat()) notice.value = body?.message ?? "Apply didn't finish. Select Apply to try again."
         return
       }
 
-      writePending({ draftId, version })
-      progress.value = "Adding the slides"
+      writePending({ draftId, version, scheduleId: activeSchedule })
+      if (!isCurrentChat()) return
+      applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
       await addSlides(slidesToAdd(body))
 
-      progress.value = "Finishing up"
+      applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
-      if (done.status === "applied") writePending(null)
+      const outcome = describeFinish(done, navigator.onLine)
+      if (done.status === "applied" || done.status === "slides_missing") {
+        usePosthogCapture("PILLAR_APPLY_COMPLETED", { slides: slideIds.length, saved: done.status === "applied" })
+      } else {
+        usePosthogCapture("PILLAR_APPLY_FAILED", { reason: done.code ?? done.status ?? "finish_failed" })
+      }
+      if (!outcome.keepPending) writePending(null)
+      if (!isCurrentChat()) return
+      const draft = entries.value.findLast((entry) => entry.type === "preview" && entry.preview.draftId === draftId)
+      if (draft?.type === "preview") draft.applied = true
       preview.value = null
-      messages.value.push({
-        role: "pillar",
-        text:
-          done.status === "applied"
-            ? "Done. It's in the schedule."
-            : "The slides are in the schedule. They'll finish syncing when you're back online.",
-      })
+      if (outcome.text) entries.value.push({ type: "message", role: "pillar", text: outcome.text })
+      else notice.value = outcome.notice
     } catch {
-      notice.value = "Apply didn't finish. Tap Apply to try again."
+      usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "error" })
+      if (isCurrentChat()) notice.value = "Apply didn't finish. Select Apply to try again."
     } finally {
-      busy.value = false
-      progress.value = null
+      applying.value = false
+      applyProgress.value = null
     }
   }
 
-  return { chatId, messages, progress, ask, preview, busy, notice, start, send, answer, apply, resume }
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume }
 }

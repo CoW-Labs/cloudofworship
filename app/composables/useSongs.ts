@@ -2,6 +2,7 @@ import { useAuthStore } from '~/store/auth'
 import type { Song } from '~/types'
 import { rememberSongSearch } from './useSongSearchLog'
 import { safeDBOperation } from './useIndexedDB'
+import { splitSongIntoVerses } from '~/utils/songVerses'
 
 /**
  * Library songs this device has already claimed, kept in IndexedDB's `cached`
@@ -456,60 +457,8 @@ export default function useSongs() {
   /**
    * Parse song lyrics into verses
    */
-  const parseSongLyrics = (lyrics: string, linesPerVerse: number = 4): string[] => {
-    const verses = []
-    let tempVerse = ''
-    let lineCount = 0
-
-    const lyricLines = lyrics?.replaceAll('\n \n', '\n\n')?.split('\n')
-
-    for (let i = 0; i < lyricLines.length; i++) {
-      let line = lyricLines[i]
-
-      // Clean up line
-      line = line
-        ?.replaceAll("â", "'")
-        .replaceAll('solo: ', '')
-        .replaceAll(' ??? ', '')
-        .replaceAll(' ?? ', '')
-        .replaceAll('[force-verse-break]', '')
-
-      // If line is empty, start new verse
-      if (line?.trim() === '') {
-        if (tempVerse) {
-          verses.push(tempVerse.replace('\n\n', ''))
-        }
-        lineCount = 0
-        tempVerse = ''
-        continue
-      }
-
-      tempVerse += `${line}\n`
-      lineCount += 1
-
-      // Force verse break on double newline
-      if (tempVerse.includes('\n\n')) {
-        verses.push(tempVerse.replace('\n\n', ''))
-        lineCount = 0
-        tempVerse = ''
-        continue
-      }
-
-      // Start new verse when line count is reached
-      if (lineCount === linesPerVerse) {
-        verses.push(tempVerse.replace('\n\n', ''))
-        lineCount = 0
-        tempVerse = ''
-      }
-
-      // Add remaining lines as last verse
-      if (lyricLines.length - i === 1 && tempVerse) {
-        verses.push(tempVerse.replace('\n\n', ''))
-      }
-    }
-
-    return verses.filter((verse) => verse !== '')
-  }
+  const parseSongLyrics = (lyrics: string, linesPerVerse: number = 4): string[] =>
+    splitSongIntoVerses(lyrics ?? '', linesPerVerse)
 
   return {
     loading,

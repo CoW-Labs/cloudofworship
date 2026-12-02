@@ -11,6 +11,9 @@
     @mouseleave="isCardHovered = false"
   >
     <button
+      type="button"
+      :aria-expanded="expanded"
+      :aria-pressed="selected"
       class="action-card flex items-center gap-3 transition-colors cursor-pointer text-left w-[100%]"
       :class="[
         { 'pointer-events-none opacity-30': isActionDisabled },
@@ -64,7 +67,7 @@
           v-else
           class="flex items-center gap-1.5 font-medium text-sm text-gray-800 dark:text-[#a7afbd]"
         >
-          <span class="truncate">{{ action?.name || "" }}</span>
+          <span :class="selected !== undefined ? 'break-words' : 'truncate'">{{ action?.name || "" }}</span>
           <span
             v-if="showNewBadge"
             class="shrink-0 text-[9px] font-bold leading-none tracking-wide bg-primary-500 text-white rounded px-1.5 py-[3px]"
@@ -167,7 +170,7 @@ import CameraIcon from "~/components/svgs/CameraIcon.vue"
 import { isSongPending } from "~/composables/useSongs"
 import { getSongTranslation } from "~/utils/songTranslation"
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   action: QuickAction
   actionSuffix?: String
   compact?: boolean
@@ -179,7 +182,17 @@ const props = defineProps<{
   // Search query to highlight in the hover preview; the preview also scrolls
   // to the first match so the operator can see where and how it matched.
   highlightQuery?: string
-}>()
+  // Let an embedded card control its own disclosure instead of running a global action.
+  expanded?: boolean
+  // Selection cards are controlled by their parent and do not run global actions.
+  selected?: boolean
+}>(), {
+  // Left undefined on purpose: Vue turns an omitted Boolean prop into false,
+  // and handleActionClick tells embedded cards apart by `!== undefined`.
+  expanded: undefined,
+  selected: undefined,
+})
+const emit = defineEmits<{ select: [] }>()
 
 // Maps an action name to a custom line-icon component. Actions without an entry
 // keep their original iconify icon (rendered via IconWrapper).
@@ -536,6 +549,10 @@ const showNewBadge = computed(
 )
 
 const handleActionClick = () => {
+  if (props.expanded !== undefined || props.selected !== undefined) {
+    emit("select")
+    return
+  }
   // Check if action is disabled due to feature flag or unreleased status
   if (isActionDisabled.value) {
     return

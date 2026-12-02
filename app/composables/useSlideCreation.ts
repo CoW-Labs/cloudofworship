@@ -286,9 +286,9 @@ export default function useSlideCreation() {
     return tempSlide
   }
 
-  const createSongSlide = (song: Song): Slide => {
+  const createSongSlide = (song: Song, source?: "pillar"): Slide => {
     const slide = buildSongSlide(song)
-    usePosthogCapture("NEW_SONG_SLIDE_CREATED")
+    usePosthogCapture("NEW_SONG_SLIDE_CREATED", source ? { source } : undefined)
     return slide
   }
 

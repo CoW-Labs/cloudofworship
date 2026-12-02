@@ -1,116 +1,237 @@
 <template>
   <div v-if="enabled && scheduleId">
-    <UButton
-      class="fixed bottom-4 right-4 z-40 shadow-lg"
-      icon="i-bx-message-square-dots"
-      label="Pillar"
-      @click="open = true"
-    />
+    <!-- On /mobile the action bar owns the bottom of the screen, so Pillar is a
+         slot in that bar instead of a button floating over it. -->
+    <button
+      v-if="!onMobileRoute"
+      type="button"
+      class="pillar-launcher fixed z-40 inline-flex min-h-11 items-center gap-2 rounded-full py-1 pl-1.5 pr-4 text-sm font-semibold"
+      aria-haspopup="dialog"
+      aria-label="Need help? Open Pillar"
+      @click="openPanel('launcher')"
+    >
+      <span class="pillar-launcher-mascot" aria-hidden="true">
+        <img :src="mascot" width="30" height="30" alt="" />
+      </span>
+      Need help?
+    </button>
 
-    <USlideover v-model="open" :ui="{ width: 'max-w-md' }">
-      <div class="flex h-full flex-col">
-        <header class="flex items-center justify-between border-b px-4 py-3 dark:border-gray-800">
-          <div>
-            <h2 class="font-semibold">Pillar</h2>
-            <p class="text-xs text-gray-500">Changes are a preview until you tap Apply.</p>
+    <USlideover
+      v-model="open"
+      aria-label="Pillar"
+      @after-leave="openSchedulePicker"
+      :ui="{ width: 'w-screen max-w-full sm:max-w-[35rem]', background: 'bg-[var(--ds-surface)] dark:bg-[var(--ds-surface)]', rounded: 'sm:rounded-l-[var(--ds-radius-card-lg)]', base: 'relative flex w-full flex-col overflow-hidden focus:outline-none' }"
+    >
+      <div class="pillar-panel flex h-full min-h-0 flex-col">
+        <header class="pillar-header flex shrink-0 items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-2.5">
+            <span class="pillar-avatar size-10">
+              <img :src="entries.length || applyProgress ? greetingMascot : mascot" width="33" height="33" alt="" />
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-base font-semibold leading-tight">Pillar</h2>
+              <button type="button" class="flex max-w-full items-center gap-1 text-left text-xs text-[var(--ds-ink-muted)] hover:text-[var(--ds-brand-text)]" aria-label="Change schedule" @click="changeSchedule">
+                <span class="truncate">{{ scheduleName }}</span>
+                <UIcon name="i-ph-caret-down" class="size-3 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div class="flex gap-1">
-            <UButton size="xs" variant="ghost" label="New chat" :disabled="busy" @click="newChat" />
-            <UButton size="xs" variant="ghost" icon="i-bx-x" aria-label="Close" @click="open = false" />
+          <div class="flex shrink-0 items-center gap-1">
+            <CowButton variant="secondary" size="xs" class="max-sm:size-10 max-sm:justify-center max-sm:!p-0" aria-label="New chat" :disabled="busy || starting || !entries.length" @click="newChat">
+              <UIcon name="i-ph-plus" class="size-4" aria-hidden="true" />
+              <span class="max-sm:hidden">New chat</span>
+            </CowButton>
+            <button type="button" class="pillar-quiet size-10" aria-label="Close Pillar" @click="open = false">
+              <UIcon name="i-ph-x" class="size-[18px]" aria-hidden="true" />
+            </button>
           </div>
         </header>
 
-        <div ref="scroller" class="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-          <p v-if="!messages.length && !busy" class="text-sm text-gray-500">
-            Ask Pillar to add a song, for example “Add Way Maker after the welcome”, or paste the lyrics of a new one.
-          </p>
-
-          <div
-            v-for="(message, i) in messages"
-            :key="i"
-            class="max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm"
-            :class="message.role === 'user' ? 'ml-auto bg-primary-500 text-white' : 'bg-gray-100 dark:bg-gray-800'"
-          >
-            {{ message.text }}
-            <span v-if="message.attachments" class="mt-1 block text-xs opacity-80">
-              + {{ message.attachments }} pasted {{ message.attachments === 1 ? "text" : "texts" }}
-            </span>
-          </div>
-
-          <div v-if="ask" class="space-y-3 rounded-lg border p-3 dark:border-gray-700">
-            <div v-for="question in ask.questions" :key="question.id">
-              <p class="mb-2 text-sm font-medium">{{ question.question }}</p>
-              <div class="flex flex-col gap-1">
-                <UButton
-                  v-for="option in question.options"
-                  :key="option.id"
-                  size="sm"
-                  class="justify-start"
-                  :variant="choices[question.id] === option.id ? 'solid' : 'outline'"
-                  :label="option.label"
-                  @click="choices[question.id] = option.id"
-                />
+        <div class="relative min-h-0 flex-1">
+          <div ref="scroller" class="pillar-scroller h-full overflow-y-auto overscroll-contain" @scroll.passive="updateScrollPosition">
+            <div v-if="!entries.length && !applyProgress" class="pillar-welcome mx-auto flex min-h-full w-full max-w-[30rem] flex-col justify-center">
+              <div class="mx-auto text-center">
+                <div class="pillar-portrait mx-auto grid place-items-center">
+                  <img :src="greetingMascot" width="136" height="136" alt="Pillar, a waving lavender column with a cloud emblem" />
+                </div>
+                <h3 class="pillar-greeting mt-3">{{ greeting }}</h3>
+                <p class="mx-auto mt-2 max-w-[30ch] text-sm leading-relaxed text-[var(--ds-ink-muted)]">
+                  A Pillar of cloud to guide the way, and a little help with your service.
+                </p>
+              </div>
+              <div class="mt-6 flex flex-wrap justify-center gap-2">
+                <button
+                  v-for="suggestion in suggestions"
+                  :key="suggestion.title"
+                  type="button"
+                  class="pillar-suggestion inline-flex min-h-11 items-center gap-2 py-1 pl-1 pr-3 text-left"
+                  @click="useSuggestion(suggestion.prompt, suggestion.attach)"
+                >
+                  <span class="pillar-suggestion-icon" :class="suggestion.color">
+                    <UIcon :name="suggestion.icon" class="size-[18px]" aria-hidden="true" />
+                  </span>
+                  <span class="text-[13px] font-semibold">{{ suggestion.title }}</span>
+                </button>
               </div>
             </div>
-            <UButton block label="Send" :disabled="!allAnswered || busy" @click="sendAnswer" />
-          </div>
 
-          <div v-if="preview" class="space-y-2 rounded-lg border p-3 dark:border-gray-700">
-            <p class="text-sm font-medium">Preview</p>
-            <div v-for="item in preview.items" :key="item.opId" class="rounded bg-gray-50 p-2 text-sm dark:bg-gray-900">
-              <template v-if="item.kind === 'newSong'">
-                <div class="flex items-center gap-2">
-                  <UBadge size="xs" label="New song" />
-                  <span class="font-medium">{{ item.title }}</span>
-                  <span class="text-gray-500">· {{ item.artist || "Unknown artist" }}</span>
-                  <UBadge size="xs" color="gray" :label="item.visibility === 'global' ? 'Shared globally' : 'Only our church'" />
+            <div
+              v-else
+              ref="transcript"
+              class="pillar-transcript mx-auto max-w-[34rem] space-y-4"
+              role="log"
+              aria-label="Conversation with Pillar"
+              aria-relevant="additions"
+            >
+              <template v-for="(entry, index) in entries" :key="index">
+                <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry flex justify-end">
+                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-neutral-800 px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                    <span class="sr-only">You</span>
+                    <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
+                    <p v-if="entry.attachments" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text }">
+                      <UIcon name="i-ph-paperclip" class="size-4 shrink-0" aria-hidden="true" />
+                      {{ entry.attachments }} pasted {{ entry.attachments === 1 ? "text" : "texts" }}
+                    </p>
+                  </div>
                 </div>
-                <PillarSlides :item="item">
-                  <details class="mt-1">
-                    <summary class="cursor-pointer text-xs text-gray-500">Lyrics</summary>
-                    <p class="mt-1 whitespace-pre-wrap text-xs">{{ item.lyrics }}</p>
-                  </details>
-                </PillarSlides>
+
+                <div v-else-if="entry.type === 'message'" class="pillar-entry flex items-start gap-2.5">
+                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
+                    <img :src="mascot" width="27" height="27" alt="" />
+                  </span>
+                  <div class="min-w-0 pt-1">
+                    <p class="text-xs font-semibold">Pillar</p>
+                    <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ entry.text }}</p>
+                  </div>
+                </div>
+
+                <div v-else-if="entry.type === 'activity'" class="pillar-entry flex items-start gap-2.5">
+                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
+                    <img :src="mascot" width="27" height="27" alt="Pillar" />
+                  </span>
+                  <PillarActivity :steps="entry.steps" :running="streaming && index === entries.length - 1 && !notice" />
+                </div>
+
+                <div v-else-if="entry.type === 'ask'" class="pillar-entry flex items-start gap-2.5">
+                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
+                    <img :src="mascot" width="27" height="27" alt="Pillar" />
+                  </span>
+                <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] border border-neutral-200 bg-neutral-50 p-3.5 dark:border-neutral-700 dark:bg-neutral-900">
+                  <div class="flex items-center gap-2 text-xs font-semibold text-[var(--ds-ink-muted)]">
+                    <UIcon name="i-ph-question" class="size-[18px]" aria-hidden="true" />
+                    {{ ask?.askId === entry.ask.askId ? "Pillar needs a detail" : "Pillar’s question" }}
+                  </div>
+                  <fieldset v-for="question in entry.ask.questions" :key="question.id" :disabled="busy || starting">
+                    <legend class="text-sm font-medium [overflow-wrap:anywhere]">{{ question.question }}</legend>
+                    <div v-if="ask?.askId === entry.ask.askId" class="mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-[var(--ds-surface)] dark:border-neutral-700">
+                      <ActionCard
+                        v-for="option in question.options"
+                        :key="option.id"
+                        :action="{ name: option.label, desc: '', icon: 'i-ph-check-circle', action: '' }"
+                        :icon-override="question.kind === 'duplicate' || /song|version/i.test(question.question) ? SongsIcon : undefined"
+                        :selected="choices[question.id] === option.id"
+                        :class="{ 'bg-primary-100 dark:bg-primary-900': choices[question.id] === option.id }"
+                        compact
+                        @select="choices[question.id] = option.id"
+                      >
+                        <template v-if="choices[question.id] === option.id" #actions>
+                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-primary-200" aria-hidden="true" />
+                        </template>
+                      </ActionCard>
+                    </div>
+                  </fieldset>
+                  <button
+                    v-if="ask?.askId === entry.ask.askId"
+                    type="button"
+                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+                    :disabled="!allAnswered || busy || starting"
+                    @click="sendAnswer"
+                  >
+                    Send answer
+                  </button>
+                </section>
+                </div>
+
+                <div v-else-if="entry.type === 'preview'" class="pillar-entry flex items-start gap-2.5">
+                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
+                    <img :src="mascot" width="27" height="27" alt="" />
+                  </span>
+                  <div class="min-w-0 flex-1">
+                  <PillarDraft
+                    :preview="entry.preview"
+                    :active="entry.preview === preview"
+                    :applied="entry.applied"
+                    :disabled="busy || starting"
+                    @apply="applyChanges"
+                  />
+                  </div>
+                </div>
               </template>
-              <template v-else>
-                <p>
-                  <span class="font-medium">{{ item.song.title }}</span>
-                  <span class="text-gray-500"> · {{ item.position.label }}</span>
-                </p>
-                <PillarSlides :item="item">
-                  <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-gray-500">{{ item.song.lyrics }}</p>
-                  <p v-if="item.song.partial" class="text-xs text-gray-400">First lines only. The full song is added when you apply.</p>
-                </PillarSlides>
-              </template>
+
+              <div
+                v-if="applyProgress || waitingForReply"
+                class="flex items-start gap-2.5"
+              >
+                <span class="pillar-avatar size-8">
+                  <img :src="mascot" width="27" height="27" alt="Pillar" />
+                </span>
+                <p class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]"
+                role="status"
+                >
+                <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
+                {{ applyProgress || "Waiting for Pillar" }}
+              </p>
+              </div>
             </div>
-            <UButton block label="Apply" :loading="busy" :disabled="busy" @click="apply" />
           </div>
 
-          <p v-if="progress" class="text-xs text-gray-500">{{ progress }}…</p>
-          <p v-if="notice" class="text-sm text-red-500">{{ notice }}</p>
+          <button v-if="showJump" type="button" class="pillar-jump pillar-quiet absolute bottom-3 right-5 size-10" aria-label="Jump to latest message" @click="jumpToLatest">
+            <UIcon name="i-ph-arrow-down" class="size-[18px]" aria-hidden="true" />
+          </button>
         </div>
 
-        <footer class="border-t p-3 dark:border-gray-800">
-          <div v-if="attachments.length" class="mb-2 flex flex-wrap gap-1">
-            <UBadge v-for="(attachment, i) in attachments" :key="i" color="gray" class="gap-1">
-              Pasted text ({{ attachment.length.toLocaleString() }} characters)
-              <button type="button" aria-label="Remove pasted text" @click="attachments.splice(i, 1)">×</button>
-            </UBadge>
+        <footer class="pillar-footer shrink-0">
+          <div v-if="notice" class="pillar-notice mb-2.5 flex items-start gap-2 rounded-xl px-3 py-2 text-xs" role="alert">
+            <UIcon name="i-ph-warning-circle" class="size-4 shrink-0" aria-hidden="true" />
+            <p class="flex-1">{{ notice }}</p>
+            <button v-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
           </div>
-          <UTextarea
-            v-model="draft"
-            :rows="2"
-            autoresize
-            :maxlength="MAX_MESSAGE_CHARS"
-            placeholder="Ask Pillar…"
-            :disabled="busy || !chatId"
-            @paste="onPaste"
-            @keydown.enter.exact.prevent="sendMessage"
-          />
-          <div class="mt-1 flex items-center justify-between text-xs text-gray-400">
-            <span>{{ draft.length }}/{{ MAX_MESSAGE_CHARS }}</span>
-            <UButton size="xs" label="Send" :disabled="busy || !chatId || (!draft.trim() && !attachments.length)" @click="sendMessage" />
-          </div>
+          <form class="pillar-composer" @submit.prevent="sendMessage">
+            <div v-if="attachments.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
+              <span v-for="(attachment, index) in attachments" :key="index" class="pillar-attachment flex items-center gap-1 rounded-full pl-2 text-xs">
+                <UIcon name="i-ph-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
+                Pasted text {{ index + 1 }} ({{ attachment.length.toLocaleString() }})
+                <button type="button" class="pillar-quiet size-7" :aria-label="'Remove pasted text ' + (index + 1)" @click="attachments.splice(index, 1)">
+                  <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            </div>
+            <div class="relative">
+            <textarea
+              ref="composer"
+              v-model="draft"
+              rows="1"
+              :maxlength="MAX_MESSAGE_CHARS"
+              class="pillar-input"
+              aria-label="Message Pillar"
+              @focus="composerFocused = true"
+              @blur="composerFocused = false"
+              @paste="onPaste"
+              @keydown.enter="onEnter"
+            />
+            <Transition name="pillar-placeholder-fade" type="transition">
+              <span v-if="!draft && !composerFocused" :key="suggestionIndex" class="pillar-placeholder" aria-hidden="true">
+                Try “{{ composerSuggestions[suggestionIndex] }}”
+              </span>
+            </Transition>
+            </div>
+            <div class="flex min-h-10 items-center justify-end px-2 pb-2">
+              <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
+                <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
+              </CowButton>
+            </div>
+          </form>
+          <p class="mt-2.5 text-center text-xs text-[var(--ds-ink-muted)]">Review changes before applying them to your schedule.</p>
         </footer>
       </div>
     </USlideover>
@@ -118,47 +239,176 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue"
+import { usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
+import type { Emitter } from "mitt"
+import { computed, nextTick, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { useAppStore } from "~/store/app"
 import { splitPaste } from "~/utils/pillar"
-import PillarSlides from "./PillarSlides.vue"
+import { appWideActions } from "~/utils/constants"
+import PillarActivity from "./PillarActivity.vue"
+import PillarDraft from "./PillarDraft.vue"
+import ActionCard from "~/components/utils/ActionCard.vue"
+import SongsIcon from "~/components/svgs/SongsIcon.vue"
 
 const MAX_MESSAGE_CHARS = 2000
 const MAX_ATTACHMENTS = 3
+const mascot = "/images/pillar-mascot.svg"
+const greetings = [
+  "Let’s prepare together.",
+  "What are we planning?",
+  "What’s on the schedule?",
+  "What shall we prepare?",
+  "Let’s put it together.",
+  "How can I help?",
+  "Let’s plan your service.",
+  "What can we work on?",
+  "Where shall we begin?",
+]
+const suggestions = [
+  { title: "Add a song", prompt: "Add Way Maker after the welcome", icon: "i-ph-music-notes-fill", color: "pillar-suggestion-songs", attach: false },
+  { title: "Paste song lyrics", prompt: "Create a song from these lyrics", icon: "i-ph-clipboard-text-fill", color: "pillar-suggestion-lyrics", attach: true },
+]
+const composerSuggestions = [
+  "Add Way Maker after the welcome",
+  "Add a song to the end of the service",
+  "Create a song from my lyrics",
+]
 
 const appStore = useAppStore()
-// A rollout switch for showing the panel; whether the church may use Pillar
-// is decided by the API (Teams plan, Pillar's own switch, the beta list).
+// The flag controls discovery. The API checks whether this church may use Pillar.
 const { isEnabled: enabled } = useFeatureFlags("pillar")
-const { chatId, messages, progress, ask, preview, busy, notice, start, send, answer, apply, resume } = usePillar()
+const schedule = computed(() => appStore.currentState.activeSchedule)
+const scheduleId = computed(() => schedule.value?._id)
+const scheduleName = computed(() => schedule.value?.name || "Current schedule")
+const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume } =
+  usePillar(scheduleId)
 
 const open = ref(false)
+const route = useRoute()
+const onMobileRoute = computed(() => route.path === "/mobile")
+const openPanel = (source: string) => {
+  if (open.value) return
+  open.value = true
+  usePosthogCapture("PILLAR_OPENED", { source })
+}
+const greeting = ref(greetings[0])
+const chooseGreeting = () => {
+  greeting.value = greetings[Math.floor(Math.random() * greetings.length)]!
+}
+const schedulePickerPending = ref(false)
+const emitter = (useNuxtApp().$emitter || appStore.currentState.emitter) as Emitter<any> | undefined
+const onOpenRequest = (source?: string) => {
+  if (enabled.value && scheduleId.value) openPanel(source || "event")
+}
+emitter?.on(appWideActions.openPillar, onOpenRequest)
+onScopeDispose(() => emitter?.off(appWideActions.openPillar, onOpenRequest))
+const changeSchedule = () => {
+  schedulePickerPending.value = true
+  open.value = false
+}
+const openSchedulePicker = () => {
+  if (!schedulePickerPending.value) return
+  schedulePickerPending.value = false
+  emitter?.emit("open-schedule-modal")
+}
+const greetingCount = ref(0)
+const reducedMotion = usePreferredReducedMotion()
+// A fresh image URL restarts the SVG when the panel reopens.
+const greetingMascot = computed(() => reducedMotion.value === "reduce"
+  ? mascot
+  : `${mascot}?open=${greetingCount.value}#greeting`)
 const draft = ref("")
 const attachments = ref<string[]>([])
+const attachNextPaste = ref(false)
 const choices = ref<Record<string, string>>({})
-const scroller = ref<HTMLElement | null>(null)
-
-const scheduleId = computed(() => appStore.currentState.activeSchedule?._id as string | undefined)
-
+const composer = ref<HTMLTextAreaElement>()
+const composerFocused = ref(false)
+const suggestionIndex = ref(0)
+let suggestionTimer: ReturnType<typeof setInterval> | undefined
+const scroller = ref<HTMLElement>()
+const transcript = ref<HTMLElement>()
+const showJump = ref(false)
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
+const canSend = computed(() => !!chatId.value && !starting.value && !busy.value && !!(draft.value.trim() || attachments.value.length))
+const waitingForReply = computed(() => {
+  const latest = entries.value.at(-1)
+  return streaming.value && !notice.value && latest?.type === "message" && latest.role === "user"
+})
+const showAvatar = (index: number) => {
+  const next = entries.value[index + 1]
+  if (next) return next.type === "message" && next.role === "user"
+  return !applyProgress.value && !waitingForReply.value
+}
+
+const updateScrollPosition = () => {
+  const el = scroller.value
+  if (el) showJump.value = el.scrollHeight - el.scrollTop - el.clientHeight > 72
+}
+
+const scrollToLatest = () => {
+  const el = scroller.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+const jumpToLatest = async () => {
+  showJump.value = false
+  await nextTick()
+  scrollToLatest()
+}
+
+useResizeObserver(transcript, () => {
+  if (!showJump.value) scrollToLatest()
+})
+
+const connect = async () => {
+  if (chatId.value || await start()) await resume()
+}
+
+const clearComposer = () => {
+  draft.value = ""
+  attachments.value = []
+  attachNextPaste.value = false
+}
 
 const newChat = async () => {
-  if (scheduleId.value) await start(scheduleId.value)
+  if (!await start()) return
+  usePosthogCapture("PILLAR_NEW_CHAT_STARTED")
+  chooseGreeting()
+  clearComposer()
+  await jumpToLatest()
+  composer.value?.focus()
 }
 
 watch(open, async (isOpen) => {
+  if (suggestionTimer) clearInterval(suggestionTimer)
+  suggestionTimer = undefined
   if (!isOpen) return
-  if (!chatId.value) await newChat()
-  await resume()
+  usePosthogCapture("PILLAR_PANEL_OPENED", { resumedChat: entries.value.length > 0 })
+  if (reducedMotion.value !== "reduce") {
+    suggestionTimer = setInterval(() => {
+      suggestionIndex.value = (suggestionIndex.value + 1) % composerSuggestions.length
+    }, 5000)
+  }
+  if (!entries.value.length) chooseGreeting()
+  greetingCount.value++
+  await jumpToLatest()
+  await connect()
+})
+onScopeDispose(() => {
+  if (suggestionTimer) clearInterval(suggestionTimer)
 })
 
-// A chat belongs to the schedule it started on.
+watch(busy, (working) => {
+  if (!working && open.value && !chatId.value) void connect()
+})
+
 watch(scheduleId, () => {
-  chatId.value = null
+  open.value = false
+  clearComposer()
+  reset()
 })
 
-// Questions open with each default already chosen (private for a new song).
 watch(ask, (current) => {
   choices.value = Object.fromEntries(
     (current?.questions ?? []).flatMap((question) => {
@@ -168,35 +418,258 @@ watch(ask, (current) => {
   )
 })
 
-watch(
-  () => [messages.value.length, preview.value, ask.value, progress.value],
-  async () => {
-    await nextTick()
-    scroller.value?.scrollTo({ top: scroller.value.scrollHeight })
-  }
-)
+watch(draft, () => {
+  const input = composer.value
+  if (!input) return
+  input.style.height = ""
+  input.style.height = `${input.scrollHeight}px`
+}, { flush: "post" })
 
-// Long pastes (lyrics, an order of service) become attachments, so they don't
-// count against the message limit and Pillar can copy them word for word.
+const useSuggestion = (prompt: string, attach: boolean) => {
+  draft.value = prompt
+  attachNextPaste.value = attach
+  composer.value?.focus()
+}
+
 const onPaste = (event: ClipboardEvent) => {
   const text = event.clipboardData?.getData("text/plain") ?? ""
-  if (!splitPaste(text).attach) return
+  if (!text.trim() || (!attachNextPaste.value && !splitPaste(text).attach)) return
   event.preventDefault()
   if (attachments.value.length >= MAX_ATTACHMENTS) {
     notice.value = `You can attach up to ${MAX_ATTACHMENTS} pasted texts to one message.`
     return
   }
   attachments.value.push(text)
+  attachNextPaste.value = false
 }
 
-const sendMessage = async () => {
-  if (busy.value || (!draft.value.trim() && !attachments.value.length)) return
+const sendMessage = () => {
+  if (!canSend.value) return
   const text = draft.value.trim()
   const pasted = [...attachments.value]
-  draft.value = ""
-  attachments.value = []
-  await send(text, pasted)
+  clearComposer()
+  void send(text, pasted)
+  void jumpToLatest()
 }
 
-const sendAnswer = () => answer({ ...choices.value })
+const onEnter = (event: KeyboardEvent) => {
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+  event.preventDefault()
+  sendMessage()
+}
+
+const sendAnswer = () => {
+  void answer({ ...choices.value })
+  void jumpToLatest()
+}
+
+const applyChanges = () => {
+  void apply()
+  void jumpToLatest()
+}
 </script>
+
+<style src="../../../design-system/tokens.css"></style>
+<style scoped>
+.pillar-panel,
+.pillar-launcher {
+  font-family: var(--ds-font-sans);
+}
+
+.pillar-panel {
+  background: var(--ds-surface);
+  color: var(--ds-ink);
+}
+
+.pillar-launcher,
+.pillar-primary {
+  background: var(--ds-brand);
+  color: var(--ds-ink-on-brand);
+}
+
+.pillar-launcher {
+  right: max(var(--ds-space-4), env(safe-area-inset-right));
+  bottom: max(var(--ds-space-6), calc(env(safe-area-inset-bottom) + var(--ds-space-3)));
+  box-shadow: var(--ds-shadow-pill);
+}
+
+.pillar-launcher:hover,
+.pillar-primary:hover:enabled {
+  background: var(--ds-brand-hover);
+}
+
+.pillar-launcher-mascot {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  background: #fff;
+}
+
+.pillar-launcher:active { box-shadow: var(--ds-shadow-pill-pressed); }
+.pillar-primary:disabled { opacity: 0.55; }
+
+.pillar-header {
+  padding: max(var(--ds-space-3), env(safe-area-inset-top)) var(--ds-space-4) var(--ds-space-3) var(--ds-space-5);
+  border-bottom: 1px solid var(--ds-line);
+}
+
+.pillar-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--ds-radius-pill);
+  color: var(--ds-ink-muted);
+}
+
+.pillar-quiet:hover:enabled { background: var(--ds-brand-soft); color: var(--ds-ink); }
+.pillar-quiet:disabled { opacity: 0.5; }
+.pillar-avatar { display: grid; flex: none; place-items: center; border-radius: 50%; background: var(--ds-brand-soft); }
+
+.pillar-welcome,
+.pillar-transcript {
+  padding: var(--ds-space-5);
+}
+
+.pillar-portrait {
+  width: 156px;
+  height: 145px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, var(--ds-brand-soft), transparent 71%);
+}
+
+.pillar-greeting {
+  font: 700 clamp(2.4rem, 8vw, 3.2rem)/0.98 var(--ds-font-display);
+  letter-spacing: -0.02em;
+  color: var(--ds-ink-strong);
+  text-wrap: balance;
+}
+
+.pillar-suggestion {
+  border-radius: var(--ds-radius-card);
+  background: var(--ds-surface-wash);
+  border: 1px solid var(--ds-line);
+}
+
+.pillar-suggestion:hover { border-color: var(--ds-purple-400); }
+.pillar-suggestion { border-radius: var(--ds-radius-pill); }
+
+.pillar-suggestion-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ds-ink-on-pastel);
+}
+
+.pillar-suggestion-songs { background: var(--ds-sky); }
+.pillar-suggestion-lyrics { background: var(--ds-butter); }
+.pillar-scroller { scrollbar-gutter: stable; }
+.pillar-inset { margin-left: var(--ds-space-10); }
+.pillar-user { border-radius: var(--ds-radius-card) var(--ds-radius-card) 6px var(--ds-radius-card); }
+
+.pillar-jump {
+  background: var(--ds-surface-raised);
+  box-shadow: var(--ds-shadow-menu);
+  border: 1px solid var(--ds-line);
+}
+
+.pillar-footer {
+  padding: var(--ds-space-2) var(--ds-space-5) max(var(--ds-space-4), env(safe-area-inset-bottom));
+}
+
+.pillar-composer {
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-ticket);
+  background: var(--ds-surface-raised);
+  box-shadow: var(--ds-shadow-menu);
+}
+
+.pillar-composer:focus-within { border-color: var(--ds-brand-text); }
+
+.pillar-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: min(148px, 24dvh);
+  padding: var(--ds-space-3) var(--ds-space-4) var(--ds-space-2);
+  resize: none;
+  background: transparent;
+  font-size: 16px;
+  color: var(--ds-ink);
+  outline: none;
+}
+
+.pillar-placeholder {
+  position: absolute;
+  top: var(--ds-space-3);
+  left: var(--ds-space-4);
+  right: var(--ds-space-4);
+  overflow: hidden;
+  color: var(--ds-ink-muted);
+  font-size: 16px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-placeholder {
+    background: linear-gradient(100deg, #9ca3af 0%, #9ca3af 24%, #ec5fc0 40%, #a855f7 52%, #4f8df7 64%, #9ca3af 80%, #9ca3af 100%);
+    background-size: 240% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: pillar-placeholder-shimmer 3.6s ease-in-out infinite;
+  }
+  .pillar-placeholder-fade-enter-active,
+  .pillar-placeholder-fade-leave-active { transition: opacity 150ms ease, transform 150ms ease; }
+  .pillar-placeholder-fade-enter-from { opacity: 0; transform: translateY(3px); }
+  .pillar-placeholder-fade-leave-to { opacity: 0; transform: translateY(-3px); }
+}
+
+@keyframes pillar-placeholder-shimmer {
+  from { background-position: 180% 50%; }
+  to { background-position: -80% 50%; }
+}
+.pillar-attachment { background: var(--ds-surface-wash); color: var(--ds-ink-muted); }
+.pillar-notice { background: var(--ds-coral-wash); color: var(--ds-ink-on-pastel); }
+
+.pillar-launcher:focus-visible,
+.pillar-panel :deep(button:focus-visible),
+.pillar-panel :deep(summary:focus-visible) {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-launcher { transition: transform 80ms, box-shadow 80ms, background-color 80ms; }
+  .pillar-launcher:hover { transform: translateY(-2px); }
+  .pillar-launcher:active { transform: translateY(2px); }
+  .pillar-entry { animation: pillar-enter 180ms cubic-bezier(.2, .7, .2, 1) both; }
+}
+
+@keyframes pillar-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Phones: the panel is the whole screen, so give the content back the
+   side padding a 35rem sheet needs. */
+@media (max-width: 639px) {
+  .pillar-header { padding-left: var(--ds-space-4); padding-right: var(--ds-space-3); }
+  .pillar-welcome,
+  .pillar-transcript { padding: var(--ds-space-4); }
+  .pillar-footer { padding-left: var(--ds-space-3); padding-right: var(--ds-space-3); }
+  .pillar-jump { right: var(--ds-space-3); }
+}
+
+@media (max-height: 620px) {
+  .pillar-portrait { width: 110px; height: 100px; }
+  .pillar-portrait img { width: 94px; }
+}
+</style>

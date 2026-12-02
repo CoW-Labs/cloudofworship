@@ -38,7 +38,7 @@
       <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
-      <PillarPanel />
+      <LazyPillarPanel v-if="pillarEnabled" />
     </ClientOnly>
   </div>
   <Transition name="fade-sm">
@@ -160,6 +160,8 @@ let pendingStreamGoLive = false
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
 const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
+// The panel's code only downloads for churches the flag is on for.
+const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 let tauriLiveWindowCloseListenerBound = false
 
 const { currentState } = storeToRefs(appStore)

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-labelledby="title">
+  <title id="title">Pillar, a waving lavender column with a cloud emblem</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      #greeting:target .eyes { animation: glance 1.55s ease-in-out; }
+      #greeting:target .raised-arm {
+        transform-origin: 211px 181px;
+        animation: wave 1.45s ease-in-out;
+      }
+      #greeting:target .resting-arm {
+        transform-origin: 105px 183px;
+        animation: sway 1.45s ease-in-out;
+      }
+    }
+
+    @keyframes glance {
+      0%, 100% { transform: translate(0, 0); }
+      24%, 36% { transform: translate(-5px, 1px); }
+      62%, 76% { transform: translate(5px, -2px); }
+    }
+
+    @keyframes wave {
+      0%, 100% { transform: rotate(0); }
+      18%, 49%, 78% { transform: rotate(-19deg); }
+      34%, 64% { transform: rotate(8deg); }
+    }
+
+    @keyframes sway {
+      0%, 100% { transform: rotate(0); }
+      22%, 54%, 80% { transform: rotate(7deg); }
+      37%, 68% { transform: rotate(-3deg); }
+    }
+  </style>
+  <defs>
+    <linearGradient id="violet" x1=".15" y1="0" x2=".8" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d8b3f8"/>
+      <stop offset=".49" stop-color="#a374d6"/>
+      <stop offset="1" stop-color="#7445ab"/>
+    </linearGradient>
+    <linearGradient id="clay" x2="1" y2=".35">
+      <stop stop-color="#ad80d5"/>
+      <stop offset=".45" stop-color="#e4c9fa"/>
+      <stop offset=".74" stop-color="#d5aef2"/>
+      <stop offset="1" stop-color="#a779d1"/>
+    </linearGradient>
+    <linearGradient id="flute" x2="1" y2=".1">
+      <stop stop-color="#9367bd" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#b98cdd" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="cloud" x2=".25" y2="1">
+      <stop stop-color="#f0dbff"/>
+      <stop offset="1" stop-color="#cc9eec"/>
+    </linearGradient>
+  </defs>
+
+  <g id="greeting">
+    <!-- Arms sit behind the fluted shaft. -->
+    <path class="resting-arm" fill="url(#violet)" d="M109 169c-17 2-31 19-35 40-4 22 13 29 26 18 7-6 12-16 20-28z"/>
+    <g class="raised-arm">
+      <path fill="url(#clay)" d="M201 172c10-5 15-16 17-25 2-8 9-13 16-8 3-6 11-7 17-3 12 7 11 21 6 31-7 13-24 22-47 29z"/>
+      <path fill="none" stroke="#f0d7ff" stroke-linecap="round" stroke-opacity=".45" stroke-width="2" d="M240 139c6-2 13 5 14 11"/>
+    </g>
+
+    <!-- The plinth and shaft. -->
+    <path fill="url(#violet)" d="M91 262h137c14 0 22 11 26 21l3 8c3 11-5 16-17 16H80c-12 0-20-5-17-16l3-8c4-10 12-21 25-21z"/>
+    <path fill="url(#violet)" d="M99 248h122c12 0 20 8 23 20 2 7-2 11-10 12H87c-8-1-12-5-10-12 3-12 11-20 22-20z"/>
+    <path fill="url(#clay)" d="M101 96h118l8 153c1 8-12 11-29 11h-76c-17 0-30-3-29-11z"/>
+    <g fill="url(#flute)">
+      <path d="M102 114q4-8 8 0l-5 130q-5 7-8 0z"/>
+      <path d="M120 113c1-13 19-13 19 0l-1 129c0 13-22 13-21 0z"/>
+      <path d="M150 108c0-14 21-14 21 0v138c0 14-21 14-21 0z"/>
+      <path d="M181 113c0-13 18-13 19 0l4 129c1 13-21 13-21 0z"/>
+      <path d="M209 114q4-8 8 0l6 130q-3 7-8 0z"/>
+    </g>
+
+    <!-- The layered capital and raised cloud. -->
+    <path fill="url(#clay)" d="M86 85h148l-6 17c-2 6-8 10-17 11-31 4-71 4-102 0-9-1-15-5-17-11z"/>
+    <path fill="url(#violet)" d="M71 67h177l-5 15c-3 9-11 13-23 14-33 4-87 4-120 0-12-1-20-5-23-14z"/>
+    <path fill="url(#clay)" d="M57 46h206l-9 22c-4 10-13 14-27 14H93c-14 0-23-4-27-14z"/>
+    <path fill="url(#violet)" d="M76 22c38-5 130-5 168 0 19 3 29 13 29 27 0 12-11 17-24 17H71c-13 0-24-5-24-17 0-14 10-24 29-27z"/>
+    <path fill="none" stroke="#f0dbff" stroke-linecap="round" stroke-opacity=".35" stroke-width="2" d="M67 31c23-9 139-11 181-3"/>
+    <path fill="#6a3d99" fill-opacity=".4" d="M146 53a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
+    <path fill="url(#cloud)" d="M146 50a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
+
+    <!-- Face. -->
+    <g class="eyes">
+      <g fill="#46224f">
+        <ellipse cx="132" cy="155" rx="8" ry="11"/>
+        <ellipse cx="189" cy="155" rx="8" ry="11"/>
+      </g>
+      <g fill="#f8e7ff">
+        <circle cx="135" cy="151" r="2.4"/>
+        <circle cx="192" cy="151" r="2.4"/>
+      </g>
+    </g>
+    <path fill="none" stroke="#512957" stroke-linecap="round" stroke-width="4.5" d="M150 168c5 8 15 8 21 0"/>
+  </g>
+</svg>
