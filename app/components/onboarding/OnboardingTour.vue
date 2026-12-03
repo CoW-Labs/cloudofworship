@@ -1,18 +1,5 @@
 <template>
   <ClientOnly>
-    <!-- FLOATING HELP BUTTON -->
-    <UTooltip text="Take a quick tour" :popper="{ placement: 'left' }">
-      <button
-        v-show="!isRunning"
-        type="button"
-        class="cow-tour-fab"
-        aria-label="Take a quick tour"
-        @click="openWelcome"
-      >
-        ?
-      </button>
-    </UTooltip>
-
     <!-- WELCOME CARD -->
     <UModal
       v-model="isWelcomeOpen"
@@ -63,15 +50,20 @@
 <script setup lang="ts">
 import "driver.js/dist/driver.css"
 import { onboardingWelcome } from "~/utils/onboardingSteps"
+import type { Emitter } from "mitt"
 import CloseIcon from "~/components/svgs/CloseIcon.vue"
 
 const {
   isWelcomeOpen,
-  isRunning,
   openWelcome,
   acceptWelcome,
   dismissWelcome,
 } = useOnboardingTour()
+
+// The profile menu's "Walkthrough" row asks for the tour over the emitter.
+const emitter = useNuxtApp().$emitter as Emitter<any>
+emitter.on("open-walkthrough", openWelcome)
+onBeforeUnmount(() => emitter.off("open-walkthrough", openWelcome))
 
 const colorMode = useColorMode()
 const tourVideoSrc = computed(() =>
@@ -87,55 +79,6 @@ const tourVideoSrc = computed(() =>
   `.cow-tour-*` / `.cow-tour-popover` to keep the blast radius small.
 -->
 <style>
-/* ---------------------------------------------------------------- FAB --- */
-.cow-tour-fab {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 9999px;
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1;
-  color: #fff;
-  background-color: #a855f7;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 5px 0 0 #7e22ce,
-    0 12px 18px -8px rgba(126, 34, 206, 0.45);
-  transition: transform 0.08s ease, box-shadow 0.08s ease,
-    background-color 0.2s ease;
-}
-
-/* The mobile operator route (/mobile) puts its action bar exactly where this
-   sits, so the launcher would cover the Settings button. The tour itself walks
-   the three-panel desktop console via `data-tour` anchors that the mobile
-   layout does not present, so it is hidden rather than repositioned.
-
-   Keyed on the route as well as the width: a tablet can sit above 767px and
-   still be on /mobile, where the anchors are just as absent. */
-@media (max-width: 767px) {
-  .cow-tour-fab {
-    display: none;
-  }
-}
-
-body:has(.mobile-operator) .cow-tour-fab {
-  display: none;
-}
-
-.cow-tour-fab:hover {
-  background-color: #9f4ff5;
-}
-
-.cow-tour-fab:active {
-  transform: translateY(4px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 0 0 #7e22ce,
-    0 4px 8px -6px rgba(126, 34, 206, 0.6);
-}
-
 /* ----------------------------------------------- shared card surfaces --- */
 .cow-tour-card,
 .driver-popover.cow-tour-popover {
