@@ -4,6 +4,7 @@ import type { PendingUpload, Slide } from "~/types"
 import { tabSessionId } from "~/composables/useRealtimeSlides"
 import { toSocketSafeSlide } from "~/utils/mediaTransport"
 import { applyPendingState } from "~/composables/usePendingSlideState"
+import { serverIdentityOf } from "~/utils/slideRev"
 import useSlideUploadProgress from "~/composables/useSlideUploadProgress"
 
 /**
@@ -176,12 +177,11 @@ export const settlePendingSlides = async (outcomes: UploadOutcome[]) => {
     const pendingUpload: PendingUpload | null = outcome.deviceOnly
       ? { state: "device-only", ...owner }
       : null
-    const serverId = outcome.serverSlide?._id
-
+    // With its rev, so the slide's next save has a base the API accepts.
     const settled = applyPendingState(
       outcome.slideId,
       pendingUpload,
-      serverId ? { _id: serverId } : {}
+      outcome.serverSlide?._id ? serverIdentityOf(outcome.serverSlide) : {}
     )
     settledHere.push({ outcome, pendingUpload, local: settled ?? local })
   }

@@ -106,7 +106,13 @@ describe("slideFromTemplate", () => {
   it("puts the main words in the content slot a pair shows", () => {
     for (const template of starterTemplates) {
       const slide = slideFromTemplate(base(), template)
-      const main = slide.slideStyle!.textBoxes!.filter((b) => b.source === 1)
+      const boxes = slide.slideStyle!.textBoxes!
+      const coordinates = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
+        [x, y, w, h]
+      expect(boxes.map(coordinates), template.name).toEqual(
+        template.design.boxes.map(coordinates)
+      )
+      const main = boxes.filter((b) => b.source === 1)
       expect(main, template.name).toHaveLength(1)
       expect(main[0].html).toBeUndefined()
       expect(slide.contents[1], template.name).toBe(

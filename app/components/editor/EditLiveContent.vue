@@ -531,128 +531,134 @@
         </div>
         <div
           v-else
-          class="h-[100%] relative text-white bg-[#222938] bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
-          style="container-type: inline-size"
-          :class="{
-            'bg-center bg-cover':
-              slide?.slideStyle?.backgroundFillType ===
-                backgroundFillTypes.crop ||
-              slide?.slideStyle?.backgroundFillType == undefined,
-            'bg-top bg-cover':
-              slide?.slideStyle?.backgroundFillType ===
-              backgroundFillTypes.cropTop,
-            'bg-bottom bg-cover':
-              slide?.slideStyle?.backgroundFillType ===
-              backgroundFillTypes.cropBottom,
-            'bg-center bg-contain':
-              slide?.slideStyle?.backgroundFillType === backgroundFillTypes.fit,
-            'bg-center bg-stretch':
-              slide?.slideStyle?.backgroundFillType ===
-              backgroundFillTypes.stretch,
-            // 'bg-center':
-            //   slide?.slideStyle?.backgroundFillType === backgroundFillTypes.center,
-          }"
-          :style="useSlideBackground(slide)"
+          class="h-full relative overflow-hidden rounded-b-2xl"
+          :class="{ 'template-canvas-viewport bg-black': usesTemplateCanvas(slide) }"
         >
-          <!-- EXTERNAL VIDEO (YOUTUBE/VIMEO) — the video's thumbnail, the way
-               the live preview shows it. The player itself is mounted only
-               once the operator presses play on a slide that is not live
-               (see useEditorMediaPreview), so an idle slide loads nothing. -->
-          <div v-if="externalVideo" class="absolute inset-0 bg-primary-950">
-            <img
-              v-if="externalVideo.thumbnail"
-              :src="externalVideo.thumbnail"
-              :alt="externalVideo.name"
-              class="w-full h-full"
-              :class="mediaFitClass"
-            />
-            <div
-              v-else
-              class="h-full w-full flex flex-col items-center justify-center gap-2 text-white/70"
-            >
-              <IconWrapper
-                :name="
-                  externalVideo.type === 'vimeo'
-                    ? 'i-bxl-vimeo'
-                    : 'i-bxl-youtube'
-                "
-                size="10"
-              />
-              <span class="text-sm">{{ externalVideo.name }}</span>
-            </div>
-            <iframe
-              v-if="previewEmbedSrc"
-              ref="previewIframe"
-              :data-media-editor="slide?.id"
-              :src="previewEmbedSrc"
-              class="h-full w-full absolute inset-0"
-              frameborder="0"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              @load="onPreviewIframeLoad"
-            ></iframe>
-          </div>
-          <!-- VIDEO BACKGROUND — silent, and never plays by itself: the
-               toolbar's play starts it, and only while the slide is not live. -->
-          <video
-            v-else-if="slide?.backgroundType === backgroundTypes.video"
-            ref="previewVideo"
-            :data-media-editor="slide?.id"
-            :src="slide?.background"
-            :loop="!!slide?.slideStyle?.repeatMedia"
-            muted
-            playsinline
-            preload="metadata"
-            class="h-[100%] w-[100%] absolute inset-0"
-            :class="mediaFitClass"
-            crossorigin="anonymous"
-            @pause="mediaPreview.report(false)"
-            @ended="mediaPreview.report(false)"
-          ></video>
-          <div class="bg-black opacity-30 absolute inset-0"></div>
-          <!-- Text slides keep typing in place, inside boxes that can be moved
-               by their edge. -->
           <div
-            v-if="slide?.type === slideTypes.text"
-            class="text-slide-editor-preview"
-            :class="{ 'canvas-stage': canvasSupported }"
+            class="h-[100%] relative text-white bg-[#222938] bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
+            style="container-type: inline-size"
+            :class="{
+              'template-canvas-frame': usesTemplateCanvas(slide),
+              'bg-center bg-cover':
+                slide?.slideStyle?.backgroundFillType ===
+                  backgroundFillTypes.crop ||
+                slide?.slideStyle?.backgroundFillType == undefined,
+              'bg-top bg-cover':
+                slide?.slideStyle?.backgroundFillType ===
+                backgroundFillTypes.cropTop,
+              'bg-bottom bg-cover':
+                slide?.slideStyle?.backgroundFillType ===
+                backgroundFillTypes.cropBottom,
+              'bg-center bg-contain':
+                slide?.slideStyle?.backgroundFillType === backgroundFillTypes.fit,
+              'bg-center bg-stretch':
+                slide?.slideStyle?.backgroundFillType ===
+                backgroundFillTypes.stretch,
+              // 'bg-center':
+              //   slide?.slideStyle?.backgroundFillType === backgroundFillTypes.center,
+            }"
+            :style="useSlideBackground(slide)"
           >
-            <TipTap
-              :slide="slide"
-              @update="onUpdateSlideContent"
-              @change-focused-editor="focusedEditor = $event"
-              :layout="slide?.layout"
-              editable
-            />
-            <CanvasSlideEditor
-              v-if="canvasSupported"
-              pass-through
-              :slide="slide"
-              @update-style="onUpdateSlideStyle($event)"
-            />
-          </div>
-          <!-- Everything else is arranged on the canvas: the slide as the
-               projector shows it, with its text boxes to grab. -->
-          <div v-else-if="canvasSupported" class="canvas-stage absolute inset-0 z-10">
+            <!-- EXTERNAL VIDEO (YOUTUBE/VIMEO) — the video's thumbnail, the way
+                 the live preview shows it. The player itself is mounted only
+                 once the operator presses play on a slide that is not live
+                 (see useEditorMediaPreview), so an idle slide loads nothing. -->
+            <div v-if="externalVideo" class="absolute inset-0 bg-primary-950">
+              <img
+                v-if="externalVideo.thumbnail"
+                :src="externalVideo.thumbnail"
+                :alt="externalVideo.name"
+                class="w-full h-full"
+                :class="mediaFitClass"
+              />
+              <div
+                v-else
+                class="h-full w-full flex flex-col items-center justify-center gap-2 text-white/70"
+              >
+                <IconWrapper
+                  :name="
+                    externalVideo.type === 'vimeo'
+                      ? 'i-bxl-vimeo'
+                      : 'i-bxl-youtube'
+                  "
+                  size="10"
+                />
+                <span class="text-sm">{{ externalVideo.name }}</span>
+              </div>
+              <iframe
+                v-if="previewEmbedSrc"
+                ref="previewIframe"
+                :data-media-editor="slide?.id"
+                :src="previewEmbedSrc"
+                class="h-full w-full absolute inset-0"
+                frameborder="0"
+                allow="autoplay; encrypted-media; picture-in-picture"
+                @load="onPreviewIframeLoad"
+              ></iframe>
+            </div>
+            <!-- VIDEO BACKGROUND — silent, and never plays by itself: the
+                 toolbar's play starts it, and only while the slide is not live. -->
+            <video
+              v-else-if="slide?.backgroundType === backgroundTypes.video"
+              ref="previewVideo"
+              :data-media-editor="slide?.id"
+              :src="slide?.background"
+              :loop="!!slide?.slideStyle?.repeatMedia"
+              muted
+              playsinline
+              preload="metadata"
+              class="h-[100%] w-[100%] absolute inset-0"
+              :class="mediaFitClass"
+              crossorigin="anonymous"
+              @pause="mediaPreview.report(false)"
+              @ended="mediaPreview.report(false)"
+            ></video>
+            <div v-if="!usesTemplateCanvas(slide)" class="bg-black opacity-30 absolute inset-0"></div>
+            <!-- Text slides keep typing in place, inside boxes that can be moved
+                 by their edge. -->
+            <div
+              v-if="slide?.type === slideTypes.text"
+              class="text-slide-editor-preview"
+              :class="{ 'canvas-stage': canvasSupported }"
+            >
+              <TipTap
+                :slide="slide"
+                @update="onUpdateSlideContent"
+                @change-focused-editor="focusedEditor = $event"
+                :layout="slide?.layout"
+                editable
+              />
+              <CanvasSlideEditor
+                v-if="canvasSupported"
+                pass-through
+                :slide="slide"
+                @update-style="onUpdateSlideStyle($event)"
+              />
+            </div>
+            <!-- Everything else is arranged on the canvas: the slide as the
+                 projector shows it, with its text boxes to grab. -->
+            <div v-else-if="canvasSupported" class="canvas-stage absolute inset-0 z-10">
+              <LiveContent
+                :slide="slide"
+                :padding="editorPreviewPadding"
+                :content-visible="true"
+                class="canvas-preview"
+              />
+              <CanvasSlideEditor
+                :slide="slide"
+                @update-style="onUpdateSlideStyle($event)"
+              />
+            </div>
             <LiveContent
+              v-else
               :slide="slide"
               :padding="editorPreviewPadding"
               :content-visible="true"
-              class="canvas-preview"
-            />
-            <CanvasSlideEditor
-              :slide="slide"
-              @update-style="onUpdateSlideStyle($event)"
+              class="static-slide-editor-preview z-10"
+              @mouseenter="previewHovered = true"
+              @mouseleave="previewHovered = false"
             />
           </div>
-          <LiveContent
-            v-else
-            :slide="slide"
-            :padding="editorPreviewPadding"
-            :content-visible="true"
-            class="static-slide-editor-preview z-10"
-            @mouseenter="previewHovered = true"
-            @mouseleave="previewHovered = false"
-          />
         </div>
       </template>
     </div>
@@ -715,6 +721,7 @@ import {
 import { songOnSlide } from "~/utils/songTranslation"
 import { isSongNewer } from "~/utils/songVersion"
 import { pairBackgroundOf } from "~/utils/slidePairs"
+import { usesTemplateCanvas } from "~/utils/templates/apply"
 import { stripInline, supportsTextBoxes } from "~/utils/textBoxes"
 import { useCanvasEditor } from "~/composables/useCanvasEditor"
 import type { SlideUpdateMeta } from "~/utils/undoHistory"
@@ -2531,6 +2538,13 @@ const predictVerseInput = (
 .text-slide-editor-preview.canvas-stage :deep(.tiptap) {
   border-color: transparent !important;
 }
+.template-canvas-frame .text-slide-editor-preview.canvas-stage :deep(.slide-box .tiptap) {
+  border-width: 0;
+}
+.template-canvas-frame .text-slide-editor-preview.canvas-stage :deep(.slide-box p) {
+  margin: 0;
+}
+
 .canvas-preview {
   position: absolute;
   inset: 0;

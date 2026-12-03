@@ -1181,7 +1181,7 @@ const handleDropOnScheduleSlide = (targetSlide: Slide) => {
 <style scoped>
 .live-output-column :deep(.lg-preview),
 .live-output-column :deep(.live-output-ctn),
-.live-output-column :deep(.live-output) {
+.live-output-column :deep(.live-output:not(.template-canvas-frame)) {
   height: 100%;
   min-height: 100%;
 }

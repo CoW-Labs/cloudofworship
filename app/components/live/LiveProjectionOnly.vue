@@ -11,11 +11,17 @@
       currentState.settings.animations ? transitionDuration : 0
     }s`"
   >
+    <!-- Keep the viewport sized while a template face leaves the transition. -->
     <div
-      class="live-output w-[100%] relative overflow-hidden"
+      class="live-output template-canvas-viewport w-[100%] relative overflow-hidden"
       :class="[
         hideBackground ? 'bg-transparent' : 'bg-black',
-        embedded ? 'h-full min-h-0' : 'min-h-[220px]',
+        embedded
+          ? 'h-full min-h-0'
+          : [
+              'min-h-[220px]',
+              fullScreen ? 'h-screen' : fullScreenHeight ? 'h-[88vh]' : 'h-full',
+            ],
         isLivePageFullScreen || embedded
           ? 'rounded-none border-0'
           : 'rounded-2xl border dark:border-none',
@@ -220,13 +226,14 @@
           v-if="displayedSlide"
           :key="displayedSlide?.id"
           class="slide-face relative h-full"
+          :class="{ 'template-canvas-frame': usesTemplateCanvas(displayedSlide) }"
           style="z-index: 2"
         >
           <!-- BACKGROUND (image/solid/gradient, blurred for text slides) -->
           <!-- A camera slide paints none, so the feed below shows through. -->
           <div
             v-if="displayedSlide?.type !== slideTypes.camera && !hideBackground"
-            class="absolute inset-0 bg-no-repeat"
+            class="absolute inset-0 bg-no-repeat template-face-background"
             :class="{
               'h-[100vh] rounded-none border-none min-h-[100%]':
                 fullScreen && !embedded,
@@ -458,6 +465,7 @@ import {
   motionBackgroundOf,
   motionOf,
   showsDesignedBackground,
+  usesTemplateCanvas,
 } from "~/utils/templates/apply"
 import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"

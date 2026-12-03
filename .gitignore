@@ -52,3 +52,6 @@ public/large_assets/
 # Offscreen Chromium runtime and generated frontend, prepared for desktop builds
 src-tauri/ndi-renderer/runtime/
 src-tauri/ndi-renderer/frontend/
+
+# Private roadmap notes; never commit to the public repo
+docs/ROADMAP*.md

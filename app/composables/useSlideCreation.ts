@@ -17,6 +17,7 @@ import { withInterludeData } from "~/utils/interlude/slide"
 import { withCameraData, type CameraSettings } from "~/utils/camera"
 import { tabSessionId } from "./useRealtimeSlides"
 import { mediaCloudFailureReason } from "~/utils/mediaCloudSync"
+import { adoptServerIdentity } from "~/utils/slideRev"
 import {
   isSessionMediaUrl,
   toTransportSafeSlide,
@@ -760,10 +761,10 @@ export default function useSlideCreation() {
             (serverSlide) => !deletedDuringCreate.includes(serverSlide)
           )
 
-          // Backfill _id from the server response onto our local objects
+          // Backfill _id and rev from the server response onto our local objects
           kept.forEach((serverSlide) => {
             const local = newSlides.find((s) => s.id === serverSlide.id)
-            if (local && serverSlide._id) local._id = serverSlide._id
+            if (local) adoptServerIdentity(local, serverSlide)
             serverById.set(serverSlide.id, serverSlide)
           })
 
@@ -1074,8 +1075,8 @@ export default function useSlideCreation() {
           return
         }
 
-        // Backfill the server-assigned _id onto the local object
-        if (createdSlide._id) tempSlide._id = createdSlide._id
+        // Backfill the server-assigned _id and rev onto the local object
+        adoptServerIdentity(tempSlide, createdSlide)
         createdOnServer = createdSlide
 
         // 2d — Notify other clients that this slide now exists. A pending slide
