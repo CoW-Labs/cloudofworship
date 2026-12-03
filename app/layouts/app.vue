@@ -746,17 +746,11 @@ const tempBibleVersion = (version: string, data: any) => ({
 const showAdvertModal = ref(false)
 const SHOWN_ADVERTS_KEY = "cow-shown-advert-ids"
 
-const hasAdvertBeenShown = (id: string) => {
-  const shownIds: string[] = JSON.parse(
-    localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]"
-  )
-  return shownIds.includes(id)
-}
+const getShownAdvertIds = (): string[] =>
+  JSON.parse(localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]")
 
 const markAdvertAsShown = (id: string) => {
-  const shownIds: string[] = JSON.parse(
-    localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]"
-  )
+  const shownIds = getShownAdvertIds()
   if (!shownIds.includes(id)) {
     shownIds.push(id)
     localStorage.setItem(SHOWN_ADVERTS_KEY, JSON.stringify(shownIds))
@@ -780,8 +774,20 @@ const isNewlySignedUpUser = () => {
 }
 
 const fetchActiveAdvert = async () => {
-  const { data } = await useAPIFetch(`/advert/active`)
-  const advert = data.value as Advert | null
+  const history = getShownAdvertIds()
+  const exclusionLimit = 200
+  const exclude = history.slice(-exclusionLimit).join(",")
+  // Keep the URL bounded and use ranked candidates when some of the history
+  // can only be checked on this device.
+  const { data } = await useAPIFetch<Advert | Advert[]>("/advert/active", {
+    query: {
+      exclude: exclude || undefined,
+      ranked: history.length > exclusionLimit ? "true" : undefined,
+    },
+  })
+  const candidates = Array.isArray(data.value) ? data.value : [data.value]
+  const shownIds = new Set(getShownAdvertIds())
+  const advert = candidates.find(candidate => candidate && !shownIds.has(candidate._id)) ?? null
   appStore.setActiveAdvert(advert)
   return advert
 }
@@ -2195,11 +2201,14 @@ onMounted(async () => {
 
     try {
       const advert = await fetchActiveAdvert()
-      if (!advert || hasAdvertBeenShown(advert._id)) return
+      if (!advert || getShownAdvertIds().includes(advert._id)) return
 
       showAdvertModal.value = true
       markAdvertAsShown(advert._id)
-      usePosthogCapture("ADVERT_MODAL_OPENED")
+      usePosthogCapture("ADVERT_MODAL_OPENED", {
+        advertId: advert._id,
+        targeted: !!advert.targeted,
+      })
     } catch (error) {
       console.warn("Unable to load the active advert:", error)
     }

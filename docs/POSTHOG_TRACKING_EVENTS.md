@@ -253,8 +253,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 🎭 Advanced Features
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `ADVERT_MODAL_OPENED` | - | Advertisement displayed | ✅ Exists |
-| `ADVERT_CLICKED` | - | User clicks ad | ✅ Exists |
+| `ADVERT_MODAL_OPENED` | `advertId`, `targeted` | Advertisement displayed; `targeted` is false for the fallback advert | ✅ Exists |
+| `ADVERT_CLICKED` | `advertId`, `targeted` | User clicks ad | ✅ Exists |
 | `LYRICS_EDITOR_OPENED` | `songId` | User opens lyrics editor | ⚠️ Missing |
 | `LYRICS_EDITED` | `songId` | User modifies song lyrics | ⚠️ Missing |
 | `CUSTOM_VERSE_ORDER_APPLIED` | `songId`, `verseOrder` | User reorders verses | ⚠️ Missing |
