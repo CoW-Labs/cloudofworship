@@ -104,7 +104,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 |------------|-----------|-------------|---------|
 | `REMOTE_CONTROL_CONNECTED` | `scheduleId` | Remote device connected via WebSocket | ✅ Added |
 | `REMOTE_CONTROL_DISCONNECTED` | `scheduleId` | Remote disconnected | ✅ Added |
-| `SLIDE_CONFLICT_DETECTED` | `slideType` | A saved edit was refused because a teammate saved the same slide first; both versions are kept and the choice dialog opens | ✅ Added |
+| `SLIDE_CONFLICT_DETECTED` | `slideType`, `identicalText` (both versions say the same, so a false conflict), `revisionGap` (server revision minus the edit's base; null when the edit had no known base), `source` (`edit` / `replay` / `resolve`) | A saved edit was refused because a teammate saved the same slide first; both versions are kept and the choice dialog opens | ✅ Added |
 | `SLIDE_CONFLICT_RESOLVED` | `resolution` (`mine` / `theirs`), `slideType` | Person chose which version of a conflicted slide to keep | ✅ Added |
 | `REMOTE_CONTROL_RECONNECTED` | `scheduleId`, `retryCount` | Remote reconnected after failure | ⚠️ Missing |
 | `REMOTE_SLIDE_CHANGED` | `slideId`, `slideType` | Slide changed via remote control | ⚠️ Missing |
@@ -253,8 +253,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 🎭 Advanced Features
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `ADVERT_MODAL_OPENED` | - | Advertisement displayed | ✅ Exists |
-| `ADVERT_CLICKED` | - | User clicks ad | ✅ Exists |
+| `ADVERT_MODAL_OPENED` | `advertId`, `targeted` | Advertisement displayed; `targeted` is false for the fallback advert | ✅ Exists |
+| `ADVERT_CLICKED` | `advertId`, `targeted` | User clicks ad | ✅ Exists |
 | `LYRICS_EDITOR_OPENED` | `songId` | User opens lyrics editor | ⚠️ Missing |
 | `LYRICS_EDITED` | `songId` | User modifies song lyrics | ⚠️ Missing |
 | `CUSTOM_VERSE_ORDER_APPLIED` | `songId`, `verseOrder` | User reorders verses | ⚠️ Missing |
@@ -279,6 +279,16 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `MEMORY_SAMPLED` | `window` (`operator`\|`live`), `used_heap_mb`, `total_heap_mb`, `heap_limit_mb`, `minutes_open`, `slide_count`, `live_slide_type` | JS heap of the operator console or projector, sampled 5 minutes after load and then every 15 minutes while the tab is visible. Chromium only (Chrome, Edge, Windows desktop app); nothing is sent from Safari, Firefox or the macOS app. JS heap only: decoded images, video and camera frames are outside it. Sent from `app/plugins/memory-telemetry.client.ts`. | ✅ Added |
+
+---
+
+## 📷 Camera reliability
+| Event Name | Properties | Description | Status |
+|------------|-----------|-------------|---------|
+| `CAMERA_STREAM_FAILED` | `source` (`output`\|`preview`\|`picker`), `state` (`denied`\|`in-use`\|`missing`\|`unsupported`\|`error`), `reason`, `errorName`, `errorMessage`, `deviceLabel`, `hasDeviceId`, `exclusiveCapture` | A camera could not be shown. `reason` is the finer cause: `permission-dismissed`, `permission-denied`, `held-by-other-program`, `start-timeout`, `stale-device`, `no-cameras`, `not-on-this-computer`, `track-ended` (the camera dropped while on), `taken-by-other-page`, `replaced`, `unsupported`, `unknown`. Sent once a minute per window, source, reason and camera, so a retrying projector does not flood it. `deviceLabel` is the camera's hardware name (e.g. a capture card), never a person's name. | ✅ Added (reason) |
+| `CAMERA_STREAM_RECOVERED` | `source` (`output`\|`preview`), `state`, `reason`, `attempts`, `msToRecover` | A feed that had failed showed video again. `attempts` counts failures in the incident, `msToRecover` is the time from the first failure. Not sent when the operator switches to a different camera. | ✅ Added |
+| `CAMERA_IN_USE_TOAST_SHOWN` | `reason` (`held-by-other-program`, `taken-by-other-page`, ...) | The operator's window told them something else has the camera: another program, or (`taken-by-other-page`) another Cloud of Worship window. Once per camera every 5 minutes. | ✅ Added |
+| `CAMERA_IN_USE_RETRY_CLICKED` | `reason`, `feeds` (how many feeds of that camera it restarted) | Operator clicked "Try again" on that toast | ✅ Added |
 
 ---
 

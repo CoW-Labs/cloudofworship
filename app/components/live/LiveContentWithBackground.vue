@@ -1,6 +1,7 @@
 <template>
   <div
     class="live-output w-[100%] rounded-md absolute inset-0 overflow-hidden border dark:border-primary-900 bg-cover bg-no-repeat transition-all backdrop-blur-0 bg-black"
+    :class="{ 'template-canvas-frame': usesTemplateCanvas(slide) }"
     :style="backgroundStyle"
   >
     <!-- PRESENTATION SLIDE: render the current page as a fullscreen image -->
@@ -83,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { showsDesignedBackground } from "~/utils/templates/apply"
+import { showsDesignedBackground, usesTemplateCanvas } from "~/utils/templates/apply"
 import type { CameraSlideData, Slide, SlideStyle } from "~/types"
 const appMounted = ref<boolean>(false)
 const foregroundContentVisible = ref<boolean>(true)

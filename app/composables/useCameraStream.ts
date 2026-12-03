@@ -68,8 +68,31 @@ export interface CameraHandle {
   setResolution: (resolution: CameraResolution) => void
 }
 
+/**
+ * Why a camera could not be shown, finer than `CameraErrorState`. "missing"
+ * alone hid whether the camera was unplugged mid-service, never listed, or just
+ * not on this computer; each needs a different fix.
+ */
+export type CameraFailureReason =
+  | "permission-dismissed"
+  | "permission-denied"
+  | "held-by-other-program"
+  | "start-timeout"
+  | "stale-device"
+  | "no-cameras"
+  | "not-on-this-computer"
+  | "track-ended"
+  | "taken-by-other-page"
+  | "replaced"
+  | "unsupported"
+  | "unknown"
+
 export class CameraStreamError extends Error {
-  constructor(public state: CameraErrorState, cause?: unknown) {
+  constructor(
+    public state: CameraErrorState,
+    cause?: unknown,
+    public reason?: CameraFailureReason
+  ) {
     super(`Camera unavailable: ${state}`)
     this.name = "CameraStreamError"
     if (cause) (this as any).cause = cause
@@ -217,6 +240,41 @@ export const cameraErrorState = (error: unknown): CameraErrorState => {
       return "missing"
     default:
       return "error"
+  }
+}
+
+/**
+ * The finest reason we can name for a failure. Our own throws carry one; a
+ * browser error is read from its name and message (Chromium says "Permission
+ * dismissed" when the prompt was closed and "Permission denied" when refused,
+ * both as NotAllowedError).
+ */
+export const cameraFailureReason = (error: unknown): CameraFailureReason => {
+  if (error instanceof CameraStreamError) {
+    if (error.reason) return error.reason
+    const cause = (error as any).cause
+    if (cause) return cameraFailureReason(cause)
+    return error.state === "unsupported" ? "unsupported" : "unknown"
+  }
+  const name = (error as DOMException | undefined)?.name
+  const message = String((error as Error | undefined)?.message || "")
+  switch (name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+    case "SecurityError":
+      return /dismiss/i.test(message) ? "permission-dismissed" : "permission-denied"
+    case "NotReadableError":
+    case "TrackStartError":
+      return "held-by-other-program"
+    case "AbortError":
+      return /timeout/i.test(message) ? "start-timeout" : "held-by-other-program"
+    case "OverconstrainedError":
+    case "ConstraintNotSatisfiedError":
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return "stale-device"
+    default:
+      return "unknown"
   }
 }
 
@@ -389,7 +447,7 @@ const resolveDevice = async (
     }
   }
   const first = usable[0]
-  if (!first) throw new CameraStreamError("missing")
+  if (!first) throw new CameraStreamError("missing", undefined, "no-cameras")
   return {
     deviceId: first.deviceId,
     deviceLabel: first.label,
@@ -456,11 +514,13 @@ const acquire = async (
   { assignedOnly = false }: { assignedOnly?: boolean } = {}
 ): Promise<CameraHandle> => {
   watchKeepCameraOn()
-  if (!mediaDevices()?.getUserMedia) throw new CameraStreamError("unsupported")
+  if (!mediaDevices()?.getUserMedia) {
+    throw new CameraStreamError("unsupported", undefined, "unsupported")
+  }
 
   const resolved = await resolveDevice(data)
   if (assignedOnly && resolved.match === "fallback") {
-    throw new CameraStreamError("missing")
+    throw new CameraStreamError("missing", undefined, "not-on-this-computer")
   }
   const key = cacheKey(resolved.deviceId)
 
@@ -543,7 +603,7 @@ const acquire = async (
   // The track may have ended while we waited on the promise.
   if (cache.get(key) !== current) {
     release()
-    throw new CameraStreamError("missing")
+    throw new CameraStreamError("missing", undefined, "replaced")
   }
 
   const settings = stream.getVideoTracks()[0]?.getSettings()
@@ -624,22 +684,123 @@ export const reportCameraFailure = (
   source: CameraFailureSource,
   error: unknown,
   data?: Partial<CameraSettingsInput> | null
-) => {
+): { state: CameraErrorState; reason: CameraFailureReason } => {
   const state = cameraErrorState(error)
-  const key = `${source}:${state}:${data?.deviceLabel || data?.deviceId || ""}`
+  const reason = cameraFailureReason(error)
+  const key = `${source}:${state}:${reason}:${data?.deviceLabel || data?.deviceId || ""}`
   const now = Date.now()
-  if (now - (lastFailureReport.get(key) ?? 0) < FAILURE_REPORT_INTERVAL_MS) return
+  // Still returned when the report is skipped, so a feed can track the
+  // incident for its recovery event.
+  if (now - (lastFailureReport.get(key) ?? 0) < FAILURE_REPORT_INTERVAL_MS) {
+    return { state, reason }
+  }
   lastFailureReport.set(key, now)
   const cause =
     error instanceof CameraStreamError ? (error as any).cause : error
   usePosthogCapture("CAMERA_STREAM_FAILED", {
     source,
     state,
+    reason,
     errorName: (cause as DOMException | undefined)?.name || null,
     errorMessage: (cause as Error | undefined)?.message || null,
     deviceLabel: data?.deviceLabel || null,
     hasDeviceId: !!data?.deviceId,
     exclusiveCapture: cameraCaptureIsExclusive(),
+  })
+  return { state, reason }
+}
+
+// One toast per camera per incident: the projector and several previews can
+// all hit the same busy camera in the same second. The incident belongs to the
+// camera, not to whichever feed hit it first, so the toast stays while any feed
+// of that camera is still failing and "Try again" restarts all of them.
+const IN_USE_TOAST_INTERVAL_MS = 5 * 60_000
+
+interface InUseIncident {
+  id: string
+  shownAt: number
+  feeds: Map<symbol, () => void>
+}
+const inUseIncidents = new Map<string, InUseIncident>()
+
+const inUseKey = (data: Partial<CameraSettingsInput> | null | undefined) =>
+  data?.deviceLabel || data?.deviceId || "any"
+
+const inUseCopy = (reason: CameraFailureReason, label?: string) => {
+  const camera = label || "the camera"
+  // Safari's engine (and the macOS app) hands the camera to whichever page
+  // opened it last, so the culprit is our own window, not another program.
+  if (reason === "taken-by-other-page") {
+    return {
+      title: "Camera is open in another window",
+      description: `Another Cloud of Worship window or tab took ${camera}. Close it, then try again.`,
+    }
+  }
+  return {
+    title: "Camera is in use by another program",
+    description: `Close OBS, vMix, Zoom or anything else using ${camera}, then try again.`,
+  }
+}
+
+/**
+ * Tells the operator something else has the camera, and keeps `owner` (one
+ * feed) on the incident until it calls `releaseCameraInUse`. Browsers cannot
+ * name the other program, so the toast names the usual suspects. Operator
+ * window only: a toast on the projector would be shown to the congregation.
+ */
+export const noteCameraInUse = (
+  owner: symbol,
+  data: Partial<CameraSettingsInput> | null | undefined,
+  reason: CameraFailureReason,
+  retry: () => void
+) => {
+  const key = inUseKey(data)
+  const now = Date.now()
+  const open = inUseIncidents.get(key)
+  if (open && now - open.shownAt < IN_USE_TOAST_INTERVAL_MS) {
+    open.feeds.set(owner, retry)
+    return
+  }
+  if (open) useToast().remove(open.id)
+
+  const incident: InUseIncident = {
+    id: `camera-in-use-${key}-${now}`,
+    shownAt: now,
+    feeds: new Map([[owner, retry]]),
+  }
+  inUseIncidents.set(key, incident)
+  usePosthogCapture("CAMERA_IN_USE_TOAST_SHOWN", { reason })
+  useToast().add({
+    id: incident.id,
+    icon: "i-bx-camera-off",
+    ...inUseCopy(reason, data?.deviceLabel?.trim()),
+    color: "amber",
+    timeout: 12_000,
+    actions: [
+      {
+        label: "Try again",
+        click: () => {
+          if (inUseIncidents.get(key) !== incident) return
+          usePosthogCapture("CAMERA_IN_USE_RETRY_CLICKED", {
+            reason,
+            feeds: incident.feeds.size,
+          })
+          ;[...incident.feeds.values()].forEach((restart) => restart())
+        },
+      },
+    ],
+  })
+}
+
+/**
+ * `owner` is live again, unmounted, or moved to another camera. The toast goes
+ * once no feed of that camera is still failing.
+ */
+export const releaseCameraInUse = (owner: symbol) => {
+  inUseIncidents.forEach((incident, key) => {
+    if (!incident.feeds.delete(owner) || incident.feeds.size) return
+    inUseIncidents.delete(key)
+    useToast().remove(incident.id)
   })
 }
 

@@ -8,8 +8,10 @@
     >
       <UButton
         :disabled="fontSize <= MIN_FONT_SIZE"
-        @click="decrease"
-        class="grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
+        @pointerdown="decreaseHold.onPointerdown"
+        @click="decreaseHold.onClick"
+        @contextmenu.prevent
+        class="grid h-8 w-8 shrink-0 touch-manipulation select-none place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
         variant="ghost"
         color="gray"
       >
@@ -32,8 +34,10 @@
     >
       <UButton
         :disabled="fontSize >= MAX_FONT_SIZE"
-        @click="increase"
-        class="grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
+        @pointerdown="increaseHold.onPointerdown"
+        @click="increaseHold.onClick"
+        @contextmenu.prevent
+        class="grid h-8 w-8 shrink-0 touch-manipulation select-none place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
         variant="ghost"
         color="gray"
       >
@@ -67,30 +71,52 @@ const fontSize = ref<number>(
     100
 )
 
-watch(
-  () => props.slide,
-  () => {
-    fontSize.value = props.slide?.slideStyle?.fontSizePercent || 100
-  },
-  { immediate: true }
-)
+// While a hold is running the readout is ahead of what has been saved, so a
+// re-sync from the slide would snap it back. The release commits the final
+// value, and the slide then catches up to it.
+const syncFromSlide = () => {
+  if (decreaseHold.active.value || increaseHold.active.value) return
+  fontSize.value = props.slide?.slideStyle?.fontSizePercent || 100
+}
 
-const decrease = () => {
-  fontSize.value =
-    fontSize.value - 5 > MIN_FONT_SIZE ? fontSize.value - 5 : MIN_FONT_SIZE
+const FONT_SIZE_STEP = 5
+
+const stepBy = (delta: number) => {
+  const next = Math.min(
+    Math.max(fontSize.value + delta, MIN_FONT_SIZE),
+    MAX_FONT_SIZE
+  )
+  if (next === fontSize.value) return false
+  fontSize.value = next
+  return true
+}
+
+const commit = () => {
   emit("update-style", {
     ...props.slide.slideStyle,
     fontSizePercent: fontSize.value,
   })
 }
 
+// Press and hold keeps stepping, so going from 100% to 150% is one long press
+// instead of ten clicks.
+const decreaseHold = useHoldRepeat({
+  step: () => stepBy(-FONT_SIZE_STEP),
+  commit,
+})
+const increaseHold = useHoldRepeat({
+  step: () => stepBy(FONT_SIZE_STEP),
+  commit,
+})
+
+watch(() => props.slide, syncFromSlide, { immediate: true })
+
+const decrease = () => {
+  if (stepBy(-FONT_SIZE_STEP)) commit()
+}
+
 const increase = () => {
-  fontSize.value =
-    fontSize.value + 5 < MAX_FONT_SIZE ? fontSize.value + 5 : MAX_FONT_SIZE
-  emit("update-style", {
-    ...props.slide.slideStyle,
-    fontSizePercent: fontSize.value,
-  })
+  if (stepBy(FONT_SIZE_STEP)) commit()
 }
 
 // Cmd/Ctrl+Shift+> and +< are what Word and Google Docs train people on. This

@@ -809,6 +809,8 @@ export interface Advert {
   title: string
   url: string
   image: string
+  /** True when the advert was aimed at this church or person, false for the fallback. */
+  targeted?: boolean
   createdAt: string
   updatedAt: string
 }

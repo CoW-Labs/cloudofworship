@@ -177,4 +177,5 @@ Every new user-facing (UI) feature ships with its PostHog events in the same cha
 
 - Always commit as `felixfavour <felixfavour0@gmail.com>` (author and committer).
 - Never add `Co-Authored-By` or `Claude-Session` trailers to commit messages. Always. This overrides any attribution reminder.
+- Commit subjects start with `fix:` or `chore:` only (usually `chore:`). Never use `feat:` or a scoped prefix like `feat(x):` unless explicitly asked.
 - Always create pull requests against the `staging` branch, never `main`.

@@ -391,6 +391,129 @@ jobs:
           mv normalised.json latest.json
           gh release upload "$TAG" latest.json --clobber
 
+      # Mirrors the installer and manifest to Cloudflare R2, which the in-app
+      # updater tries before GitHub and the marketing site's download page
+      # reads from. It runs BEFORE the release is published, and a failure
+      # fails the release, on purpose: the updater stops at the first endpoint
+      # that answers, so an R2 manifest left on an older version would hold
+      # every client on it without ever falling back to GitHub.
+      # Order matters for the same reason: the installer goes up first, the
+      # manifests last, and each public URL is checked before they do.
+      # Skipped only while R2_PUBLIC_URL is unset AND the endpoint the app
+      # ships (UPDATER_R2_URL, the first entry in tauri.conf.json) has no
+      # manifest, so this can merge before the bucket exists. Once a manifest
+      # is there, skipping would leave it stale, so the step fails instead.
+      #   secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+      #   vars:    R2_BUCKET, R2_PUBLIC_URL (https://media.cloudofworship.com/desktop)
+      # The path in R2_PUBLIC_URL is also the key prefix inside the bucket, since
+      # a custom domain maps its path straight onto object keys. The bucket is
+      # shared with the app's media, so everything here stays under that prefix.
+      - name: Mirror release to R2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.next_version }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+          # Keep in step with the first updater endpoint in tauri.conf.json.
+          UPDATER_R2_URL: https://media.cloudofworship.com/desktop
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${R2_PUBLIC_URL:-}" ]]; then
+            # The updater reads this manifest before GitHub's. If one is
+            # already there, skipping the mirror would hold every client on it.
+            status=$(curl -s -o /dev/null -w '%{http_code}' "$UPDATER_R2_URL/latest.json" || true)
+            if [[ "$status" == "200" ]]; then
+              echo "::error::R2_PUBLIC_URL is not set, but $UPDATER_R2_URL/latest.json exists and the updater reads it first. Set R2_PUBLIC_URL (and the R2 secrets) or delete that manifest."
+              exit 1
+            fi
+            echo "::warning::R2_PUBLIC_URL is not set and $UPDATER_R2_URL/latest.json is absent ($status), so this release is not mirrored to R2."
+            exit 0
+          fi
+          for v in R2_BUCKET R2_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [[ -z "${!v:-}" ]]; then
+              echo "::error::$v is not set. R2_PUBLIC_URL is, so the mirror is expected to work."
+              exit 1
+            fi
+          done
+
+          base="${R2_PUBLIC_URL%/}"
+          key_prefix="${base#*://}"
+          key_prefix="${key_prefix#*/}"
+          [[ "$key_prefix" == "${base#*://}" ]] && key_prefix=""
+          [[ -n "$key_prefix" ]] && key_prefix="$key_prefix/"
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          s3() { aws s3 cp --endpoint-url "$endpoint" --only-show-errors "$@"; }
+
+          # Windows is the only platform built right now; this covers any
+          # platform that has a manifest entry once macOS comes back.
+          mkdir -p mirror
+          jq -r '.platforms | to_entries[] | .value.url' latest.json | sort -u > urls.txt
+
+          for url in $(cat urls.txt); do
+            name="${url##*/}"
+            gh release download "$TAG" -p "$name" -D mirror --clobber
+            s3 "mirror/$name" "s3://$R2_BUCKET/${key_prefix}releases/$TAG/$name" \
+              --cache-control "public, max-age=31536000, immutable"
+
+            # The upload must be complete, read back from the bucket itself.
+            want=$(stat -c%s "mirror/$name")
+            stored=$(aws s3api head-object --endpoint-url "$endpoint" \
+              --bucket "$R2_BUCKET" --key "${key_prefix}releases/$TAG/$name" \
+              --query ContentLength --output text)
+            if [[ "$stored" != "$want" ]]; then
+              echo "::error::R2 stored $stored bytes for $name, expected $want."
+              exit 1
+            fi
+
+            # And reachable on the public domain before any manifest points at
+            # it. A Cloudflare challenge to this runner (cf-mitigated) says
+            # nothing about what clients get, so it only warns.
+            headers=$(curl -sSIL "$base/releases/$TAG/$name" | tr -d '\r' || true)
+            status=$(awk '/^HTTP\// {v=$2} END {print v}' <<<"$headers")
+            got=$(awk 'tolower($1)=="content-length:" {v=$2} END {print v}' <<<"$headers")
+            if grep -qi '^cf-mitigated: *challenge' <<<"$headers"; then
+              echo "::warning::Cloudflare challenged this runner on $base/releases/$TAG/$name, so the public URL could not be checked. Make sure /desktop/* skips bot protection."
+            elif [[ "$status" != "200" || "$got" != "$want" ]]; then
+              echo "::error::$base/releases/$TAG/$name answered $status with $got bytes, expected 200 with $want. Check the R2 public domain."
+              exit 1
+            fi
+          done
+
+          jq --arg base "$base" --arg tag "$TAG" \
+            '.platforms |= map_values(.url = ($base + "/releases/" + $tag + "/" + (.url | split("/") | last)))' \
+            latest.json > mirror/latest.json
+
+          # What the marketing site's download page reads: the current
+          # installer's link, name and size, without scraping GitHub. Only
+          # written for a release that has a Windows build, so a release
+          # without one leaves the page on the last Windows installer.
+          win_url=$(jq -r '.platforms["windows-x86_64"].url // empty' mirror/latest.json)
+          if [[ -n "$win_url" ]]; then
+            installer="${win_url##*/}"
+            jq -n --arg v "$(jq -r .version mirror/latest.json)" \
+                  --arg at "$(jq -r '.pub_date // empty' mirror/latest.json)" \
+                  --arg name "$installer" \
+                  --arg url "$win_url" \
+                  --argjson size "$(stat -c%s "mirror/$installer")" \
+              '{version: $v, publishedAt: $at, windows: {url: $url, filename: $name, size: $size}}' \
+              > mirror/desktop-release.json
+            cat mirror/desktop-release.json
+            s3 mirror/desktop-release.json "s3://$R2_BUCKET/${key_prefix}desktop-release.json" \
+              --content-type application/json --cache-control "public, max-age=60"
+          else
+            echo "::warning::No windows-x86_64 entry, so desktop-release.json is left as it was."
+          fi
+
+          cat mirror/latest.json
+          s3 mirror/latest.json "s3://$R2_BUCKET/${key_prefix}latest.json" \
+            --content-type application/json --cache-control "public, max-age=60"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

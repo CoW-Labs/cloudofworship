@@ -15,7 +15,7 @@ import {
 } from "~/utils/constants"
 import {
   htmlToText,
-  roundBox,
+  textBoxesOf,
   supportsTextBoxes,
   textToHtml,
 } from "~/utils/textBoxes"
@@ -45,7 +45,7 @@ export const lookTextPercent = (box: { w: number; h: number }) =>
 /** A box as the slide stores it: the role and name are the template's own. */
 export const toSlideBox = (box: TemplateBox, id: string, z: number): TextBox => {
   const { role: _role, name: _name, ...rest } = box
-  return roundBox({ ...rest, id, z: rest.z ?? z })
+  return { ...rest, id, z: rest.z ?? z }
 }
 
 const newBoxId = (slideId: string, index: number) => `box-${slideId}-${index}`
@@ -326,6 +326,9 @@ export const showsDesignedBackground = (slide?: Slide | null) =>
     slide.backgroundType === "solid" ||
     (slide.backgroundType === "image" &&
       !!slide.background?.startsWith("/templates/")))
+
+export const usesTemplateCanvas = (slide?: Slide | null) =>
+  !!slide?.slideStyle?.designedBackground && !!textBoxesOf(slide)
 
 /**
  * The motion a slide's background carries, or null. It belongs to the

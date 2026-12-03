@@ -8,8 +8,10 @@
     >
       <UButton
         :disabled="fontSize <= MIN_FONT_SIZE"
-        @click="decrease"
-        class="grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
+        @pointerdown="decreaseHold.onPointerdown"
+        @click="decreaseHold.onClick"
+        @contextmenu.prevent
+        class="grid h-8 w-8 shrink-0 touch-manipulation select-none place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
         variant="ghost"
         color="gray"
       >
@@ -32,8 +34,10 @@
     >
       <UButton
         :disabled="fontSize >= MAX_FONT_SIZE"
-        @click="increase"
-        class="grid h-8 w-8 shrink-0 place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
+        @pointerdown="increaseHold.onPointerdown"
+        @click="increaseHold.onClick"
+        @contextmenu.prevent
+        class="grid h-8 w-8 shrink-0 touch-manipulation select-none place-items-center rounded-full p-0 text-gray-600 hover:bg-gray-100 disabled:opacity-40 dark:text-[#a7afbd] dark:hover:bg-[#2b3242] dark:hover:text-[#d5dae3]"
         variant="ghost"
         color="gray"
       >
@@ -70,6 +74,25 @@ const fontSize = ref<number>(DEFAULT_FONT_SIZE)
 const clampFontSize = (value: number) =>
   Math.min(Math.max(value, MIN_FONT_SIZE), MAX_FONT_SIZE)
 
+const stepBy = (delta: number) => {
+  const next = clampFontSize(fontSize.value + delta)
+  if (next === fontSize.value) return false
+  fontSize.value = next
+  return true
+}
+
+const commit = () => emit("change", fontSize.value)
+
+// Press and hold keeps stepping, so a big change is one long press.
+const decreaseHold = useHoldRepeat({
+  step: () => stepBy(-FONT_SIZE_STEP),
+  commit,
+})
+const increaseHold = useHoldRepeat({
+  step: () => stepBy(FONT_SIZE_STEP),
+  commit,
+})
+
 // Sizes are stored as `em` rather than `px` so a single value renders
 // correctly everywhere: the editor sets its base size in rem, the projector in
 // cqw and the schedule thumbnails in vw. Anything with another unit is
@@ -93,7 +116,11 @@ const readFontSize = () => {
   }
 }
 
+// Skipped while a hold is running: the readout is ahead of the editor then, and
+// every change we send comes straight back as a transaction that would snap it
+// to a value from a few steps ago. The release commits the final size.
 const syncFromEditor = () => {
+  if (decreaseHold.active.value || increaseHold.active.value) return
   fontSize.value =
     props.value !== undefined ? clampFontSize(props.value) : readFontSize()
 }
@@ -125,15 +152,11 @@ onBeforeUnmount(() => {
 })
 
 const decrease = () => {
-  if (fontSize.value <= MIN_FONT_SIZE) return
-  fontSize.value = clampFontSize(fontSize.value - FONT_SIZE_STEP)
-  emit("change", fontSize.value)
+  if (stepBy(-FONT_SIZE_STEP)) commit()
 }
 
 const increase = () => {
-  if (fontSize.value >= MAX_FONT_SIZE) return
-  fontSize.value = clampFontSize(fontSize.value + FONT_SIZE_STEP)
-  emit("change", fontSize.value)
+  if (stepBy(FONT_SIZE_STEP)) commit()
 }
 
 // Same Cmd/Ctrl+Shift+> / +< pair the slide toolbar binds. Only one of the two

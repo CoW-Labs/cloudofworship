@@ -23,6 +23,23 @@ export const noteSlideRev = (serverId: string | undefined, rev: unknown) => {
   if ((ownWriteRevs.get(serverId) ?? -1) < rev) ownWriteRevs.set(serverId, rev)
 }
 
+/**
+ * The server's id and starting revision for a slide this device just created.
+ * Copying only `_id` left the slide with no known base, and the API refuses
+ * every save without one (409), so a fresh upload conflicted with itself.
+ */
+export const serverIdentityOf = (server: Partial<Slide>) => {
+  const rev = isRev(server.rev) ? server.rev : 0
+  noteSlideRev(server._id, rev)
+  return { _id: server._id, rev }
+}
+
+/** Copy the server's id and starting revision onto a slide created here. */
+export const adoptServerIdentity = (local: Partial<Slide>, server: Partial<Slide>) => {
+  if (!server._id) return
+  Object.assign(local, serverIdentityOf(server))
+}
+
 /** The rev to send as `baseRev`, or null when the original revision is unknown. */
 export const baseRevFor = (slide: Partial<Slide>): number | null => {
   const own = slide._id ? ownWriteRevs.get(slide._id) : undefined
