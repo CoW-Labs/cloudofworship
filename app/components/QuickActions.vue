@@ -528,7 +528,6 @@ const quickSearchSuggestionsByAction = {
   ],
   songSetlists: [
     "song setlist",
-    "worship set",
     "opening worship set",
     "closing worship songs",
   ],
@@ -548,8 +547,7 @@ const quickSearchSuggestionsByAction = {
     "sermon point template",
     "announcement template",
     "Bible verse template",
-    "starting soon slide",
-    "welcome slide",
+    "starting soon",
   ],
   alerts: [
     "Add Banners/Alert",
