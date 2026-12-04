@@ -300,6 +300,10 @@ export default defineNuxtConfig({
           onload: "this.onload=null;this.rel='stylesheet'"
         },
         {
+          rel: "stylesheet",
+          href: `/css/christmas-splash.css?v=${BUILD_ID}`,
+        },
+        {
           rel: "prefetch",
           href: `/css/main.css?v=${BUILD_ID}`,
           as: "style",

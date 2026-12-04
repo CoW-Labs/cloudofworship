@@ -44,12 +44,18 @@
     <div
       v-if="loadingResources"
       class="loading-ctn h-[100vh] w-[100vw] fixed inset-0 z-50 grid place-items-center bg-white px-6 text-[#131724] dark:bg-[#131724] dark:text-white"
+      :class="{ 'christmas-splash-active': showChristmasSplash }"
     >
+      <div v-if="showChristmasSplash" class="christmas-splash-art" aria-hidden="true">
+        <div class="christmas-splash-lights"></div>
+        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+      </div>
       <div class="wrapper flex w-full max-w-[324px] flex-col items-center">
         <CoWSplashLogo class="w-[76px] shrink-0" />
 
         <div
-          class="bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
+          class="christmas-splash-progress bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
           role="progressbar"
           aria-valuemin="0"
           aria-valuemax="100"
@@ -92,6 +98,17 @@ import { invalidateHymnCache } from "~/composables/useHymn"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { cloneDurableSlide } from "~/utils/durableSlide"
 import { stageTimerReading } from "~/utils/stageTimer"
+
+const { isEnabled: showChristmasSplash, isLoading: loadingChristmasFlag } =
+  useFeatureFlags("christmas-splash")
+
+// The static boot splash can use the last evaluation on this tab's next reload.
+watch([showChristmasSplash, loadingChristmasFlag], ([enabled, loading]) => {
+  if (loading) return
+  try {
+    sessionStorage.setItem("cow:christmas-splash", String(enabled))
+  } catch {}
+}, { immediate: true })
 
 useHead({
   title: "Cloud of Worship",
