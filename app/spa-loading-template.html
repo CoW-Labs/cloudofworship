@@ -237,14 +237,11 @@
       var christmasSplash = false
       try {
         mode = localStorage.getItem("nuxt-color-mode")
-      } catch (e) {}
-      try {
-        christmasSplash = sessionStorage.getItem("cow:christmas-splash") === "true"
-        sessionStorage.removeItem("cow:christmas-splash")
+        christmasSplash = localStorage.getItem("cow:christmas-splash") === "true"
       } catch (e) {}
 
       var path = location.pathname.replace(/\/$/, "") || "/"
-      if (christmasSplash && (path === "/" || path === "/mobile")) {
+      if (christmasSplash && ["/", "/mobile", "/live", "/stage"].includes(path)) {
         document.currentScript.parentElement.classList.add("christmas-splash-active")
         if (mode !== "dark" && mode !== "light" &&
             matchMedia("(prefers-color-scheme: dark)").matches) {

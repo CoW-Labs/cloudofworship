@@ -261,6 +261,7 @@ export type TemplateMotion =
   | "confetti"
   | "ping"
   | "reveal"
+  | "lights"
 
 export interface TemplateDesign {
   backgroundType: "solid" | "gradient" | "image"

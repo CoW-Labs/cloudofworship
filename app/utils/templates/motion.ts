@@ -19,6 +19,7 @@ export const templateMotionKinds: TemplateMotion[] = [
   "confetti",
   "ping",
   "reveal",
+  "lights",
 ]
 
 export const isTemplateMotion = (value: unknown): value is TemplateMotion =>

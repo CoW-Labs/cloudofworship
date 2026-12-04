@@ -102,11 +102,11 @@ import { stageTimerReading } from "~/utils/stageTimer"
 const { isEnabled: showChristmasSplash, isLoading: loadingChristmasFlag } =
   useFeatureFlags("christmas-splash")
 
-// The static boot splash can use the last evaluation on this tab's next reload.
+// Display windows can read the last evaluation before Nuxt and PostHog load.
 watch([showChristmasSplash, loadingChristmasFlag], ([enabled, loading]) => {
   if (loading) return
   try {
-    sessionStorage.setItem("cow:christmas-splash", String(enabled))
+    localStorage.setItem("cow:christmas-splash", String(enabled))
   } catch {}
 }, { immediate: true })
 

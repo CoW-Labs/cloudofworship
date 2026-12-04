@@ -7,6 +7,7 @@
   <div
     ref="root"
     class="template-motion"
+    :class="{ paused: !visible }"
     aria-hidden="true"
     :data-kind="kind"
   >
@@ -85,6 +86,18 @@
             <path d="M0 80 Q50 70 100 80 T160 78 V90 H0Z" fill="#14091f" />
           </svg>
         </template>
+
+        <!-- LIGHTS: the bulbs glow in three groups in turn, so the light runs
+             along the strand; fairy lights twinkle, the star's rays turn and
+             warm lights drift low. Each layer covers only its own band. -->
+        <template v-else-if="lights">
+          <svg class="band a-drift" :style="band(54, 90, '--t:24s')" :viewBox="box(54, 90)" preserveAspectRatio="none" v-html="lights.bokeh[0]" />
+          <svg class="band a-drift" :style="band(54, 90, '--t:31s;animation-direction:alternate-reverse')" :viewBox="box(54, 90)" preserveAspectRatio="none" v-html="lights.bokeh[1]" />
+          <div class="l" :style="ring(50, 8.89, 22)"><i class="fill a-spin starrays" style="--t: 70s" /></div>
+          <div class="l" :style="ring(50, 8.89, 13)"><i class="fill a-glow starglow" /></div>
+          <svg v-for="(g, i) in lights.glows" :key="`g${i}`" class="band a-chase" :style="band(0, 36, `--d:${(-i * 3.6) / 3}s`)" :viewBox="box(0, 36)" preserveAspectRatio="none" v-html="g" />
+          <svg v-for="(f, i) in lights.fairy" :key="`f${i}`" class="band a-twinkle" :style="band(0, 12, `--t:${2.6 + i * 0.9}s;--d:${-i * 1.3}s`)" :viewBox="box(0, 12)" preserveAspectRatio="none" v-html="f" />
+        </template>
       </div>
 
       <!-- Scattered pieces fill the whole slide, not the art box. -->
@@ -104,6 +117,7 @@
 <script setup lang="ts">
 import type { TemplateMotion } from "~/types"
 import { motionPieces, surgePeak } from "~/utils/templates/motion"
+import { lightsBokeh, lightsFairy, lightsGlow } from "~/utils/templates/lightsArt.mjs"
 
 const props = defineProps<{
   kind: TemplateMotion
@@ -161,6 +175,24 @@ const STARS: [number, number][] = [[11.25, 15.56], [27.5, 8.89], [75, 13.33], [9
 const ring = (cx: number, cy: number, d: number) =>
   `width:${d}%;aspect-ratio:1;left:${(cx - d / 2).toFixed(2)}%;top:${(cy - (d / 2) * (16 / 9)).toFixed(2)}%;`
 
+// ── Christmas lights ──
+/** The layers' markup, built only when this motion is the one showing. */
+// Gradient ids are page-wide, and a pair can show two of these in one window.
+const uid = useId()
+const lights = computed(() =>
+  props.kind === "lights"
+    ? {
+        glows: [0, 1, 2].map((g) => lightsGlow(g, `${uid}l${g}-`)),
+        fairy: [0, 1].map((s) => lightsFairy(s)),
+        bokeh: [0, 1].map((s) => lightsBokeh(s, `${uid}b${s}-`)),
+      }
+    : null
+)
+/** A full-width strip of the art box, rows y0 to y1 of the picture's 90. */
+const band = (y0: number, y1: number, extra = "") =>
+  `top:${((y0 / 90) * 100).toFixed(2)}%;height:${(((y1 - y0) / 90) * 100).toFixed(2)}%;${extra}`
+const box = (y0: number, y1: number) => `0 ${y0} 160 ${y1 - y0}`
+
 const blob = (place: string, from: string, to: string) =>
   `${place};aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,${from},${to} 55%,transparent);`
 
@@ -209,12 +241,25 @@ const nudge = () =>
   )
 
 const react = () => {
+  if (!visible.value) return
   if (props.kind === "ping") return sendPing()
   surge()
   nudge()
 }
 
+// The operator's preview can be scrolled away or its panel dragged shut. Out
+// of sight, every loop pauses, as the interlude preview does.
+const visible = ref(true)
+let seen: IntersectionObserver | null = null
+
 onMounted(() => {
+  if (root.value && typeof IntersectionObserver !== "undefined") {
+    seen = new IntersectionObserver(([entry]) => {
+      const area = entry ? entry.intersectionRect.width * entry.intersectionRect.height : 0
+      visible.value = !!entry?.isIntersecting && area > 0
+    })
+    seen.observe(root.value)
+  }
   // Put every loop on the page's clock, so one slide's motion carries on from
   // the last instead of starting over.
   for (const a of root.value?.getAnimations({ subtree: true }) ?? []) {
@@ -230,7 +275,10 @@ watch(
   }
 )
 
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  seen?.disconnect()
+})
 </script>
 
 <style scoped>
@@ -300,6 +348,24 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 }
 .ping {
   opacity: 0;
+}
+.band {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  overflow: visible;
+}
+.starrays {
+  background: repeating-conic-gradient(
+    rgba(255, 215, 106, 0.22) 0 4deg,
+    transparent 4deg 22.5deg
+  );
+  mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
+  will-change: transform;
+}
+.starglow {
+  background: radial-gradient(closest-side, rgba(255, 215, 106, 0.35), transparent);
 }
 .rays {
   border-radius: 0;
@@ -375,6 +441,14 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   from { transform: translate3d(0, 7%, 0) scale(1); }
   to { transform: translate3d(0, -4%, 0) scale(1.05); }
 }
+@keyframes chase {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.12; }
+}
+@keyframes glow {
+  from { transform: scale(0.9); opacity: 0.55; }
+  to { transform: scale(1.12); opacity: 1; }
+}
 @keyframes fall {
   from { transform: translate3d(0, 0, 0) rotate(0); }
   to { transform: translate3d(var(--dx, 0), 118cqh, 0) rotate(var(--r, 360deg)); }
@@ -394,9 +468,18 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 .a-gentle { animation: gentle var(--t, 12s) ease-in-out infinite alternate; }
 .a-drift { animation: drift var(--t, 26s) ease-in-out infinite alternate; will-change: transform; }
 .a-bobSoft { animation: bobSoft var(--t, 14s) ease-in-out infinite alternate; will-change: transform; }
+.a-chase { animation: chase 3.6s ease-in-out var(--d, 0s) infinite; will-change: opacity; }
+.a-twinkle { animation: twinkle var(--t, 3s) ease-in-out var(--d, 0s) infinite; will-change: opacity; }
+.a-glow { animation: glow 4.5s ease-in-out infinite alternate; will-change: transform, opacity; }
 .p.star { animation: twinkle var(--t, 4s) ease-in-out var(--d, 0s) infinite; will-change: auto; }
 .p.rise { animation: rise var(--t, 12s) linear var(--d, 0s) infinite; }
 .p.fall { animation: fall var(--t, 8s) linear var(--d, 0s) infinite; }
+
+/* Out of sight: hold every loop where it is. */
+.template-motion.paused *,
+.template-motion.paused *::before {
+  animation-play-state: paused !important;
+}
 
 /* A person who asks for less motion gets none. */
 @media (prefers-reduced-motion: reduce) {
