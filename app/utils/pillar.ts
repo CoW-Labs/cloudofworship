@@ -26,6 +26,26 @@ export function versesForRef(ref: string, lookup: (key: string) => string | unde
   return verses
 }
 
+/** Pillar's reply as it should be read aloud: link text kept, addresses and formatting left out. */
+export function speakableText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+?(?=[.,;:!?]?(\s|$))/g, "the link")
+    .replace(/[*_`#>]/g, "")
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:[-•]|\d+\.)\s+/, "").trim())
+    .filter(Boolean)
+    .join(". ")
+    .replace(/\.\s*\./g, ".")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+/** The first recording type this browser can make that the server takes, or null. */
+export function recordingType(isTypeSupported: (type: string) => boolean): string | null {
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(isTypeSupported) ?? null
+}
+
 /** Spoken words added after what's already typed in the composer. */
 export function joinDictation(typed: string, spoken: string): string {
   const words = spoken.trim()
@@ -123,6 +143,7 @@ export type PillarEvent =
   | ({ type: "preview" } & PillarPreview)
   | { type: "messageDelta"; text: string }
   | { type: "message"; text: string; code?: string }
+  | { type: "help"; answered: boolean }
   | { type: "error"; code: string; message: string }
   | { type: "done" }
 

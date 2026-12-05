@@ -9,6 +9,8 @@ import {
   finishReply,
   insertionIndex,
   joinDictation,
+  recordingType,
+  speakableText,
   versesForRef,
   MAX_PHOTOS,
   PASTE_ATTACHMENT_THRESHOLD,
@@ -468,5 +470,20 @@ describe("versesForRef", () => {
   it("gives nothing when any verse is missing, so the preview falls back instead of showing half a passage", () => {
     expect(versesForRef("19:23:2-4", lookup)).toBeNull()
     expect(versesForRef("nonsense", lookup)).toBeNull()
+  })
+})
+
+describe("speakableText", () => {
+  it("reads a reply the way a person would say it: no links, formatting or symbols", () => {
+    expect(speakableText("**Done.** See [Going Live](https://cloudofworship.com/docs/live) or https://youtu.be/abc.")).toBe("Done. See Going Live or the link.")
+    expect(speakableText("- Way Maker\n- Goodness of God")).toBe("Way Maker. Goodness of God")
+  })
+})
+
+describe("recordingType", () => {
+  it("records in a type both the browser and the server understand", () => {
+    expect(recordingType((type) => type === "audio/webm;codecs=opus")).toBe("audio/webm;codecs=opus")
+    expect(recordingType((type) => type === "audio/mp4")).toBe("audio/mp4")
+    expect(recordingType(() => false)).toBeNull()
   })
 })
