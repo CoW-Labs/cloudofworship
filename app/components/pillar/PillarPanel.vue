@@ -251,6 +251,18 @@
                 <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-camera'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
                 <span class="max-sm:sr-only">Notes</span>
               </button>
+              <button
+                v-if="dictation.supported"
+                type="button"
+                class="pillar-quiet mr-auto grid size-10 place-items-center rounded-full"
+                :class="{ 'text-[var(--ds-coral)]': dictation.listening.value }"
+                :disabled="!chatId || busy"
+                :aria-label="dictation.listening.value ? 'Stop speaking' : 'Speak to Pillar'"
+                :aria-pressed="dictation.listening.value"
+                @click="toggleDictation"
+              >
+                <UIcon :name="dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'" class="size-5" :class="{ 'animate-pulse': dictation.listening.value }" aria-hidden="true" />
+              </button>
               <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
@@ -268,9 +280,10 @@ import { usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
 import type { Emitter } from "mitt"
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
+import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
-import { MAX_PHOTOS, photoFromDataUrl, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import { joinDictation, MAX_PHOTOS, photoFromDataUrl, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
@@ -515,8 +528,25 @@ const onPhotosPicked = async (event: Event) => {
 
 const removePhoto = (index: number) => photos.value.splice(index, 1)
 
+// Spoken words join what was typed before the mic was turned on.
+let typedBeforeDictation = ""
+const dictation = usePillarDictation((spoken) => {
+  draft.value = joinDictation(typedBeforeDictation, spoken)
+})
+watch(dictation.error, (message) => {
+  if (message) notice.value = message
+})
+const toggleDictation = () => {
+  if (!dictation.listening.value) {
+    typedBeforeDictation = draft.value
+    usePosthogCapture("PILLAR_DICTATION_STARTED")
+  }
+  dictation.toggle()
+}
+
 const sendMessage = () => {
   if (!canSend.value) return
+  dictation.stop()
   const text = draft.value.trim()
   const pasted = [...attachments.value]
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
