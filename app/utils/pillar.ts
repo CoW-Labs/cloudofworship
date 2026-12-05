@@ -12,7 +12,17 @@ export type PillarPosition = { after: string } | { at: "start" | "end" }
 
 export type PillarPreviewItem =
   | { opId: string; kind: "newSong"; title: string; artist?: string | null; visibility: "global" | "private"; lyrics: string }
-  | { opId: string; kind: "addSong"; song: { title: string; artist?: string | null; lyrics?: string; partial?: boolean }; position: PillarPosition & { label: string } }
+  | { opId: string; kind: "addSong"; song: PillarPreviewSong; position: PillarPosition & { label: string } }
+  | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PillarPosition & { label: string } }
+
+export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?: string; partial?: boolean; isNew?: boolean }
+
+/** The title and subtitle of a preview item's card. */
+export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
+  if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
+  const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
+  return { name, desc: `Add to schedule · ${item.position.label}` }
+}
 
 export type PillarPreview = { draftId: string; version: number; items: PillarPreviewItem[] }
 
@@ -132,8 +142,11 @@ export const splitPaste = (pasted: string) => ({ attach: [...pasted].length > PA
 
 type ApplyResult = {
   songs: Song[]
-  slides: { slideId: string; songId: string; position: PillarPosition }[]
+  slides: ({ slideId: string; songId: string; position: PillarPosition } | { slideId: string; songIds: string[]; position: PillarPosition })[]
 }
+
+/** A reserved slide with what it shows: one song, or a setlist's songs in order. */
+export type SlideToAdd = { slideId: string; position: PillarPosition } & ({ song: Song } | { songs: Song[] })
 
 /**
  * Slides are inserted one at a time, so two slides given the same place (both
@@ -151,15 +164,20 @@ export function chainSharedPositions<T extends { slideId: string; position: Pill
   })
 }
 
-/** Each reserved slide with the full song it shows, in the order Apply gave them. */
-export function slidesToAdd(result: ApplyResult) {
+/** Each reserved slide with the full songs it shows, in the order Apply gave them. */
+export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
   const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
+  const full = (songId: string) => {
+    const song = songs.get(songId)
+    if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
+    return song
+  }
   return chainSharedPositions(
-    result.slides.map(({ slideId, songId, position }) => {
-      const song = songs.get(songId)
-      if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
-      return { slideId, song, position }
-    })
+    result.slides.map((slide): SlideToAdd =>
+      "songIds" in slide
+        ? { slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }
+        : { slideId: slide.slideId, song: full(slide.songId), position: slide.position }
+    )
   )
 }
 

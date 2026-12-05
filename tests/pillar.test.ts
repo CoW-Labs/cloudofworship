@@ -4,6 +4,7 @@ import {
   chainSharedPositions,
   completeWhenSaved,
   describeFinish,
+  describePreviewItem,
   createEventStreamReader,
   finishReply,
   insertionIndex,
@@ -107,6 +108,22 @@ describe("slidesToAdd", () => {
       { slideId: "slide_a", song: songs[0], position: { after: "slide_welcome" } },
       { slideId: "slide_b", song: songs[1], position: { after: "slide_a" } },
     ])
+  })
+
+  it("hands a setlist over as its full songs in order, keeping shared places in order", () => {
+    const result = {
+      songs,
+      slides: <any[]>[
+        { slideId: "slide_a", songId: "song_1", position: { at: "end" } },
+        { slideId: "slide_b", songIds: ["song_2", "song_1"], position: { at: "end" } },
+      ],
+    }
+
+    expect(slidesToAdd(result)).toEqual([
+      { slideId: "slide_a", song: songs[0], position: { at: "end" } },
+      { slideId: "slide_b", songs: [songs[1], songs[0]], position: { after: "slide_a" } },
+    ])
+    expect(() => slidesToAdd({ songs, slides: [{ slideId: "s", songIds: ["song_1", "gone"], position: { at: "end" } }] as any[] })).toThrow(/gone/)
   })
 
   it("refuses a slide whose song Apply didn't hand back", () => {
@@ -313,5 +330,24 @@ describe("streaming Pillar's reply", () => {
     finishReply(entries, "Sure.")
 
     expect(entries).toEqual([earlier, user, { type: "message", role: "pillar", text: "Sure." }])
+  })
+})
+
+describe("describePreviewItem", () => {
+  const position = { at: "end" as const, label: "At the end" }
+
+  it("names a new song with its artist, and a song or setlist with where it goes", () => {
+    expect(describePreviewItem({ opId: "op_1", kind: "newSong", title: "Nara Ekele", artist: null, visibility: "private", lyrics: "" })).toEqual({
+      name: "Nara Ekele",
+      desc: "Create song · Unknown artist",
+    })
+    expect(describePreviewItem({ opId: "op_2", kind: "addSong", song: { title: "Way Maker" }, position })).toEqual({
+      name: "Way Maker",
+      desc: "Add to schedule · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_3", kind: "setlist", songs: [{ title: "Goodness of God" }, { title: "Way Maker" }], position })).toEqual({
+      name: "Setlist of 2 songs",
+      desc: "Add to schedule · At the end",
+    })
   })
 })

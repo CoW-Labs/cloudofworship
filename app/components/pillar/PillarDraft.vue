@@ -44,6 +44,14 @@
               </details>
             </PillarSlides>
           </template>
+          <ol v-else-if="item.kind === 'setlist'" class="list-decimal space-y-0.5 pl-5 text-sm">
+            <li v-for="(song, index) in item.songs" :key="index">
+              {{ song.title }}
+              <span class="text-xs text-[var(--ds-ink-muted)]">
+                · {{ song.artist || "Unknown artist" }}<template v-if="song.isNew"> · new</template>
+              </span>
+            </li>
+          </ol>
           <template v-else>
             <PillarSlides :item="item">
               <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--ds-ink-muted)]">{{ item.song.lyrics }}</p>
@@ -62,7 +70,7 @@
 <script setup lang="ts">
 import { ref } from "vue"
 import type { QuickAction } from "~/types"
-import type { PillarPreview, PillarPreviewItem } from "~/utils/pillar"
+import { describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import PillarSlides from "./PillarSlides.vue"
@@ -76,12 +84,5 @@ const toggleItem = (id: string) => {
     ? collapsed.value.filter((item) => item !== id)
     : [...collapsed.value, id]
 }
-const songAction = (item: PillarPreviewItem): QuickAction => ({
-  icon: "i-bx-music",
-  action: "",
-  name: item.kind === "newSong" ? item.title : item.song.title,
-  desc: item.kind === "newSong"
-    ? `Create song · ${item.artist || "Unknown artist"}`
-    : `Add to schedule · ${item.position.label}`,
-})
+const songAction = (item: PillarPreviewItem): QuickAction => ({ icon: "i-bx-music", action: "", ...describePreviewItem(item) })
 </script>

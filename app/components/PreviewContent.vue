@@ -1994,14 +1994,26 @@ emitter.on("new-song", async (data: Song) => {
 })
 
 // Pillar's Apply: the server has claimed and created the songs; the slides are
-// built here with createSongSlide and saved like a song added by hand, under
-// the ids Apply reserved, so a repeated Apply finds them already there.
+// built here with the app's own builders (a setlist the way a template's is)
+// and saved like a song added by hand, under the ids Apply reserved, so a
+// repeated Apply finds them already there.
+const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
+  if ("song" in toAdd) {
+    const resolved = await useSong({ ...toAdd.song })
+    return createSongSlide(resolved || toAdd.song, "pillar")
+  }
+  const [first, ...rest] = toAdd.songs
+  let setlist = await createSongSetlistSlide(first)
+  for (const song of rest) setlist = (await appendSongToSetlist(setlist, song, { position: "end" })) ?? setlist
+  return setlist
+}
+
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, done }: PillarAddSlidesRequest) => {
   try {
-    for (const { slideId, song, position } of toAdd) {
+    for (const item of toAdd) {
+      const { slideId, position } = item
       if (slides.value.some((slide) => slide.id === slideId)) continue
-      const resolved = await useSong({ ...song })
-      const newSlide = createSongSlide(resolved || song, "pillar")
+      const newSlide = await buildPillarSlide(item)
       newSlide.id = slideId
       insertSlideAt(newSlide, insertionIndex(slides.value, position))
       saveSlide(newSlide)
