@@ -62,7 +62,18 @@
             <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place in the schedule.</p>
           </template>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
-            <div v-if="item.slide.passage" class="space-y-1 text-xs">
+            <div v-if="localPassages[item.slide.ref]" class="space-y-1 text-xs">
+              <p v-for="verse in localPassages[item.slide.ref]!.verses.slice(0, OPENING_VERSES)" :key="verse.verse">
+                <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
+              </p>
+              <p class="text-[var(--ds-ink-muted)]">
+                <template v-if="localPassages[item.slide.ref]!.verses.length > OPENING_VERSES">
+                  and {{ localPassages[item.slide.ref]!.verses.length - OPENING_VERSES }} more.
+                </template>
+                {{ localPassages[item.slide.ref]!.version }}
+              </p>
+            </div>
+            <div v-else-if="item.slide.passage" class="space-y-1 text-xs">
               <p v-for="verse in item.slide.passage.verses" :key="verse.verse">
                 <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
               </p>
@@ -104,17 +115,35 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue"
+import { ref, watch } from "vue"
+import { readLocalPassage } from "~/composables/useScripture"
 import type { QuickAction } from "~/types"
 import { countdownTime, describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import PillarSlides from "./PillarSlides.vue"
 
-defineProps<{ preview: PillarPreview; active: boolean; applied?: boolean; disabled: boolean }>()
+const props = defineProps<{ preview: PillarPreview; active: boolean; applied?: boolean; disabled: boolean }>()
 defineEmits<{ apply: [] }>()
 
 const collapsed = ref<string[]>([])
+
+// Scripture is previewed in the church's own Bible version when this device
+// has it downloaded, so the preview matches the slide Apply makes. Otherwise
+// it falls back to the server's KJV opening verses.
+const OPENING_VERSES = 2
+const localPassages = ref<Record<string, { version: string; verses: { verse: number; text: string }[] }>>({})
+watch(
+  () => props.preview.items,
+  async (items) => {
+    for (const item of items) {
+      if (item.kind !== "slide" || item.slide.kind !== "scripture" || item.slide.ref in localPassages.value) continue
+      const passage = await readLocalPassage(item.slide.ref)
+      if (passage) localPassages.value = { ...localPassages.value, [item.slide.ref]: passage }
+    }
+  },
+  { immediate: true }
+)
 const toggleItem = (id: string) => {
   collapsed.value = collapsed.value.includes(id)
     ? collapsed.value.filter((item) => item !== id)
