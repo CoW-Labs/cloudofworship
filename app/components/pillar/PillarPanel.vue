@@ -307,11 +307,17 @@ const greetings = [
 const suggestions = [
   { title: "Add a song", prompt: "Add Way Maker after the welcome", icon: "i-ph-music-notes-fill", color: "pillar-suggestion-songs", attach: false },
   { title: "Paste song lyrics", prompt: "Create a song from these lyrics", icon: "i-ph-clipboard-text-fill", color: "pillar-suggestion-lyrics", attach: true },
+  { title: "Build a service", prompt: "Build Sunday after the welcome: 2 praise songs, 1 worship song, Psalm 23, then the sermon, with interludes", icon: "i-ph-list-plus-fill", color: "pillar-suggestion-songs", attach: false },
+  { title: "Ask how to", prompt: "How do I go live?", icon: "i-ph-question-fill", color: "pillar-suggestion-lyrics", attach: false },
 ]
 const composerSuggestions = [
   "Add Way Maker after the welcome",
   "Add a song to the end of the service",
   "Create a song from my lyrics",
+  "Add Psalm 23 after the sermon",
+  "Replace songs we sang in the last 3 weeks",
+  "Add a 5-minute countdown at the start",
+  "How do I go live?",
 ]
 
 const appStore = useAppStore()
