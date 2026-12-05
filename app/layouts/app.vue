@@ -102,11 +102,15 @@ import { stageTimerReading } from "~/utils/stageTimer"
 const { isEnabled: showChristmasSplash, isLoading: loadingChristmasFlag } =
   useFeatureFlags("christmas-splash")
 
-// Display windows can read the last evaluation before Nuxt and PostHog load.
+// Display windows can use an enabled evaluation for up to an hour.
 watch([showChristmasSplash, loadingChristmasFlag], ([enabled, loading]) => {
   if (loading) return
   try {
-    localStorage.setItem("cow:christmas-splash", String(enabled))
+    if (enabled) {
+      localStorage.setItem("cow:christmas-splash", String(Date.now() + 60 * 60 * 1000))
+    } else {
+      localStorage.removeItem("cow:christmas-splash")
+    }
   } catch {}
 }, { immediate: true })
 

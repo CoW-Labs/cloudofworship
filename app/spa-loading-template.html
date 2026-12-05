@@ -237,7 +237,7 @@
       var christmasSplash = false
       try {
         mode = localStorage.getItem("nuxt-color-mode")
-        christmasSplash = localStorage.getItem("cow:christmas-splash") === "true"
+        christmasSplash = Number(localStorage.getItem("cow:christmas-splash")) > Date.now()
       } catch (e) {}
 
       var path = location.pathname.replace(/\/$/, "") || "/"

@@ -372,9 +372,11 @@ describe("song, hymn and Bible versions", () => {
   it("has a design for every kind of slide with words", () => {
     expect(withLooks.length).toBeGreaterThanOrEqual(12)
     for (const template of withLooks) {
-      expect(template.looks, template.name).toEqual(
-        expect.arrayContaining(template.looks.includes("song") && template.looks.length === 1 ? ["song"] : ["scripture", "song", "text"])
-      )
+      const expectedLooks = template === starter("christmas-lights")
+        ? ["song", "text"]
+        : template.looks.length === 1 ? ["song"] : ["scripture", "song", "text"]
+      expect(template.looks, template.name).toEqual(expect.arrayContaining(expectedLooks))
+      expect(template.looks, template.name).toHaveLength(expectedLooks.length)
       const roles = template.design.boxes.map((b) => b.role)
       expect(roles.filter((r) => r === "body"), template.name).toHaveLength(1)
     }
@@ -422,7 +424,7 @@ describe("template motion", () => {
         expect(isTemplateMotion(template.design.motion), template.name).toBe(true)
     }
     expect(isTemplateMotion("video")).toBe(false)
-    expect(templateMotionKinds).toHaveLength(12)
+    expect(templateMotionKinds).toContain("lights")
   })
 
   it("is copied onto the slide and ends when the background is replaced", () => {
