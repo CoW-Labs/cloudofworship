@@ -92,6 +92,10 @@
                       <UIcon name="i-ph-paperclip" class="size-4 shrink-0" aria-hidden="true" />
                       {{ entry.attachments }} pasted {{ entry.attachments === 1 ? "text" : "texts" }}
                     </p>
+                    <p v-if="entry.photos" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments }">
+                      <UIcon name="i-ph-image" class="size-4 shrink-0" aria-hidden="true" />
+                      {{ entry.photos }} {{ entry.photos === 1 ? "photo" : "photos" }} of notes
+                    </p>
                   </div>
                 </div>
 
@@ -206,6 +210,15 @@
                 </button>
               </span>
             </div>
+            <div v-if="photos.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
+              <span v-for="(photo, index) in photos" :key="photo.preview" class="pillar-attachment flex items-center gap-1 rounded-full pl-1 text-xs">
+                <img :src="photo.preview" alt="" class="size-6 rounded-full object-cover" />
+                Page {{ index + 1 }}
+                <button type="button" class="pillar-quiet size-7" :aria-label="'Remove page ' + (index + 1)" @click="removePhoto(index)">
+                  <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            </div>
             <div class="relative">
             <textarea
               ref="composer"
@@ -225,7 +238,19 @@
               </span>
             </Transition>
             </div>
-            <div class="flex min-h-10 items-center justify-end px-2 pb-2">
+            <div class="flex min-h-10 items-center justify-between px-2 pb-2">
+              <input ref="photoInput" type="file" accept="image/*" multiple class="hidden" @change="onPhotosPicked" />
+              <button
+                type="button"
+                class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
+                :disabled="!chatId || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
+                aria-label="Add photos of notes"
+                title="Add photos of notes to turn into slides"
+                @click="photoInput?.click()"
+              >
+                <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-camera'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
+                <span class="max-sm:sr-only">Notes</span>
+              </button>
               <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
@@ -244,7 +269,8 @@ import type { Emitter } from "mitt"
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { useAppStore } from "~/store/app"
-import { splitPaste } from "~/utils/pillar"
+import imageCompression from "browser-image-compression"
+import { MAX_PHOTOS, photoFromDataUrl, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
@@ -320,6 +346,9 @@ const greetingMascot = computed(() => reducedMotion.value === "reduce"
   : `${mascot}?open=${greetingCount.value}#greeting`)
 const draft = ref("")
 const attachments = ref<string[]>([])
+const photos = ref<(PillarPhoto & { preview: string })[]>([])
+const photoInput = ref<HTMLInputElement>()
+const preparingPhotos = ref(false)
 const attachNextPaste = ref(false)
 const choices = ref<Record<string, string>>({})
 const composer = ref<HTMLTextAreaElement>()
@@ -330,7 +359,9 @@ const scroller = ref<HTMLElement>()
 const transcript = ref<HTMLElement>()
 const showJump = ref(false)
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
-const canSend = computed(() => !!chatId.value && !starting.value && !busy.value && !!(draft.value.trim() || attachments.value.length))
+const canSend = computed(
+  () => !!chatId.value && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length)
+)
 const waitingForReply = computed(() => {
   const latest = entries.value.at(-1)
   return streaming.value && !notice.value && latest?.type === "message" && latest.role === "user"
@@ -368,6 +399,7 @@ const connect = async () => {
 const clearComposer = () => {
   draft.value = ""
   attachments.value = []
+  photos.value = []
   attachNextPaste.value = false
 }
 
@@ -443,12 +475,53 @@ const onPaste = (event: ClipboardEvent) => {
   attachNextPaste.value = false
 }
 
+const readAsDataUrl = (file: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+
+/**
+ * Shrinks each picked photo to a JPEG the model reads well (long edge 1600px,
+ * about half a megabyte), so ten pages fit in one request.
+ */
+const onPhotosPicked = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = ""
+  if (!files.length) return
+  const room = MAX_PHOTOS - photos.value.length
+  if (files.length > room) notice.value = `You can send up to ${MAX_PHOTOS} pages of notes at a time.`
+  preparingPhotos.value = true
+  try {
+    for (const file of files.slice(0, room)) {
+      try {
+        const shrunk = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1600, fileType: "image/jpeg", useWebWorker: true })
+        const dataUrl = await readAsDataUrl(shrunk)
+        const photo = photoFromDataUrl(dataUrl)
+        if (!photo) throw new Error("unreadable")
+        photos.value.push({ ...photo, preview: dataUrl })
+      } catch {
+        notice.value = `“${file.name}” couldn't be read. Try a JPEG or PNG photo.`
+      }
+    }
+    usePosthogCapture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
+  } finally {
+    preparingPhotos.value = false
+  }
+}
+
+const removePhoto = (index: number) => photos.value.splice(index, 1)
+
 const sendMessage = () => {
   if (!canSend.value) return
   const text = draft.value.trim()
   const pasted = [...attachments.value]
+  const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
   clearComposer()
-  void send(text, pasted)
+  void send(text, pasted, pages)
   void jumpToLatest()
 }
 

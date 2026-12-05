@@ -11,6 +11,7 @@ import {
   slidesToAdd,
   slidesToSwap,
   type PillarEvent,
+  type PillarPhoto,
   type PillarPreview,
   type PillarQuestion,
 } from "~/utils/pillar"
@@ -29,7 +30,7 @@ import {
 type PillarAsk = { askId: string; questions: PillarQuestion[] }
 
 export type PillarChatEntry =
-  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; streaming?: boolean }
+  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean }
   | { type: "activity"; steps: string[] }
   | { type: "ask"; ask: PillarAsk }
   | { type: "preview"; preview: PillarPreview; applied?: boolean }
@@ -226,13 +227,13 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
     }
   }
 
-  /** Sends a typed message, with any pasted text as attachments. */
-  const send = async (text: string, attachments: string[] = []) => {
+  /** Sends a typed message, with any pasted text as attachments and any photos of notes. */
+  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = []) => {
     if (!chatId.value || busy.value || starting.value) return
-    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined })
-    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length })
+    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
+    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
     ask.value = null
-    await stream({ text, attachments })
+    await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) })
   }
 
   /** Sends the buttons the user tapped. */
