@@ -8,6 +8,20 @@ import type { Song } from "~/types"
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
 
+/** Pages of notes per message; the API refuses more. */
+export const MAX_PHOTOS = 10
+
+export type PillarPhoto = { mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string }
+
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"]
+
+/** A photo's data URL as the type and bare base64 the API takes, or null if the model can't read it. */
+export function photoFromDataUrl(dataUrl: string): PillarPhoto | null {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/]+=*)$/.exec(dataUrl)
+  if (!match || !PHOTO_TYPES.includes(match[1]!)) return null
+  return { mediaType: match[1] as PillarPhoto["mediaType"], data: match[2]! }
+}
+
 export type PillarPosition = { after: string } | { at: "start" | "end" }
 
 /** A passage's opening verses, shown in the preview before the app fills in the church's own version. */

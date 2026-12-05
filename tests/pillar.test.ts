@@ -8,7 +8,9 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  MAX_PHOTOS,
   PASTE_ATTACHMENT_THRESHOLD,
+  photoFromDataUrl,
   previewSlidesFor,
   readPillarStream,
   countdownTime,
@@ -417,5 +419,21 @@ describe("describePreviewItem", () => {
       name: "Setlist of 2 songs",
       desc: "Add to schedule · At the end",
     })
+  })
+})
+
+describe("photos of notes", () => {
+  it("turns a shrunk photo's data URL into the type and base64 the API takes", () => {
+    expect(photoFromDataUrl("data:image/jpeg;base64,/9j/4AAQ")).toEqual({ mediaType: "image/jpeg", data: "/9j/4AAQ" })
+  })
+
+  it("refuses anything that isn't a base64 image the model can read", () => {
+    expect(photoFromDataUrl("data:image/heic;base64,AAAA")).toBeNull()
+    expect(photoFromDataUrl("data:text/plain;base64,AAAA")).toBeNull()
+    expect(photoFromDataUrl("not a data url")).toBeNull()
+  })
+
+  it("matches the server's limit of 10 pages", () => {
+    expect(MAX_PHOTOS).toBe(10)
   })
 })
