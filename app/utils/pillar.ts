@@ -20,9 +20,43 @@ export type PillarEvent =
   | { type: "progress"; text: string }
   | { type: "ask"; askId: string; questions: PillarQuestion[] }
   | ({ type: "preview" } & PillarPreview)
+  | { type: "messageDelta"; text: string }
   | { type: "message"; text: string; code?: string }
   | { type: "error"; code: string; message: string }
   | { type: "done" }
+
+type ChatEntry = { type: string; role?: string; text?: string; streaming?: boolean }
+
+const isStreamed = (entry: ChatEntry) => entry.type === "message" && entry.role === "pillar" && entry.streaming === true
+
+/**
+ * Adds a piece of Pillar's reply as it's written: onto the bubble being
+ * written, or as a new bubble when something else (an activity step) came in
+ * between. A piece from a later model call starts with a blank line, which a
+ * new bubble doesn't need.
+ */
+export function streamReplyText(entries: ChatEntry[], text: string) {
+  const latest = entries.at(-1)
+  if (latest && isStreamed(latest)) latest.text += text
+  else entries.push({ type: "message", role: "pillar", text: text.replace(/^\n+/, ""), streaming: true })
+}
+
+/**
+ * The whole reply has arrived. If this turn's streamed bubbles already say it,
+ * they stay where they are; otherwise (a refusal, or a reply cut short) they
+ * give way to the whole reply. Only bubbles after the user's last message are
+ * this turn's.
+ */
+export function finishReply(entries: ChatEntry[], text: string) {
+  const turnStart = entries.findLastIndex((entry) => entry.type === "message" && entry.role === "user") + 1
+  const streamed = entries.slice(turnStart).filter(isStreamed)
+  if (streamed.length && streamed.map((entry) => entry.text!.trim()).join("\n\n") === text.trim()) {
+    for (const entry of streamed) delete entry.streaming
+    return
+  }
+  for (const entry of streamed) entries.splice(entries.indexOf(entry), 1)
+  entries.push({ type: "message", role: "pillar", text })
+}
 
 export type PillarQuestion = {
   id: string

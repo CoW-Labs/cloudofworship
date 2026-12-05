@@ -5,12 +5,14 @@ import {
   completeWhenSaved,
   describeFinish,
   createEventStreamReader,
+  finishReply,
   insertionIndex,
   PASTE_ATTACHMENT_THRESHOLD,
   previewSlidesFor,
   readPillarStream,
   slidesToAdd,
   splitPaste,
+  streamReplyText,
   withTimeout,
 } from "~/utils/pillar"
 
@@ -250,5 +252,66 @@ describe("withTimeout", () => {
 
   it("rejects when nothing answers in time", async () => {
     await expect(withTimeout(new Promise(() => {}), 10, "The schedule didn't answer.")).rejects.toThrow("The schedule didn't answer.")
+  })
+})
+
+describe("streaming Pillar's reply", () => {
+  const user = { type: "message" as const, role: "user" as const, text: "Add Way Maker" }
+  const activity = { type: "activity" as const, steps: ["Searching the library"] }
+
+  it("grows one bubble as the text arrives, and starts a new one after an activity step", () => {
+    const entries: any[] = [user]
+
+    streamReplyText(entries, "Let me ")
+    streamReplyText(entries, "look.")
+    entries.push(activity)
+    streamReplyText(entries, "\n\nFound ")
+    streamReplyText(entries, "Way Maker.")
+
+    expect(entries.map((entry) => entry.text ?? entry.type)).toEqual(["Add Way Maker", "Let me look.", "activity", "Found Way Maker."])
+  })
+
+  it("keeps the streamed bubbles when the whole reply says the same, and marks them finished", () => {
+    const entries: any[] = [user]
+    streamReplyText(entries, "Let me look.")
+    entries.push(activity)
+    streamReplyText(entries, "\n\nFound Way Maker.")
+
+    finishReply(entries, "Let me look.\n\nFound Way Maker.")
+
+    expect(entries).toEqual([
+      user,
+      { type: "message", role: "pillar", text: "Let me look." },
+      activity,
+      { type: "message", role: "pillar", text: "Found Way Maker." },
+    ])
+  })
+
+  it("swaps the streamed text for the whole reply when they differ, such as a reply cut short", () => {
+    const entries: any[] = [user]
+    streamReplyText(entries, "Adding the first of")
+    entries.push(activity)
+
+    finishReply(entries, "I couldn't finish that in one go.")
+
+    expect(entries).toEqual([user, activity, { type: "message", role: "pillar", text: "I couldn't finish that in one go." }])
+  })
+
+  it("adds a reply that wasn't streamed, as before", () => {
+    const entries: any[] = [user]
+
+    finishReply(entries, "This chat is getting long.")
+
+    expect(entries).toEqual([user, { type: "message", role: "pillar", text: "This chat is getting long." }])
+  })
+
+  it("never touches an earlier turn's reply", () => {
+    const earlier = { type: "message" as const, role: "pillar" as const, text: "Added it." }
+    const entries: any[] = [earlier, user]
+
+    streamReplyText(entries, "Sure.")
+    finishReply(entries, "Sure.")
+
+    expect(entries).toEqual([earlier, user, { type: "message", role: "pillar", text: "Sure." }])
   })
 })

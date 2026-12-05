@@ -4,6 +4,8 @@ import { useAppStore } from "~/store/app"
 import {
   completeWhenSaved,
   describeFinish,
+  finishReply,
+  streamReplyText,
   withTimeout,
   readPillarStream,
   slidesToAdd,
@@ -26,7 +28,7 @@ import {
 type PillarAsk = { askId: string; questions: PillarQuestion[] }
 
 export type PillarChatEntry =
-  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number }
+  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; streaming?: boolean }
   | { type: "activity"; steps: string[] }
   | { type: "ask"; ask: PillarAsk }
   | { type: "preview"; preview: PillarPreview; applied?: boolean }
@@ -119,8 +121,11 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       case "preview":
         showPreview({ draftId: event.draftId, version: event.version, items: event.items })
         break
+      case "messageDelta":
+        streamReplyText(entries.value, event.text)
+        break
       case "message":
-        entries.value.push({ type: "message", role: "pillar", text: event.text })
+        finishReply(entries.value, event.text)
         break
       case "error":
         notice.value = event.message
