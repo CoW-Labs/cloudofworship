@@ -223,6 +223,16 @@ export const quickActionsArr: QuickAction[] = [
     tier: "teams",
     // Staff only for now; the flag is targeted in PostHog.
     featureFlag: 'view-slide-templates',
+    newSince: "2026-12-05",
+    intro: {
+      title: "Slide templates",
+      animation: "templates",
+      description: "Start from a designed slide, or give a verse a new look.",
+      points: [
+        { title: "Start from a design", body: "Pick one and type your own words." },
+        { title: "Restyle a verse or song", body: "Open its menu and choose Apply a Template." },
+      ],
+    },
   },
   {
     icon: "i-bx-trash",

@@ -2,6 +2,7 @@ import type { Component } from "vue"
 import CameraIntroAnimation from "~/components/intros/CameraIntroAnimation.vue"
 import InterludeIntroAnimation from "~/components/intros/InterludeIntroAnimation.vue"
 import SlidePairIntroAnimation from "~/components/intros/SlidePairIntroAnimation.vue"
+import TemplatesIntroAnimation from "~/components/intros/TemplatesIntroAnimation.vue"
 
 /**
  * Looping hero animations for new-feature intros, keyed by
@@ -12,4 +13,5 @@ export const INTRO_ANIMATIONS: Record<string, Component> = {
   interlude: InterludeIntroAnimation,
   camera: CameraIntroAnimation,
   "slide-pair": SlidePairIntroAnimation,
+  templates: TemplatesIntroAnimation,
 }
