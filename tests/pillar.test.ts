@@ -11,8 +11,11 @@ import {
   PASTE_ATTACHMENT_THRESHOLD,
   previewSlidesFor,
   readPillarStream,
+  countdownTime,
   slidesToAdd,
+  slidesToSwap,
   splitPaste,
+  textSlideHtml,
   streamReplyText,
   withTimeout,
 } from "~/utils/pillar"
@@ -128,6 +131,71 @@ describe("slidesToAdd", () => {
 
   it("refuses a slide whose song Apply didn't hand back", () => {
     expect(() => slidesToAdd({ songs: [] as any[], slides: [{ slideId: "s", songId: "missing", position: { at: "end" } }] })).toThrow(/missing/)
+  })
+})
+
+describe("slidesToAdd, slides that aren't songs", () => {
+  it("hands back what to build for scripture, text, countdown and interlude slides, and leaves out swaps", () => {
+    const result = {
+      songs: [{ _id: "song_new", title: "Fresh" }] as any[],
+      slides: <any[]>[
+        { slideId: "slide_a", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position: { at: "end" } },
+        { slideId: "slide_b", slide: { kind: "text", heading: "Offering" }, position: { at: "end" } },
+        { slideId: "slide_old", songId: "song_new", replace: true },
+      ],
+    }
+
+    expect(slidesToAdd(result)).toEqual([
+      { slideId: "slide_a", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position: { at: "end" } },
+      { slideId: "slide_b", slide: { kind: "text", heading: "Offering" }, position: { after: "slide_a" } },
+    ])
+    expect(slidesToSwap(result)).toEqual([{ slideId: "slide_old", song: result.songs[0] }])
+  })
+})
+
+describe("building slides from Pillar's specs", () => {
+  it("writes a text slide's heading and body as the editor's HTML, escaping what was typed", () => {
+    expect(textSlideHtml({ kind: "text", heading: "Youth <camp>", body: "Saturday\n9am & lunch" })).toBe(
+      "<h1>Youth &lt;camp&gt;</h1><p>Saturday<br>9am &amp; lunch</p>"
+    )
+    expect(textSlideHtml({ kind: "text", body: "Welcome" })).toBe("<p>Welcome</p>")
+  })
+
+  it("turns minutes into the countdown's HH:MM:SS time", () => {
+    expect(countdownTime(5)).toBe("00:05:00")
+    expect(countdownTime(60)).toBe("01:00:00")
+  })
+})
+
+describe("describePreviewItem, slides that aren't songs", () => {
+  const position = { at: "end" as const, label: "At the end" }
+
+  it("names each kind of slide and where it goes", () => {
+    expect(describePreviewItem({ opId: "op_1", kind: "slide", slideId: "s", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position })).toEqual({
+      name: "Psalms 23",
+      desc: "Add scripture · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_2", kind: "slide", slideId: "s", slide: { kind: "text", body: "Youth camp is on Saturday morning at the hall" }, position }).name).toBe(
+      "Youth camp is on Saturday morning…"
+    )
+    expect(describePreviewItem({ opId: "op_3", kind: "slide", slideId: "s", slide: { kind: "countdown", minutes: 5, label: "We start in" }, position })).toEqual({
+      name: "5-minute countdown",
+      desc: "Add countdown · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_4", kind: "slide", slideId: "s", slide: { kind: "interlude", heading: "Worship" }, position }).desc).toBe("Add interlude · At the end")
+  })
+
+  it("shows a swap as the old song, the new one, and the slide", () => {
+    expect(
+      describePreviewItem({
+        opId: "op_1",
+        kind: "replaceSong",
+        slideId: "s",
+        slideName: "Way Maker",
+        from: { id: "a", title: "Way Maker" },
+        song: { title: "Firm Foundation" },
+      })
+    ).toEqual({ name: "Way Maker → Firm Foundation", desc: "Swap song · on “Way Maker”" })
   })
 })
 

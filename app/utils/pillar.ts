@@ -10,18 +10,69 @@ export const PASTE_ATTACHMENT_THRESHOLD = 500
 
 export type PillarPosition = { after: string } | { at: "start" | "end" }
 
+/** A passage's opening verses, shown in the preview before the app fills in the church's own version. */
+export type PillarPassage = { label: string; version: string; verses: { verse: number; text: string }[]; more: number }
+
+/** What the app needs to build a slide that isn't a song. Scripture is a reference ("book:chapter:verses"), never verse text. */
+export type PillarSlideSpec =
+  | { kind: "text"; heading?: string; body?: string }
+  | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
+  | { kind: "countdown"; minutes: number; label: string }
+  | { kind: "interlude"; heading: string; subtitle?: string }
+
+type PlacedLabel = PillarPosition & { label: string }
+
 export type PillarPreviewItem =
   | { opId: string; kind: "newSong"; title: string; artist?: string | null; visibility: "global" | "private"; lyrics: string }
-  | { opId: string; kind: "addSong"; song: PillarPreviewSong; position: PillarPosition & { label: string } }
-  | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PillarPosition & { label: string } }
+  | { opId: string; kind: "addSong"; song: PillarPreviewSong; position: PlacedLabel }
+  | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PlacedLabel }
+  | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
+  | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
 
 export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?: string; partial?: boolean; isNew?: boolean }
 
 /** The title and subtitle of a preview item's card. */
 export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
+  if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
+  if (item.kind === "slide") return { name: slideTitle(item.slide), desc: `${SLIDE_ACTIONS[item.slide.kind]} · ${item.position.label}` }
   const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
   return { name, desc: `Add to schedule · ${item.position.label}` }
+}
+
+const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
+  text: "Add text slide",
+  scripture: "Add scripture",
+  countdown: "Add countdown",
+  interlude: "Add interlude",
+}
+
+const firstWords = (text: string, count = 6) => {
+  const words = text.trim().split(/\s+/)
+  return words.length > count ? `${words.slice(0, count).join(" ")}…` : words.join(" ")
+}
+
+/** A slide's name in the preview: its heading, reference, or the start of its text. */
+export function slideTitle(slide: PillarSlideSpec): string {
+  if (slide.kind === "scripture") return slide.label
+  if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
+  if (slide.kind === "interlude") return slide.heading
+  return slide.heading || firstWords(slide.body ?? "")
+}
+
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+/** A text slide's heading and body as the slide editor's HTML, like a schedule template's text slide. */
+export function textSlideHtml(slide: Extract<PillarSlideSpec, { kind: "text" }>): string {
+  const heading = slide.heading ? `<h1>${escapeHtml(slide.heading)}</h1>` : ""
+  const body = slide.body ? `<p>${escapeHtml(slide.body).replace(/\n/g, "<br>")}</p>` : ""
+  return heading + body
+}
+
+/** A countdown's length as the HH:MM:SS time countdown slides use. */
+export function countdownTime(minutes: number): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
 }
 
 export type PillarPreview = { draftId: string; version: number; items: PillarPreviewItem[] }
@@ -142,11 +193,34 @@ export const splitPaste = (pasted: string) => ({ attach: [...pasted].length > PA
 
 type ApplyResult = {
   songs: Song[]
-  slides: ({ slideId: string; songId: string; position: PillarPosition } | { slideId: string; songIds: string[]; position: PillarPosition })[]
+  slides: (
+    | { slideId: string; songId: string; position: PillarPosition }
+    | { slideId: string; songIds: string[]; position: PillarPosition }
+    | { slideId: string; slide: PillarSlideSpec; position: PillarPosition }
+    | { slideId: string; songId: string; replace: true }
+  )[]
 }
 
-/** A reserved slide with what it shows: one song, or a setlist's songs in order. */
-export type SlideToAdd = { slideId: string; position: PillarPosition } & ({ song: Song } | { songs: Song[] })
+/** A reserved slide with what it shows: one song, a setlist's songs in order, or a slide that isn't a song. */
+export type SlideToAdd = { slideId: string; position: PillarPosition } & ({ song: Song } | { songs: Song[] } | { slide: PillarSlideSpec })
+
+/** A song slide already in the schedule, and the song it should show instead. */
+export type SlideToSwap = { slideId: string; song: Song }
+
+const fullSongs = (result: ApplyResult) => {
+  const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
+  return (songId: string) => {
+    const song = songs.get(songId)
+    if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
+    return song
+  }
+}
+
+/** The song slides Apply asks to swap, each with its full new song. */
+export function slidesToSwap(result: ApplyResult): SlideToSwap[] {
+  const full = fullSongs(result)
+  return result.slides.flatMap((slide) => ("replace" in slide ? [{ slideId: slide.slideId, song: full(slide.songId) }] : []))
+}
 
 /**
  * Slides are inserted one at a time, so two slides given the same place (both
@@ -166,18 +240,14 @@ export function chainSharedPositions<T extends { slideId: string; position: Pill
 
 /** Each reserved slide with the full songs it shows, in the order Apply gave them. */
 export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
-  const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
-  const full = (songId: string) => {
-    const song = songs.get(songId)
-    if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
-    return song
-  }
+  const full = fullSongs(result)
   return chainSharedPositions(
-    result.slides.map((slide): SlideToAdd =>
-      "songIds" in slide
-        ? { slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }
-        : { slideId: slide.slideId, song: full(slide.songId), position: slide.position }
-    )
+    result.slides.flatMap((slide): SlideToAdd[] => {
+      if ("replace" in slide) return []
+      if ("slide" in slide) return [{ slideId: slide.slideId, slide: slide.slide, position: slide.position }]
+      if ("songIds" in slide) return [{ slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }]
+      return [{ slideId: slide.slideId, song: full(slide.songId), position: slide.position }]
+    })
   )
 }
 
