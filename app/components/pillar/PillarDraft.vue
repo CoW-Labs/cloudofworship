@@ -22,7 +22,7 @@
       >
         <ActionCard
           :action="songAction(item)"
-          :icon-override="SongsIcon"
+          :icon-override="isSongItem(item) ? SongsIcon : undefined"
           :expanded="!collapsed.includes(item.opId)"
           compact
           show-subtext
@@ -52,7 +52,43 @@
               </span>
             </li>
           </ol>
-          <template v-else>
+          <template v-else-if="item.kind === 'replaceSong'">
+            <p class="text-sm">
+              <span class="text-[var(--ds-ink-muted)] line-through">{{ item.from.title }}</span>
+              <UIcon name="i-ph-arrow-right" class="mx-1 size-3.5 align-middle" aria-hidden="true" />
+              {{ item.song.title }}
+              <span class="text-xs text-[var(--ds-ink-muted)]">· {{ item.song.artist || "Unknown artist" }}</span>
+            </p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place in the schedule.</p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
+            <div v-if="item.slide.passage" class="space-y-1 text-xs">
+              <p v-for="verse in item.slide.passage.verses" :key="verse.verse">
+                <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
+              </p>
+              <p class="text-[var(--ds-ink-muted)]">
+                <template v-if="item.slide.passage.more">and {{ item.slide.passage.more }} more {{ item.slide.passage.more === 1 ? "verse" : "verses" }}. </template>
+                Shown here in {{ item.slide.passage.version }}; the slide uses your Bible version.
+              </p>
+            </div>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'text'">
+            <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
+            <p v-if="item.slide.body" class="whitespace-pre-wrap text-xs">
+              <template v-for="(part, index) in unclearParts(item.slide.body)" :key="index">
+                <mark v-if="part.unclear" class="rounded bg-amber-100 px-0.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" title="Pillar couldn't read this word. Fix it after Apply.">{{ part.text }}</mark>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'">
+            <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes).slice(3) }}</span></p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'interlude'">
+            <p class="text-sm font-semibold">{{ item.slide.heading }}</p>
+            <p v-if="item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
+          </template>
+          <template v-else-if="item.kind === 'addSong'">
             <PillarSlides :item="item">
               <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--ds-ink-muted)]">{{ item.song.lyrics }}</p>
               <p v-if="item.song.partial" class="text-xs text-[var(--ds-ink-muted)]">The full song is added when you apply.</p>
@@ -70,7 +106,7 @@
 <script setup lang="ts">
 import { ref } from "vue"
 import type { QuickAction } from "~/types"
-import { describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
+import { countdownTime, describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import PillarSlides from "./PillarSlides.vue"
@@ -84,5 +120,15 @@ const toggleItem = (id: string) => {
     ? collapsed.value.filter((item) => item !== id)
     : [...collapsed.value, id]
 }
-const songAction = (item: PillarPreviewItem): QuickAction => ({ icon: "i-bx-music", action: "", ...describePreviewItem(item) })
+const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
+const isSongItem = (item: PillarPreviewItem) => item.kind !== "slide"
+const songAction = (item: PillarPreviewItem): QuickAction => ({
+  icon: item.kind === "slide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
+  action: "",
+  ...describePreviewItem(item),
+})
+
+/** Splits text so each [unclear] word from a photo of notes can be highlighted. */
+const unclearParts = (text: string) =>
+  text.split(/(\[unclear\])/).filter(Boolean).map((part) => ({ text: part, unclear: part === "[unclear]" }))
 </script>
