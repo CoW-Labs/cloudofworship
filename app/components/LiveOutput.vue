@@ -399,13 +399,23 @@
                 </div>
                 <!-- A pair shows as one row, previewing the member this window
                      is editing. -->
-                <DeferredSlidePreview
-                  preview-class="slide-preview w-24 min-w-24 h-16 text-white overflow-hidden sm-preview relative"
-                  :slide="scheduleRowSlide(slide)"
-                  :slide-label="scheduleRowSlide(slide)?.name"
-                  :slide-styles="currentState.settings.slideStyles"
-                  :eager="isScheduleSlideLive(slide)"
-                />
+                <div class="relative w-[7.2rem] shrink-0 self-start">
+                  <DeferredSlidePreview
+                    preview-class="slide-preview w-full slide-preview-ratio text-white overflow-hidden sm-preview relative rounded-lg"
+                    :slide="scheduleRowSlide(slide)"
+                    :slide-label="scheduleRowSlide(slide)?.name"
+                    :slide-styles="currentState.settings.slideStyles"
+                    :eager="isScheduleSlideLive(slide)"
+                  />
+                  <LiveSlideIndicator
+                    :visible="
+                      slide.slideMode !== 'overlay' &&
+                      isScheduleSlideLive(slide)
+                    "
+                    hide-text
+                    class="mt-1 mr-1"
+                  />
+                </div>
                 <div class="texts flex-col justify-between">
                   <h4
                     class="font-medium mt-2 overflow-hidden truncate w-40 2xl:w-56"
@@ -429,13 +439,6 @@
                     </CowTooltip>
                   </div>
                 </div>
-                <LiveSlideIndicator
-                  :visible="
-                    slide.slideMode !== 'overlay' && isScheduleSlideLive(slide)
-                  "
-                  hide-text
-                  class="mt-3 left-20 right-auto"
-                />
                 <!-- EDIT / DELETE SLIDE — side by side on desktop, where the
                      row has the width for them and hover reveals them. A phone
                      has neither, and two exposed icons on a 100%-wide row are

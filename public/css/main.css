@@ -169,11 +169,7 @@ html.dark .cow-search-input input::placeholder {
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
 }
 
-/* A phone is not wide enough for two 170px columns (2x170 + the 12px gap needs
-   352px of a 375px screen, minus the panel's own padding), so the grid fell
-   back to one full-width card per row: a 317px-wide, 120px-tall thumbnail with
-   nothing beside it. Narrower columns restore two per row at roughly the same
-   proportions the desktop cards have. */
+/* Narrower columns keep two thumbnails per row on phones. */
 @media (max-width: 767px) {
   .slides-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -1452,15 +1448,19 @@ html.cow-reduce-effects *::after {
   }
 }
 
+.slide-preview-ratio {
+  aspect-ratio: 16 / 9;
+}
+
+.sm-preview.slide-preview-ratio {
+  align-self: start;
+}
+
 /* Template positions are authored on a 16:9 canvas. Fit that same canvas
    into each display so its background and text scale together. */
 .template-canvas-viewport {
   position: relative;
   container-type: size;
-}
-
-.template-canvas-viewport.md-preview {
-  height: 100%;
 }
 
 .template-canvas-viewport > .template-canvas-frame {
@@ -1471,6 +1471,8 @@ html.cow-reduce-effects *::after {
   height: min(100cqh, calc(100cqw * 9 / 16));
   border-width: 0;
   container-type: inline-size;
+  /* The viewport clips this fill, and the slide face carries it when fading. */
+  box-shadow: 0 0 0 100vmax var(--template-gap-color, transparent);
 }
 
 .template-canvas-frame > .template-face-background,

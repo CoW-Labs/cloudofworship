@@ -542,7 +542,6 @@
         >
           <div
             class="h-[100%] relative text-white bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
-            style="container-type: inline-size"
             :class="{
               'template-canvas-frame': usesTemplateCanvas(slide),
               'bg-[#222938]': !slide?.slideStyle?.transparentBackground,
@@ -564,7 +563,15 @@
               // 'bg-center':
               //   slide?.slideStyle?.backgroundFillType === backgroundFillTypes.center,
             }"
-            :style="useSlideBackground(slide)"
+            :style="[
+              useSlideBackground(slide),
+              {
+                containerType: 'inline-size',
+                '--template-gap-color': usesTemplateCanvas(slide)
+                  ? templateGapColor(slide)
+                  : undefined,
+              },
+            ]"
           >
             <!-- EXTERNAL VIDEO (YOUTUBE/VIMEO) — the video's thumbnail, the way
                  the live preview shows it. The player itself is mounted only
@@ -735,6 +742,7 @@ import { songOnSlide } from "~/utils/songTranslation"
 import { isSongNewer } from "~/utils/songVersion"
 import { pairBackgroundOf } from "~/utils/slidePairs"
 import { usesTemplateCanvas } from "~/utils/templates/apply"
+import { templateGapColor } from "~/utils/templates/gapFill"
 import { stripInline, supportsTextBoxes } from "~/utils/textBoxes"
 import { useCanvasEditor } from "~/composables/useCanvasEditor"
 import type { SlideUpdateMeta } from "~/utils/undoHistory"

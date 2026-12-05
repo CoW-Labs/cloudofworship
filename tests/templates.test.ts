@@ -17,6 +17,7 @@ import {
   showsDesignedBackground,
   slideFromTemplate,
 } from "~/utils/templates/apply"
+import { templateGapColor, templateLowerThirdPalette } from "~/utils/templates/gapFill"
 import { starterTemplates } from "~/utils/templates/starters"
 import {
   isTemplateMotion,
@@ -41,6 +42,47 @@ const base = (over: Partial<Slide> = {}): Slide => ({
 
 const starter = (key: string) =>
   starterTemplates.find((t) => t._id === `starter:${key}`)!
+
+describe("template projection gap color", () => {
+  it("uses Giving's base color for both saved artwork variants", () => {
+    const giving = slideFromTemplate(base(), starter("give"))
+    expect(templateGapColor(giving)).toBe("#e3f5e9")
+    expect(templateGapColor({ ...giving, background: motionBackgroundOf(giving)! })).toBe("#e3f5e9")
+  })
+
+  it.each([
+    ["give", "#e3f5e9"],
+    ["announce", "#fdefd4"],
+    ["verse", "#fbf7ff"],
+  ])("keeps the %s lower third light with dark text", (key, backgroundColor) => {
+    const slide = slideFromTemplate(base(), starter(key))
+    expect(templateLowerThirdPalette(slide)).toEqual({
+      backgroundColor,
+      color: "var(--ds-black)",
+    })
+  })
+
+  it("keeps a dark lower third legible and leaves a transparent one unpainted", () => {
+    const slide = slideFromTemplate(base(), starter("welcome"))
+    expect(templateLowerThirdPalette(slide)).toEqual({
+      backgroundColor: "#0f0a1a",
+      color: "var(--ds-white)",
+    })
+    expect(templateLowerThirdPalette({
+      ...slide,
+      slideStyle: { ...slide.slideStyle, transparentBackground: true },
+    })).toBeUndefined()
+  })
+
+  it("keeps transparent slides and replacement photos clear of the template color", () => {
+    const giving = slideFromTemplate(base(), starter("give"))
+    expect(templateGapColor({
+      ...giving,
+      slideStyle: { ...giving.slideStyle, transparentBackground: true },
+    })).toBeUndefined()
+    expect(templateGapColor({ ...giving, background: "/uploads/our-church.jpg" })).toBeUndefined()
+  })
+})
 
 describe("starter templates", () => {
   it("have unique ids and no removed templates", () => {

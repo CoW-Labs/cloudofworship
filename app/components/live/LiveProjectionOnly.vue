@@ -23,7 +23,7 @@
               'min-h-[220px]',
               fullScreen ? 'h-screen' : fullScreenHeight ? 'h-[88vh]' : 'h-full',
             ],
-        isLivePageFullScreen || embedded || transparentOutput
+        isFullScreenOutput || embedded || transparentOutput
           ? 'rounded-none border-0'
           : 'rounded-2xl border dark:border-none',
       ]"
@@ -230,8 +230,14 @@
           v-if="displayedSlide"
           :key="displayedSlide?.id"
           class="slide-face relative h-full"
-          :class="{ 'template-canvas-frame': usesTemplateCanvas(displayedSlide) }"
-          style="z-index: 2"
+          :class="{ 'template-canvas-frame': showTemplateCanvas }"
+          :style="{
+            zIndex: 2,
+            '--template-gap-color':
+              !hideBackground && showTemplateCanvas
+                ? templateGapColor(displayedSlide)
+                : undefined,
+          }"
         >
           <!-- BACKGROUND (image/solid/gradient, blurred for text slides) -->
           <!-- A camera slide paints none, so the feed below shows through. -->
@@ -284,6 +290,7 @@
             :key="displayedSlide?._id"
             :content-visible="true"
             :slide="displayedSlide"
+            :show-template-boxes="showTemplateCanvas"
             class="slide-text relative z-10"
             :class="[
               embedded
@@ -293,7 +300,7 @@
                 : 'min-h-[220px] rounded-2xl',
               { 'pair-text-shadow': textShadow, 'pair-fit-text': fitText },
             ]"
-            :style="fitStyle"
+            :style="[fitStyle, lowerThirdPalette && { color: lowerThirdPalette.color }]"
             :padding="
               fitText
                 ? FIT_TEXT_PADDING
@@ -459,6 +466,11 @@
 
 <script setup lang="ts">
 import { useStreamOnAir } from "~/composables/useStreamOnAir"
+import {
+  templateGapColor,
+  templateLowerThirdPalette,
+} from "~/utils/templates/gapFill"
+import "~~/design-system/tokens.css"
 import {
   motionBackgroundOf,
   motionOf,
@@ -744,6 +756,9 @@ onBeforeUnmount(() => {
 // the (image) preload so the incoming background doesn't flash blank mid-fade.
 // Same-slide edits share this object's reactivity and update in place.
 const displayedSlide = ref<Slide | null | undefined>(props.slide)
+const showTemplateCanvas = computed(
+  () => !props.fitText && usesTemplateCanvas(displayedSlide.value)
+)
 const transparentViewport = computed(
   () =>
     props.hideBackground ||
@@ -978,8 +993,8 @@ const transitionTiming = computed(() => {
     ? { enter: ms + CASCADE_STAGGER_SECONDS * 1000, leave: ms }
     : ms
 })
-const isLivePageFullScreen = computed(
-  () => props.fullScreen && route.path === "/live"
+const isFullScreenOutput = computed(
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 
 // The embedded player's address, worked out once per video and loop setting.
@@ -1178,7 +1193,7 @@ watch(playableVideo, async (next, previous) => {
 useReportMediaPlayback(
   video,
   () => props.slide?.id,
-  () => props.fullScreen && route.path === "/live"
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 useReportExternalPlayback(
   iframe,
@@ -1187,7 +1202,7 @@ useReportExternalPlayback(
     return type === "youtube" || type === "vimeo" ? type : undefined
   },
   () => props.slide?.id,
-  () => props.fullScreen && route.path === "/live"
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 useFollowMediaPlayback(
   previewVideo,
@@ -1246,6 +1261,7 @@ const videoFilterStyle = computed(() => {
 // the encoder far more than a still one between slides.
 const streamOnAir = useStreamOnAir()
 const motionKind = computed(() =>
+  !props.fitText &&
   !displayedSlide.value?.slideStyle?.transparentBackground &&
   (props.cameraMode === "preview" ||
     (props.cameraMode === "capture" && !streamOnAir.value)) &&
@@ -1271,9 +1287,22 @@ watch(
   }
 )
 
+// The lower third shows the main words, so use the template's base color
+// without artwork tied to its other text boxes. Captions have no background.
+const lowerThirdPalette = computed(() => {
+  const slide = displayedSlide.value
+  if (!slide || !props.fitText || props.hideBackground) return
+  if (usesTemplateCanvas(slide) && showsDesignedBackground(slide)) {
+    return templateLowerThirdPalette(slide)
+  }
+})
+
 const backgroundStyles = computed(() => {
   const slide = displayedSlide.value
   if (!slide) return ""
+  if (lowerThirdPalette.value) {
+    return { backgroundColor: lowerThirdPalette.value.backgroundColor }
+  }
   // While a template's motion runs it draws its own circles, so the picture
   // behind it is the same art without them.
   const base = motionKind.value ? motionBackgroundOf(slide) : null
