@@ -73,7 +73,7 @@
             isControllingRemoteHost
               ? `Controlling ${targetHost?.userName}'s screen`
               : hasRemoteTarget
-              ? `Reconnecting to ${selectedHost?.userName || 'the output'}…`
+              ? `Reconnecting to ${selectedHost?.userName || "the output"}…`
               : "Not controlling a screen"
           }}
         </span>
@@ -272,7 +272,12 @@
                 <span
                   class="ms-auto text-[11px] font-normal tabular-nums text-gray-500 dark:text-[#9ba3b2]"
                 >
-                  {{ livestreamSessionsLabel.replace(" free sessions left", " left") }}
+                  {{
+                    livestreamSessionsLabel.replace(
+                      " free sessions left",
+                      " left"
+                    )
+                  }}
                 </span>
               </template>
             </UButton>
@@ -294,9 +299,7 @@
             >
               <template #leading>
                 <IconWrapper
-                  :name="
-                    isStageLinkCopying ? 'i-ph-check-circle' : 'i-ph-link'
-                  "
+                  :name="isStageLinkCopying ? 'i-ph-check-circle' : 'i-ph-link'"
                   size="4"
                 />
               </template>
@@ -327,9 +330,11 @@
             </UButton>
           </template>
         </MoreActionsMenu>
-
       </template>
-      <div class="main flex flex-col flex-1 min-h-0" data-tour="schedule-slides">
+      <div
+        class="main flex flex-col flex-1 min-h-0"
+        data-tour="schedule-slides"
+      >
         <div
           v-if="liveOutputSlides?.length === 0 || !liveOutputSlides"
           class="ctn overflow-auto overflow-x-hidden flex-1 min-h-0"
@@ -391,11 +396,18 @@
               >
                 <!-- Held over the middle of a camera row: letting go pairs. -->
                 <div
-                  v-if="dropTargetId === slide?.id && draggingSlide?.type !== slideTypes.song"
+                  v-if="
+                    dropTargetId === slide?.id &&
+                    draggingSlide?.type !== slideTypes.song
+                  "
                   class="absolute inset-0 z-10 flex items-center justify-center gap-1.5 rounded-lg bg-primary-600/60 text-white text-xs font-semibold pointer-events-none"
                 >
                   <UIcon name="i-tabler-layout-columns" class="w-4 h-4" />
-                  {{ appStore.pairForSlide(slide?.id) ? "Drop to replace" : "Drop to pair" }}
+                  {{
+                    appStore.pairForSlide(slide?.id)
+                      ? "Drop to replace"
+                      : "Drop to pair"
+                  }}
                 </div>
                 <!-- A pair shows as one row, previewing the member this window
                      is editing. -->
@@ -486,7 +498,10 @@
                         label="Delete this slide? Cmd/Ctrl + Z brings it back."
                         @confirm="
                           () => {
-                            useGlobalEmit(appWideActions.deleteSlide, scheduleRowSlide(slide))
+                            useGlobalEmit(
+                              appWideActions.deleteSlide,
+                              scheduleRowSlide(slide)
+                            )
                             close()
                           }
                         "
@@ -518,7 +533,12 @@
                       button-color="red"
                       header="Delete slide"
                       label="Delete this slide? Cmd/Ctrl + Z brings it back."
-                      @confirm="useGlobalEmit(appWideActions.deleteSlide, scheduleRowSlide(slide))"
+                      @confirm="
+                        useGlobalEmit(
+                          appWideActions.deleteSlide,
+                          scheduleRowSlide(slide)
+                        )
+                      "
                     >
                       <template #icon>
                         <DeleteIcon class="w-4 h-4" />
@@ -526,13 +546,13 @@
                     </ConfirmDialog>
                   </template>
                 </div>
-              <!-- SLIDE INDEX -->
-              <div
-                v-show="ctrlOrMetaActive"
-                class="text-xs mono font-bold bg-gray-500 text-gray-100 inline-grid place-items-center p-1 px-1.5 min-w-[25px] rounded-md bottom-4 left-4 absolute"
-              >
-                {{ index === liveOutputSlides.length - 1 ? 0 : index + 1 }}
-              </div>
+                <!-- SLIDE INDEX -->
+                <div
+                  v-show="ctrlOrMetaActive"
+                  class="text-xs mono font-bold bg-gray-500 text-gray-100 inline-grid place-items-center p-1 px-1.5 min-w-[25px] rounded-md bottom-4 left-4 absolute"
+                >
+                  {{ index === liveOutputSlides.length - 1 ? 0 : index + 1 }}
+                </div>
               </button>
             </CowTooltip>
           </template>
@@ -555,7 +575,10 @@ import {
   isCameraSlide,
   pairRejection,
 } from "~/utils/slidePairs"
-import { editingMemberOf, livePayloadForSlide } from "~/composables/useSlidePairs"
+import {
+  editingMemberOf,
+  livePayloadForSlide,
+} from "~/composables/useSlidePairs"
 import { tabSessionId } from "~/composables/useRealtimeSlides"
 import { shortcutIds } from "~/utils/shortcuts"
 import { canvasHasSelection } from "~/composables/useCanvasEditor"
@@ -605,10 +628,18 @@ const editSlide = (slide: Slide) => {
 
 const windowRefs = inject("windowRefs") as any[]
 const { enabled: ndiOnlyMode } = useNdiOnlyMode()
-const ndiOutputs = [useNdiBroadcast(),useNdiBroadcast("stage"),useNdiBroadcast("slides")]
+const ndiOutputs = [
+  useNdiBroadcast(),
+  useNdiBroadcast("stage"),
+  useNdiBroadcast("slides"),
+]
 const ndiOffscreen = useNdiOffscreenOutputs()
-const ndiOnlyActive = computed(() => ndiOnlyMode.value && ndiOffscreen.enabled.value && ndiOutputs.some(({status}) => status.value.phase === "broadcasting"))
-
+const ndiOnlyActive = computed(
+  () =>
+    ndiOnlyMode.value &&
+    ndiOffscreen.enabled.value &&
+    ndiOutputs.some(({ status }) => status.value.phase === "broadcasting")
+)
 
 // Live-output menu (output device, livestream link, blank). Shared with the Go
 // Live popover in AppSection so both offer the same link under the same Teams
@@ -743,7 +774,9 @@ const openTranscripts = () => {
   showTranscripts.value = true
 }
 emitter?.on(appWideActions.newTranscribe, openTranscripts)
-onBeforeUnmount(() => emitter?.off(appWideActions.newTranscribe, openTranscripts))
+onBeforeUnmount(() =>
+  emitter?.off(appWideActions.newTranscribe, openTranscripts)
+)
 
 /**
  * Broadcast slide reorder via Socket.IO for realtime collaboration
@@ -796,22 +829,26 @@ watch(
 watch(
   () => liveSlide.value?.id,
   (id) => {
-    if (lastLivePair.value && !lastLivePair.value.some((member) => member.id === id)) {
+    if (
+      lastLivePair.value &&
+      !lastLivePair.value.some((member) => member.id === id)
+    ) {
       lastLivePair.value = null
     }
   }
 )
 const livePairSlides = computed<Slide[] | null>(
   () =>
-    livePairPayload.value ??
-    continueAsSolo(lastLivePair.value, liveSlide.value)
+    livePairPayload.value ?? continueAsSolo(lastLivePair.value, liveSlide.value)
 )
 
 // A pair is one row in the schedule, headed by its first member. The row
 // previews the member this window is editing, and is live while any member is.
 const scheduleRowSlide = (slide: Slide) => {
   const pair = appStore.pairForSlide(slide?.id)
-  return pair ? activeSlidesById.value.get(editingMemberOf(pair)) || slide : slide
+  return pair
+    ? activeSlidesById.value.get(editingMemberOf(pair)) || slide
+    : slide
 }
 // A slide that went live alone and was paired since is still on screen alone,
 // and its pair's row is the live one.
@@ -1087,9 +1124,15 @@ const onScheduleDragStart = (slide: Slide) => {
   dropTargetId.value = null
 }
 
-const acceptsScheduleDrop = (target: Slide | undefined, source: Slide | null) => {
+const acceptsScheduleDrop = (
+  target: Slide | undefined,
+  source: Slide | null
+) => {
   if (!target || !source || target.id === source.id) return false
-  if (target.type === slideTypes.songSetlist && source.type === slideTypes.song) {
+  if (
+    target.type === slideTypes.songSetlist &&
+    source.type === slideTypes.song
+  ) {
     return true
   }
   const pair = appStore.pairForSlide(target.id)
@@ -1105,7 +1148,10 @@ const acceptsScheduleDrop = (target: Slide | undefined, source: Slide | null) =>
       !appStore.pairForSlide(source.id)
     )
   }
-  return canBePairTarget(target) && !pairRejection(target, source, appStore.pairForSlide)
+  return (
+    canBePairTarget(target) &&
+    !pairRejection(target, source, appStore.pairForSlide)
+  )
 }
 
 const onScheduleSortMove = (
@@ -1116,7 +1162,11 @@ const onScheduleSortMove = (
   originalEvent?: MouseEvent
 ) => {
   const target = evt.relatedContext?.element
-  if (acceptsScheduleDrop(target, draggingSlide.value) && evt.related && originalEvent) {
+  if (
+    acceptsScheduleDrop(target, draggingSlide.value) &&
+    evt.related &&
+    originalEvent
+  ) {
     const box = evt.related.getBoundingClientRect()
     const y = originalEvent.clientY - box.top
     if (y > box.height * 0.25 && y < box.height * 0.75) {
@@ -1168,7 +1218,11 @@ const handleDropOnScheduleSlide = (targetSlide: Slide) => {
   if (!pair) {
     const rejection = pairRejection(targetSlide, source, appStore.pairForSlide)
     if (rejection) {
-      toast.add({ title: rejection, icon: "i-tabler-layout-columns", color: "amber" })
+      toast.add({
+        title: rejection,
+        icon: "i-tabler-layout-columns",
+        color: "amber",
+      })
       return
     }
   }
