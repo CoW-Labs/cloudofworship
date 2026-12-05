@@ -216,7 +216,8 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { insertionIndex } from "~/utils/pillar"
+import { countdownTime, insertionIndex, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -1997,7 +1998,33 @@ emitter.on("new-song", async (data: Song) => {
 // built here with the app's own builders (a setlist the way a template's is)
 // and saved like a song added by hand, under the ids Apply reserved, so a
 // repeated Apply finds them already there.
+/** Builds a slide Pillar describes (not a song) with the app's own builders, like a schedule template does. */
+const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
+  switch (spec.kind) {
+    case "text": {
+      const slide = createTextSlide()
+      slide.layout = slideLayoutTypes.full_text
+      slide.contents = ["", textSlideHtml(spec)]
+      slide.name = slideTitle(spec)
+      return slide
+    }
+    case "scripture": {
+      // The church's own Bible version; Pillar only chose the reference.
+      const scripture = await useScripture(spec.ref)
+      if (!scripture) throw new Error(`${spec.label} isn't available in your Bible version.`)
+      return createBibleSlide(scripture)
+    }
+    case "countdown": {
+      const time = countdownTime(spec.minutes)
+      return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: spec.label } as Countdown)
+    }
+    case "interlude":
+      return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
+  }
+}
+
 const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
+  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
   if ("song" in toAdd) {
     const resolved = await useSong({ ...toAdd.song })
     return createSongSlide(resolved || toAdd.song, "pillar")
@@ -2008,8 +2035,31 @@ const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number])
   return setlist
 }
 
-emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, done }: PillarAddSlidesRequest) => {
+/**
+ * Puts a different song on a song slide that's already in the schedule. The
+ * slide keeps its id, place, background and name (if someone renamed it);
+ * the song, its words and its auto-name change. Saved like any other edit.
+ */
+const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
+  const existing = slides.value.find((slide) => slide.id === slideId)
+  if (!existing) throw new Error("A song slide Pillar was asked to swap is no longer in the schedule.")
+  if (existing.songId === (song._id || song.id)) return
+  const resolved = await useSong({ ...song })
+  const built = createSongSlide(resolved || song, "pillar")
+  onUpdateInactiveSlide({
+    ...existing,
+    songId: built.songId,
+    data: built.data,
+    contents: built.contents,
+    title: built.title,
+    name: existing.customName ? existing.name : built.name,
+    slideStyle: { ...existing.slideStyle, fontSize: built.slideStyle?.fontSize },
+  })
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], done }: PillarAddSlidesRequest) => {
   try {
+    for (const swap of swaps) await swapPillarSong(swap)
     for (const item of toAdd) {
       const { slideId, position } = item
       if (slides.value.some((slide) => slide.id === slideId)) continue

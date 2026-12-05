@@ -9,6 +9,7 @@ import {
   withTimeout,
   readPillarStream,
   slidesToAdd,
+  slidesToSwap,
   type PillarEvent,
   type PillarPreview,
   type PillarQuestion,
@@ -35,6 +36,8 @@ export type PillarChatEntry =
 
 export type PillarAddSlidesRequest = {
   slides: ReturnType<typeof slidesToAdd>
+  /** Song slides already in the schedule that should show a different song. */
+  swaps?: ReturnType<typeof slidesToSwap>
   done: (error?: unknown) => void
 }
 
@@ -244,11 +247,11 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
-  const addSlides = (slides: PillarAddSlidesRequest["slides"]) =>
+  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = []) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -277,7 +280,7 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
     notice.value = null
     usePosthogCapture("PILLAR_APPLY_ATTEMPTED", { resumed })
     try {
-      applyProgress.value = "Saving the songs"
+      applyProgress.value = "Getting everything ready"
       const { status, body } = await post(`/drafts/${draftId}/apply`, { version })
 
       if (status === 404) {
@@ -313,7 +316,7 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      await addSlides(slidesToAdd(body))
+      await addSlides(slidesToAdd(body), slidesToSwap(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
