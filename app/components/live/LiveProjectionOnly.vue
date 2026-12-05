@@ -15,14 +15,15 @@
     <div
       class="live-output template-canvas-viewport w-[100%] relative overflow-hidden"
       :class="[
-        hideBackground ? 'bg-transparent' : 'bg-black',
+        transparentViewport ? 'bg-transparent' : 'bg-black',
+        { 'livestream-opaque-viewport': transparentOutput && !transparentViewport },
         embedded
           ? 'h-full min-h-0'
           : [
               'min-h-[220px]',
               fullScreen ? 'h-screen' : fullScreenHeight ? 'h-[88vh]' : 'h-full',
             ],
-        isLivePageFullScreen || embedded
+        isLivePageFullScreen || embedded || transparentOutput
           ? 'rounded-none border-0'
           : 'rounded-2xl border dark:border-none',
       ]"
@@ -135,7 +136,7 @@
              (`hideBackground`): the element goes, rather than decoding a
              video nobody sees. -->
         <video
-          v-if="fullScreen && !hideBackground"
+          v-if="fullScreen && showVideoBackground"
           ref="video"
           v-show="
             slide?.backgroundType === backgroundTypes.video &&
@@ -183,6 +184,7 @@
         <video
           v-if="
             !fullScreen &&
+            showVideoBackground &&
             slide?.backgroundType === backgroundTypes.video &&
             (slide?.data as any)?.type !== 'youtube' &&
             (slide?.data as any)?.type !== 'vimeo'
@@ -234,7 +236,11 @@
           <!-- BACKGROUND (image/solid/gradient, blurred for text slides) -->
           <!-- A camera slide paints none, so the feed below shows through. -->
           <div
-            v-if="displayedSlide?.type !== slideTypes.camera && !hideBackground"
+            v-if="
+              displayedSlide?.type !== slideTypes.camera &&
+              !hideBackground &&
+              !displayedSlide?.slideStyle?.transparentBackground
+            "
             class="absolute inset-0 bg-no-repeat template-face-background"
             :class="{
               'h-[100vh] rounded-none border-none min-h-[100%]':
@@ -578,6 +584,8 @@ const props = withDefaults(
      * video), so the slide's words sit straight over what is behind them.
      */
     hideBackground?: boolean
+    /** The livestream browser source passes through a transparent slide. */
+    transparentOutput?: boolean
     /**
      * Slide pairs only. Lay the words out for a short box rather than a whole
      * screen: no window padding, and scaled down until they fit its height.
@@ -736,6 +744,18 @@ onBeforeUnmount(() => {
 // the (image) preload so the incoming background doesn't flash blank mid-fade.
 // Same-slide edits share this object's reactivity and update in place.
 const displayedSlide = ref<Slide | null | undefined>(props.slide)
+const transparentViewport = computed(
+  () =>
+    props.hideBackground ||
+    ((props.transparentOutput || props.embedded) &&
+      !!displayedSlide.value?.slideStyle?.transparentBackground)
+)
+const showVideoBackground = computed(
+  () =>
+    !props.hideBackground &&
+    !props.slide?.slideStyle?.transparentBackground &&
+    !displayedSlide.value?.slideStyle?.transparentBackground
+)
 
 // A pair's frame fills its card, so a camera there covers rather than letter-
 // boxes. A copy for this render only; the slide's own setting is kept.
@@ -1004,7 +1024,11 @@ function getEmbedUrl(data: ExternalVideo): string {
 
 // Preload background images so the crossfade doesn't flash a blank background.
 const preloadBackgroundImage = async (slide: Slide): Promise<boolean> => {
-  if (slide?.backgroundType !== backgroundTypes.image || !slide?.background) {
+  if (
+    slide?.backgroundType !== backgroundTypes.image ||
+    !slide?.background ||
+    slide.slideStyle?.transparentBackground
+  ) {
     return true // No image to preload
   }
 
@@ -1222,6 +1246,7 @@ const videoFilterStyle = computed(() => {
 // the encoder far more than a still one between slides.
 const streamOnAir = useStreamOnAir()
 const motionKind = computed(() =>
+  !displayedSlide.value?.slideStyle?.transparentBackground &&
   (props.cameraMode === "preview" ||
     (props.cameraMode === "capture" && !streamOnAir.value)) &&
   !performanceSettings.value.reduceEffects &&
@@ -1586,6 +1611,12 @@ const activateFullScreen = async () => {
 </script>
 
 <style scoped>
+/* Bring the black fallback in with the incoming face. Clear it immediately
+   when leaving an opaque face so a stopped background video cannot flash black. */
+.livestream-opaque-viewport {
+  transition: background-color var(--cow-transition-duration, 0s);
+}
+
 .live-corner {
   width: 11rem;
   height: 6rem;

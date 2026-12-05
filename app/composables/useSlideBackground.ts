@@ -2,6 +2,8 @@ import type { Slide } from "~/types/index"
 import { backgroundTypes } from "~/utils/constants"
 
 const useSlideBackground = (slide: Slide) => {
+  if (slide?.slideStyle?.transparentBackground) return ""
+
   switch (slide?.backgroundType) {
     case backgroundTypes.solid:
       return `background-color: ${slide?.background};`

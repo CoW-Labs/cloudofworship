@@ -1,8 +1,10 @@
 <template>
   <div
     v-if="backgroundPanel"
-    class="grid h-[149.5px] w-[216.5px] grid-cols-6 gap-[8.5px] rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-[#222838] dark:shadow-none dark:ring-0"
+    class="grid w-[216.5px] grid-cols-6 gap-[8.5px] rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-[#222838] dark:shadow-none dark:ring-0"
+    :class="$slots['first-option'] ? 'auto-rows-[25px]' : 'h-[149.5px]'"
   >
+    <slot name="first-option" />
     <button
       v-for="(gradient, index) in backgroundGradients"
       :key="gradient"

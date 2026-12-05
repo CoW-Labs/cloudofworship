@@ -58,6 +58,7 @@
     <BackgroundVideo
       v-if="
         slide?.backgroundType === backgroundTypes.video &&
+        !slide?.slideStyle?.transparentBackground &&
         (slide?.data as ExternalVideo)?.type !== 'youtube' &&
         (slide?.data as ExternalVideo)?.type !== 'vimeo'
       "
@@ -73,6 +74,7 @@
       :slide="slide"
       :padding="{ top: 0, right: 0, bottom: 0, left: 0 }"
       :style="
+        slide?.slideStyle?.transparentBackground ||
         slide?.type === slideTypes.media ||
         slide?.type === slideTypes.presentation ||
         slide?.type === slideTypes.camera

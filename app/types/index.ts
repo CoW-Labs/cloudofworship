@@ -706,6 +706,7 @@ export interface SlideStyle {
   fontSize?: number // size in vw[viewportWidth]
   fontSizePercent?: number
   backgroundFillType?: string
+  transparentBackground?: boolean
   repeatMedia?: boolean
   isMediaPlaying?: boolean // also used to check if countdown is paused or is beginning
   /**
