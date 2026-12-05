@@ -209,7 +209,8 @@
           <div v-if="notice" class="pillar-notice mb-2.5 flex items-start gap-2 rounded-xl px-3 py-2 text-xs" role="alert">
             <UIcon name="i-ph-warning-circle" class="size-4 shrink-0" aria-hidden="true" />
             <p class="flex-1">{{ notice }}</p>
-            <button v-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
+            <button v-if="needsUpgrade" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="showUpgrade">See plans</button>
+            <button v-else-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
           </div>
           <form class="pillar-composer" @submit.prevent="sendMessage">
             <div v-if="attachments.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
@@ -370,7 +371,7 @@ const toggleReadAloud = () => {
   usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
 }
 
-const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume, dictate } =
+const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate } =
   usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
@@ -577,6 +578,12 @@ const onPhotosPicked = async (event: Event) => {
 }
 
 const removePhoto = (index: number) => photos.value.splice(index, 1)
+
+/** Pillar is part of Teams: the same upgrade prompt as the rest of the app. */
+const showUpgrade = () => {
+  usePosthogCapture("PILLAR_UPGRADE_CLICKED")
+  useGlobalEmit(appWideActions.showUpgradeModal)
+}
 
 // Spoken words join what was typed before the mic was turned on.
 let typedBeforeDictation = ""

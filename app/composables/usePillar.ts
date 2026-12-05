@@ -87,6 +87,8 @@ export const usePillar = (
   const applying = ref(false)
   const busy = computed(() => streaming.value || applying.value)
   const notice = ref<string | null>(null)
+  /** Pillar refused because the church's plan doesn't include it: the panel offers the upgrade. */
+  const needsUpgrade = ref(false)
   let startRequest: AbortController | undefined
   let streamRequest: AbortController | undefined
 
@@ -172,10 +174,12 @@ export const usePillar = (
       if (request.signal.aborted) return false
       if (status !== 201 || typeof body?.chatId !== "string") {
         notice.value = body?.message ?? "Pillar isn't available right now."
+        needsUpgrade.value = body?.code === "PILLAR_UPGRADE"
         usePosthogCapture("PILLAR_START_FAILED", { reason: body?.code ?? `http_${status}` })
         return false
       }
       chatId.value = body.chatId
+      needsUpgrade.value = false
       entries.value = []
       ask.value = null
       preview.value = null
@@ -364,5 +368,5 @@ export const usePillar = (
     return String(json.text ?? "")
   }
 
-  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume, dictate }
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate }
 }
