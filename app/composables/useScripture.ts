@@ -1,6 +1,7 @@
 import { useAppStore } from '~/store/app'
 import type { BibleVerse, Scripture } from '~/types'
 import { safeDBGet } from './useIndexedDB'
+import { versesForRef } from '~/utils/pillar'
 
 // ── Module-level index cache ────────────────────────────────────────────────
 // Built once per Bible version per session. Avoids re-scanning 31k+ verses on
@@ -273,6 +274,30 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
   }
 
   return null
+}
+
+/**
+ * A passage from a Bible version this device has downloaded, without any
+ * toasts: for previews (Pillar's), where a missing version or verse just
+ * means showing something else. Null when it isn't there.
+ */
+export const readLocalPassage = async (
+  ref: string,
+  version: string = ''
+): Promise<{ version: string; verses: { verse: number; text: string }[] } | null> => {
+  const appStore = useAppStore()
+  const resolved = version || appStore.currentState.settings.defaultBibleVersion || 'KJV'
+  try {
+    const index = await getVersionIndex(resolved, useIndexedDB())
+    if (!index) return null
+    const verses = versesForRef(ref, (key) => {
+      const at = index.verseMap.get(key)
+      return at === undefined ? undefined : index.data[at]?.scripture
+    })
+    return verses ? { version: resolved, verses } : null
+  } catch {
+    return null
+  }
 }
 
 export default useScripture

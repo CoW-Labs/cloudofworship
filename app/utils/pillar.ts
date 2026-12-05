@@ -8,6 +8,24 @@ import type { Song } from "~/types"
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
 
+/**
+ * A passage's verses ("book:chapter:verses", as Pillar gives it) from a Bible
+ * the device has, through `lookup("book:chapter:verse")`. Null unless every
+ * verse is there.
+ */
+export function versesForRef(ref: string, lookup: (key: string) => string | undefined): { verse: number; text: string }[] | null {
+  const match = /^(\d+):(\d+):(\d+)(?:-(\d+))?$/.exec(ref)
+  if (!match) return null
+  const [, book, chapter, first, last = first] = match
+  const verses: { verse: number; text: string }[] = []
+  for (let verse = Number(first); verse <= Number(last); verse++) {
+    const text = lookup(`${Number(book)}:${Number(chapter)}:${verse}`)
+    if (!text) return null
+    verses.push({ verse, text })
+  }
+  return verses
+}
+
 /** Spoken words added after what's already typed in the composer. */
 export function joinDictation(typed: string, spoken: string): string {
   const words = spoken.trim()

@@ -9,6 +9,7 @@ import {
   finishReply,
   insertionIndex,
   joinDictation,
+  versesForRef,
   MAX_PHOTOS,
   PASTE_ATTACHMENT_THRESHOLD,
   photoFromDataUrl,
@@ -448,5 +449,24 @@ describe("joinDictation", () => {
   it("starts the message when nothing is typed, and ignores silence", () => {
     expect(joinDictation("", "Add Psalm 23")).toBe("Add Psalm 23")
     expect(joinDictation("Hello", "   ")).toBe("Hello")
+  })
+})
+
+describe("versesForRef", () => {
+  const bible: Record<string, string> = { "19:23:1": "The LORD is my shepherd", "19:23:2": "He maketh me to lie down", "19:23:3": "He restoreth my soul" }
+  const lookup = (key: string) => bible[key]
+
+  it("picks a passage's verses from a downloaded Bible, in order", () => {
+    expect(versesForRef("19:23:1-3", lookup)).toEqual([
+      { verse: 1, text: "The LORD is my shepherd" },
+      { verse: 2, text: "He maketh me to lie down" },
+      { verse: 3, text: "He restoreth my soul" },
+    ])
+    expect(versesForRef("19:23:2", lookup)).toEqual([{ verse: 2, text: "He maketh me to lie down" }])
+  })
+
+  it("gives nothing when any verse is missing, so the preview falls back instead of showing half a passage", () => {
+    expect(versesForRef("19:23:2-4", lookup)).toBeNull()
+    expect(versesForRef("nonsense", lookup)).toBeNull()
   })
 })
