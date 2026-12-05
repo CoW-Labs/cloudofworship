@@ -120,7 +120,9 @@ export function slideTitle(slide: PillarSlideSpec): string {
   return slide.heading || firstWords(slide.body ?? "")
 }
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+/** Text made safe to put inside a slide's HTML. */
+export const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 
 /** A text slide's heading and body as the slide editor's HTML, like a schedule template's text slide. */
 export function textSlideHtml(slide: Extract<PillarSlideSpec, { kind: "text" }>): string {

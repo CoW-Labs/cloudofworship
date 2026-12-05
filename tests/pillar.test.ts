@@ -18,6 +18,7 @@ import {
   previewSlidesFor,
   readPillarStream,
   countdownTime,
+  escapeHtml,
   slidesToAdd,
   slidesToSwap,
   splitPaste,
@@ -485,5 +486,11 @@ describe("recordingType", () => {
     expect(recordingType((type) => type === "audio/webm;codecs=opus")).toBe("audio/webm;codecs=opus")
     expect(recordingType((type) => type === "audio/mp4")).toBe("audio/mp4")
     expect(recordingType(() => false)).toBeNull()
+  })
+})
+
+describe("escapeHtml", () => {
+  it("makes text safe to put in a slide's HTML", () => {
+    expect(escapeHtml(`<img src=x onerror="alert(1)"> & 'more'`)).toBe("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;")
   })
 })

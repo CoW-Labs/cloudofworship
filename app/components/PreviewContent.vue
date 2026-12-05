@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, insertionIndex, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
@@ -2016,7 +2016,8 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
     }
     case "countdown": {
       const time = countdownTime(spec.minutes)
-      return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: spec.label } as Countdown)
+      // A countdown's label goes into the slide's HTML as it is, so escape it.
+      return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
     }
     case "interlude":
       return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
