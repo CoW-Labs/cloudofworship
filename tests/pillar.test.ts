@@ -8,6 +8,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  joinDictation,
   MAX_PHOTOS,
   PASTE_ATTACHMENT_THRESHOLD,
   photoFromDataUrl,
@@ -435,5 +436,17 @@ describe("photos of notes", () => {
 
   it("matches the server's limit of 10 pages", () => {
     expect(MAX_PHOTOS).toBe(10)
+  })
+})
+
+describe("joinDictation", () => {
+  it("adds spoken words after what's already typed, with one space between", () => {
+    expect(joinDictation("Add Way Maker", "after the welcome")).toBe("Add Way Maker after the welcome")
+    expect(joinDictation("Add Way Maker ", " after the welcome")).toBe("Add Way Maker after the welcome")
+  })
+
+  it("starts the message when nothing is typed, and ignores silence", () => {
+    expect(joinDictation("", "Add Psalm 23")).toBe("Add Psalm 23")
+    expect(joinDictation("Hello", "   ")).toBe("Hello")
   })
 })

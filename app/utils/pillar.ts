@@ -8,6 +8,14 @@ import type { Song } from "~/types"
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
 
+/** Spoken words added after what's already typed in the composer. */
+export function joinDictation(typed: string, spoken: string): string {
+  const words = spoken.trim()
+  if (!words) return typed
+  const before = typed.trimEnd()
+  return before ? `${before} ${words}` : words
+}
+
 /** Pages of notes per message; the API refuses more. */
 export const MAX_PHOTOS = 10
 
