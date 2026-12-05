@@ -1,14 +1,25 @@
 import { onScopeDispose, ref } from "vue"
+import { recordingType } from "~/utils/pillar"
+
+/** A spoken message is short; recording stops on its own after this. */
+const MAX_CLIP_MS = 60_000
 
 /**
- * Speaking a message to Pillar, with the browser's own speech recognition.
- * It costs nothing and needs no server, but not every browser has it (the
- * desktop app's webview doesn't), so `supported` says whether to show the mic.
+ * Speaking a message to Pillar.
  *
- * `onText` gets the words heard so far in this go: `final` once a phrase is
- * settled, otherwise the guess while the person is still speaking.
+ *  - Where the browser has its own speech recognition (Chrome, Edge), words
+ *    appear as they're spoken, at no cost.
+ *  - Elsewhere (the desktop app), a short clip is recorded and sent to the
+ *    server (`transcribe`), which turns it into text; that's counted against
+ *    the church's Pillar budget, never its sermon transcription minutes.
+ *
+ * `onText` gets the words heard so far in this go: `final` once settled,
+ * otherwise the guess while the person is still speaking.
  */
-export const usePillarDictation = (onText: (spoken: string, final: boolean) => void) => {
+export const usePillarDictation = (
+  onText: (spoken: string, final: boolean) => void,
+  { transcribe }: { transcribe: (clip: Blob) => Promise<string> }
+) => {
   type Recognition = {
     lang: string
     continuous: boolean
@@ -19,22 +30,27 @@ export const usePillarDictation = (onText: (spoken: string, final: boolean) => v
     start: () => void
     stop: () => void
   }
-  const Speech: (new () => Recognition) | undefined =
-    typeof window === "undefined" ? undefined : (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
+  const hasWindow = typeof window !== "undefined"
+  const Speech: (new () => Recognition) | undefined = hasWindow
+    ? (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition
+    : undefined
+  const clipType =
+    hasWindow && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia
+      ? recordingType((type) => MediaRecorder.isTypeSupported(type))
+      : null
 
-  const supported = !!Speech
+  const mode: "browser" | "server" | null = Speech ? "browser" : clipType ? "server" : null
+  const supported = mode !== null
   const listening = ref(false)
+  const transcribing = ref(false)
   const error = ref<string | null>(null)
+
   let recognition: Recognition | null = null
+  let recorder: MediaRecorder | null = null
+  let stopTimer: ReturnType<typeof setTimeout> | undefined
 
-  const stop = () => {
-    recognition?.stop()
-  }
-
-  const start = () => {
-    if (!Speech || listening.value) return
-    error.value = null
-    recognition = new Speech()
+  const startBrowser = () => {
+    recognition = new Speech!()
     recognition.lang = navigator.language || "en-US"
     recognition.continuous = true
     recognition.interimResults = true
@@ -59,7 +75,52 @@ export const usePillarDictation = (onText: (spoken: string, final: boolean) => v
     listening.value = true
   }
 
+  const startServer = async () => {
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      error.value = "Allow microphone access to speak to Pillar."
+      return
+    }
+    const chunks: Blob[] = []
+    recorder = new MediaRecorder(stream, { mimeType: clipType! })
+    recorder.ondataavailable = (event) => event.data.size && chunks.push(event.data)
+    recorder.onstop = async () => {
+      clearTimeout(stopTimer)
+      stream.getTracks().forEach((track) => track.stop())
+      listening.value = false
+      recorder = null
+      if (!chunks.length) return
+      transcribing.value = true
+      try {
+        const text = await transcribe(new Blob(chunks, { type: clipType!.split(";")[0] }))
+        if (text) onText(text, true)
+        else error.value = "Pillar didn't catch any words. Try again a little closer to the mic."
+      } catch (failure) {
+        error.value = failure instanceof Error ? failure.message : "Pillar couldn't hear that. Try again, or type it."
+      } finally {
+        transcribing.value = false
+      }
+    }
+    recorder.start()
+    listening.value = true
+    stopTimer = setTimeout(stop, MAX_CLIP_MS)
+  }
+
+  function stop() {
+    recognition?.stop()
+    if (recorder?.state === "recording") recorder.stop()
+  }
+
+  const start = async () => {
+    if (!mode || listening.value || transcribing.value) return
+    error.value = null
+    if (mode === "browser") startBrowser()
+    else await startServer()
+  }
+
   onScopeDispose(stop)
 
-  return { supported, listening, error, start, stop, toggle: () => (listening.value ? stop() : start()) }
+  return { supported, mode, listening, transcribing, error, start, stop, toggle: () => (listening.value ? stop() : start()) }
 }

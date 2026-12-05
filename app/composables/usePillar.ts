@@ -68,7 +68,10 @@ const writePending = (value: PendingApply | null) => {
 // editor that isn't there doesn't leave Apply spinning for good.
 const ADD_SLIDES_TIMEOUT_MS = 60_000
 
-export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
+export const usePillar = (
+  scheduleId: Readonly<Ref<string | undefined>>,
+  { onReply }: { onReply?: (text: string) => void } = {}
+) => {
   const config = useRuntimeConfig()
   const { getToken } = useAuthToken()
   const appStore = useAppStore()
@@ -130,6 +133,11 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
         break
       case "message":
         finishReply(entries.value, event.text)
+        onReply?.(event.text)
+        break
+      case "help":
+        // The PRD's goal: over 90% of how-to questions answered from the help.
+        usePosthogCapture("PILLAR_HOWTO_ASKED", { answered: event.answered })
         break
       case "error":
         notice.value = event.message
@@ -343,5 +351,18 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
     }
   }
 
-  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume }
+  /** Turns a spoken clip into text on the server, for browsers without their own speech recognition. */
+  const dictate = async (clip: Blob): Promise<string> => {
+    const response = await fetch(url("/dictation"), {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": clip.type || "audio/webm" },
+      body: clip,
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(json?.message ?? "Pillar couldn't hear that. Try again, or type it.")
+    usePosthogCapture("PILLAR_DICTATION_TRANSCRIBED", { source: "server" })
+    return String(json.text ?? "")
+  }
+
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume, dictate }
 }
