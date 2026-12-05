@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { lightsBokeh, lightsFairy, lightsGlow, lightsSky, lightsStill } from "../app/utils/templates/lightsArt.mjs"
 
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "templates", "bg")
 mkdirSync(out, { recursive: true })
@@ -75,6 +76,9 @@ ${[35.5, 55.4, 75.2].map((y) => `<circle cx="85" cy="${y}" r="3.6" fill="#0c0f19
     return svg(s)
   })(),
 
+  // Christmas lights: every bulb lit for cards; the projector lights them itself.
+  lights: svg(`${lightsSky()}${lightsBokeh("all")}${lightsStill()}${lightsFairy("all")}${lightsGlow("all")}`),
+
   risen: svg(`<defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14091f"/><stop offset=".6" stop-color="#4b1f7a"/><stop offset="1" stop-color="#c27cf4"/></linearGradient></defs>
 <rect width="160" height="90" fill="url(#a)"/><circle cx="80" cy="72" r="58" fill="#ffe7a8" opacity=".07"/><circle cx="80" cy="72" r="40" fill="#ffe7a8" opacity=".16"/><circle cx="80" cy="72" r="25" fill="#ffe7a8" opacity=".95"/>
 <path d="M0 74 Q40 62 80 72 T160 70 V90 H0Z" fill="#2a1143"/><path d="M0 80 Q50 70 100 80 T160 78 V90 H0Z" fill="#14091f"/>
@@ -85,6 +89,8 @@ ${dots([[18, 14, 0.5, 0.7], [44, 8, 0.5, 0.7], [120, 12, 0.5, 0.7], [146, 24, 0.
 // these copies of the same art without them. Cards and previews keep the full
 // pictures above.
 Object.assign(files, {
+  // Wire, unlit bulbs and star; the glows, fairy lights and bokeh are drawn live.
+  "lights-base": svg(`${lightsSky()}${lightsStill()}`),
   "series-base": svg(`<rect width="160" height="90" fill="#a855f7"/>`),
   "soon-base": svg(`<rect width="160" height="90" fill="#a855f7"/>`),
   // Only the middle glow and the stars move; the rest stays put.

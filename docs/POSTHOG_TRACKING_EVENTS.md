@@ -292,6 +292,15 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 
 ---
 
+## ✉️ Email nudges (sent from n8n, not the app)
+
+These come from the n8n nudge workflows when they post a draft for review. They set the person property that makes every nudge workflow skip someone for 7 days.
+
+| Event | Properties | Description | Status |
+|-------|-----------|-------------|--------|
+| `EMAIL_NUDGE_DRAFTED` | `campaign`, sets `last_nudge_at`, `last_nudge_campaign`, `nudge_cooling_off: yes` | A nudge draft was posted for review (`no-first-slide`, `lapsed-live`) | ✅ Added |
+| `EMAIL_NUDGE_COOLOFF_ENDED` | `campaign`, sets `nudge_cooling_off: no` | 7 days after a draft, the person can be nudged again | ✅ Added |
+
 ## 📊 Legend
 - ✅ **Exists**: Event is already implemented in codebase
 - ✅ **Added**: Event added during this tracking improvement session

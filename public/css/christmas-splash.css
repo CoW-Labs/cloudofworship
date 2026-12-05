@@ -1,0 +1,121 @@
+/* Shared by the initial HTML splash and the operator's loading screen. */
+.christmas-splash-active {
+  --christmas-splash-bg: #fffdf7;
+  --christmas-splash-ground: #e2eee3;
+  --christmas-splash-tree: #246044;
+  --christmas-splash-tree-shade: #143e2b;
+  --christmas-splash-wire: #839c8e;
+  --christmas-splash-track: #dfebe0;
+  --christmas-splash-progress: #246044;
+  isolation: isolate;
+}
+
+html[data-boot-theme="dark"] .boot.christmas-splash-active,
+html.dark .loading-ctn.christmas-splash-active {
+  --christmas-splash-bg: #101b17;
+  --christmas-splash-ground: #192e25;
+  --christmas-splash-tree: #358462;
+  --christmas-splash-tree-shade: #205441;
+  --christmas-splash-wire: #718c7d;
+  --christmas-splash-track: #293e33;
+  --christmas-splash-progress: #e0b46b;
+}
+
+.christmas-splash-active .christmas-splash-art {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--christmas-splash-ground), transparent 30%),
+    var(--christmas-splash-bg);
+}
+
+.christmas-splash-active .christmas-splash-progress {
+  background-color: var(--christmas-splash-track);
+}
+
+.christmas-splash-active .christmas-splash-progress > * {
+  background-color: var(--christmas-splash-progress);
+}
+
+.christmas-splash-lights {
+  --bulb-gap: min(10vw, 78px);
+  --bulb-gold: #f5c879;
+  --bulb-berry: #df8595;
+  --bulb-mint: #83b99c;
+  position: absolute;
+  inset: clamp(0px, 6vh - 20px, 48px) 0 auto;
+  width: calc(9 * var(--bulb-gap));
+  height: 58px;
+  margin-inline: auto;
+  border-bottom: 1px solid var(--christmas-splash-wire);
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+}
+
+.christmas-splash-lights::after {
+  position: absolute;
+  top: calc(100% - 1px);
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 12px;
+  border-radius: 3px 3px 50% 50%;
+  background: var(--bulb-gold);
+  box-shadow:
+    calc(-4 * var(--bulb-gap)) -31px var(--bulb-berry),
+    calc(-3 * var(--bulb-gap)) -14px var(--bulb-gold),
+    calc(-2 * var(--bulb-gap)) -6px var(--bulb-mint),
+    calc(-1 * var(--bulb-gap)) -2px var(--bulb-berry),
+    var(--bulb-gap) -2px var(--bulb-berry),
+    calc(2 * var(--bulb-gap)) -6px var(--bulb-mint),
+    calc(3 * var(--bulb-gap)) -14px var(--bulb-gold),
+    calc(4 * var(--bulb-gap)) -31px var(--bulb-berry);
+  filter: drop-shadow(0 0 5px rgb(255 172 70 / 85%))
+    drop-shadow(0 0 12px rgb(255 185 95 / 55%));
+  content: "";
+}
+
+.christmas-splash-grove {
+  position: absolute;
+  bottom: 0;
+  left: clamp(12px, 7vw, 120px);
+  display: flex;
+  align-items: end;
+  width: max-content;
+}
+
+.christmas-splash-grove:last-child {
+  right: clamp(12px, 7vw, 120px);
+  left: auto;
+  transform: scaleX(-1);
+}
+
+.christmas-splash-grove span {
+  width: clamp(29px, 6.5vw, 94px);
+  height: clamp(40px, min(9vw, 16vh), 124px);
+  clip-path: polygon(
+    50% 0, 73% 35%, 63% 35%, 85% 62%, 73% 62%, 98% 87%,
+    56% 87%, 56% 100%, 44% 100%, 44% 87%, 2% 87%, 27% 62%,
+    15% 62%, 37% 35%, 27% 35%
+  );
+  background:
+    radial-gradient(circle at 47% 29%, #f5c879 0 2px, transparent 2.7px),
+    radial-gradient(circle at 58% 48%, #df8595 0 2px, transparent 2.7px),
+    radial-gradient(circle at 39% 67%, #f5c879 0 2px, transparent 2.7px),
+    radial-gradient(circle at 63% 75%, #df8595 0 2px, transparent 2.7px),
+    linear-gradient(112deg, var(--christmas-splash-tree) 53%, var(--christmas-splash-tree-shade) 54%);
+}
+
+.christmas-splash-grove span:first-child,
+.christmas-splash-grove span:last-child {
+  scale: 0.72;
+  transform-origin: bottom center;
+  background: var(--christmas-splash-tree);
+  opacity: 0.55;
+}
+
+.christmas-splash-grove span:last-child {
+  scale: 0.5;
+  opacity: 0.35;
+}

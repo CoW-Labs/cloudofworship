@@ -61,7 +61,7 @@
             @click="pick(row.slide.id)"
           >
             <DeferredSlidePreview
-              preview-class="slide-preview w-24 min-w-24 h-16 text-white overflow-hidden sm-preview relative"
+              preview-class="slide-preview w-24 min-w-24 slide-preview-ratio text-white overflow-hidden sm-preview relative"
               :slide="row.slide"
               :slide-styles="currentState.settings.slideStyles"
             />

@@ -2,7 +2,7 @@
   <!-- GRID TYPE CARD -->
   <div
     v-if="gridType"
-    class="slide-card gap-3 h-[120px] rounded-lg bg-black transition-all cursor-pointer relative overflow-hidden"
+    class="slide-card gap-3 slide-preview-ratio rounded-lg bg-black transition-all cursor-pointer relative overflow-hidden"
     :id="slide?.id?.replace(/\d+/g, '')"
     :class="[
       selected ? 'border-black' : 'border-transparent',
@@ -35,7 +35,7 @@
         @dblclick.prevent="onCardDoubleClick"
       >
         <DeferredSlidePreview
-          preview-class="slide-preview text-white overflow-hidden md-preview"
+          preview-class="slide-preview h-full text-white overflow-hidden md-preview"
           :slide="slide"
           :slide-label="slide?.name"
           :slide-styles="currentState.settings.slideStyles"
@@ -282,16 +282,15 @@
     "
   >
     <DeferredSlidePreview
-      preview-class="slide-preview w-24 min-w-24 h-16 text-white overflow-hidden sm-preview relative"
+      preview-class="slide-preview w-24 min-w-24 slide-preview-ratio text-white overflow-hidden sm-preview relative"
       :slide="slide"
       :slide-label="slide?.name"
       :slide-styles="currentState.settings.slideStyles"
     />
-    <!-- Sits exactly over the thumbnail: the row's padding is p-2 and the
-         preview is w-24 h-16, so no wrapper element is needed. -->
+    <!-- Match the thumbnail bounds inside the row's padding. -->
     <USkeleton
       v-if="isMediaLoading"
-      class="media-loading left-2 top-2 h-16 w-24 rounded-md"
+      class="media-loading left-2 top-2 w-24 slide-preview-ratio rounded-md"
       :ui="skeletonUi"
     />
     <div class="texts flex-col justify-between">

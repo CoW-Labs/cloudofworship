@@ -1,8 +1,9 @@
 <template>
   <div
     ref="root"
-    class="live-pair-projection relative w-full overflow-hidden bg-black"
+    class="live-pair-projection relative w-full overflow-hidden"
     :class="[
+      { 'bg-black': !transparentPairOutput },
       fullScreen ? 'h-[100vh]' : 'h-full min-h-[120px] rounded-2xl',
       { 'live-pair-projection--still': !animationsOn },
     ]"
@@ -69,6 +70,7 @@
           :slide="members[role]"
           :slide-label="false"
           :slide-styles="slideStyles"
+          :transparent-output="transparentOutput"
           :audio-muted="isMemberMuted(members[role]!)"
           :camera-mode="cameraMode"
           :camera-resolution="
@@ -163,6 +165,7 @@ const props = withDefaults(
     fullScreen: boolean
     slideStyles: SlideStyle
     slideLabel?: boolean
+    transparentOutput?: boolean
     /** Mutes every member, e.g. the operator's thumbnail. */
     audioMuted?: boolean
     cameraMode?: "capture" | "preview" | "placeholder"
@@ -266,6 +269,16 @@ const soloRole = computed<Role | null>(() =>
   hiddenRole.value ? (hiddenRole.value === "frame" ? "text" : "frame") : null
 )
 
+const transparentPairOutput = computed(
+  () =>
+    props.transparentOutput &&
+    ROLES.some(
+      (role) =>
+        role !== hiddenRole.value &&
+        members.value[role]?.slideStyle?.transparentBackground
+    )
+)
+
 // Which members are mounted. A hidden one stays mounted for its fade, then
 // goes (see the template). Its media position is held, so showing it again
 // carries on from the same point rather than the start.
@@ -313,10 +326,8 @@ const regionStyle = (role: Role) => {
   }
 }
 
-// The card is the border: its own colour showing round the member, which
-// sits inset by the border width. The lip is a hard, unblurred shadow of the
-// same colour hanging below it, as in the designs. Always the pair purple,
-// never taken from a member slide.
+// The border and lip stay visible around the member, including when the
+// member's own background is transparent.
 const cardStyle = (role: Role) => {
   const card = placement(role).card
   if (!card) return undefined
@@ -324,8 +335,7 @@ const cardStyle = (role: Role) => {
   const colour = PAIR_CARD_COLOUR
   return {
     borderRadius: `${card.radius}cqw`,
-    padding: card.border ? `${card.border}cqw` : undefined,
-    backgroundColor: card.border ? colour : undefined,
+    border: card.border ? `${card.border}cqw solid ${colour}` : undefined,
     boxShadow: card.lip ? `0 ${card.lip}cqw 0 0 ${colour}` : undefined,
   }
 }
@@ -671,11 +681,10 @@ const activateFullScreen = () => {
 .pair-region {
   transition: opacity var(--pair-fade-ms) var(--pair-fade-ease);
 }
-/* The card's colour, lip and corners ease in step with the move instead of
-   switching at its start. Paint only; the border width (padding) still snaps,
-   since animating it would lay the member out again every frame. */
+/* The lip and corners ease with the move. The border width snaps to avoid
+   laying the member out again every frame. */
 .pair-card {
-  transition-property: background-color, box-shadow, border-radius;
+  transition-property: box-shadow, border-radius;
   transition-duration: var(--pair-move-ms);
   transition-timing-function: var(--pair-move-ease);
 }

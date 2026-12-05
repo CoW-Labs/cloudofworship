@@ -11,6 +11,7 @@
  * top-level utils, and helpers like `clamp` would collide app-wide.
  */
 
+import { hexContrast } from "~/utils/colorContrast"
 import { getInterludeTheme } from "./themes"
 
 export const INTRO = 2.4
@@ -1296,25 +1297,6 @@ const fromHsl = ([h, s, l]: HSL) => {
   return `#${f(0)}${f(8)}${f(4)}`
 }
 
-/** WCAG relative luminance. */
-const luminance = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16)
-  const ch = (v: number) => {
-    const x = v / 255
-    return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
-  }
-  return (
-    0.2126 * ch((n >> 16) & 255) +
-    0.7152 * ch((n >> 8) & 255) +
-    0.0722 * ch(n & 255)
-  )
-}
-
-const contrast = (a: string, b: string) => {
-  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
-  return (x! + 0.05) / (y! + 0.05)
-}
-
 const isHex = (v: unknown): v is string =>
   typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)
 
@@ -1386,9 +1368,9 @@ const tintPalette = (
   // Hues differ in brightness at the same lightness (yellow versus blue), so
   // fall back to plain light or dark text where the tint lost its contrast.
   const readable = (ink: string, under: string) =>
-    contrast(ink, under) >= 3
+    hexContrast(ink, under) >= 3
       ? ink
-      : contrast("#ffffff", under) >= contrast("#111111", under)
+      : hexContrast("#ffffff", under) >= hexContrast("#111111", under)
         ? "#ffffff"
         : "#111111"
   out.ink = readable(out.ink, out.plate)

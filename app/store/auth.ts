@@ -22,6 +22,9 @@ export interface User {
   // How the account was created. Google accounts have no password of their own
   // and their email is owned by Google.
   signupMethod?: 'standard' | 'google'
+  // True when the user's church worships on Saturday (Adventist, Seventh Day
+  // Baptist). Set by the API from the church name.
+  isSaturdayChurch?: boolean
   subscription?: {
     plan: 'free' | 'teams'
     startDate: string

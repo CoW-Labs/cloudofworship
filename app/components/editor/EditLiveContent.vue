@@ -287,7 +287,9 @@
                         <SlideBackgroundPanel
                           v-else-if="tab.key === 'background'"
                           :slide="slide"
+                          show-transparency
                           @select="onSelectBackground"
+                          @update:transparent-background="onUpdateTransparentBackground"
                           @loading-change="onBgPanelLoading"
                           @upload-files="onPanelUploadFiles"
                           @resize="backgroundPopoverSize = $event"
@@ -532,13 +534,17 @@
         <div
           v-else
           class="h-full relative overflow-hidden rounded-b-2xl"
-          :class="{ 'template-canvas-viewport bg-black': usesTemplateCanvas(slide) }"
+          :class="{
+            'template-canvas-viewport': usesTemplateCanvas(slide),
+            'bg-black': usesTemplateCanvas(slide) && !slide?.slideStyle?.transparentBackground,
+            'transparent-slide-preview': slide?.slideStyle?.transparentBackground,
+          }"
         >
           <div
-            class="h-[100%] relative text-white bg-[#222938] bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
-            style="container-type: inline-size"
+            class="h-[100%] relative text-white bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
             :class="{
               'template-canvas-frame': usesTemplateCanvas(slide),
+              'bg-[#222938]': !slide?.slideStyle?.transparentBackground,
               'bg-center bg-cover':
                 slide?.slideStyle?.backgroundFillType ===
                   backgroundFillTypes.crop ||
@@ -557,7 +563,15 @@
               // 'bg-center':
               //   slide?.slideStyle?.backgroundFillType === backgroundFillTypes.center,
             }"
-            :style="useSlideBackground(slide)"
+            :style="[
+              useSlideBackground(slide),
+              {
+                containerType: 'inline-size',
+                '--template-gap-color': usesTemplateCanvas(slide)
+                  ? templateGapColor(slide)
+                  : undefined,
+              },
+            ]"
           >
             <!-- EXTERNAL VIDEO (YOUTUBE/VIMEO) — the video's thumbnail, the way
                  the live preview shows it. The player itself is mounted only
@@ -599,7 +613,10 @@
             <!-- VIDEO BACKGROUND — silent, and never plays by itself: the
                  toolbar's play starts it, and only while the slide is not live. -->
             <video
-              v-else-if="slide?.backgroundType === backgroundTypes.video"
+              v-else-if="
+                slide?.backgroundType === backgroundTypes.video &&
+                !slide?.slideStyle?.transparentBackground
+              "
               ref="previewVideo"
               :data-media-editor="slide?.id"
               :src="slide?.background"
@@ -613,7 +630,10 @@
               @pause="mediaPreview.report(false)"
               @ended="mediaPreview.report(false)"
             ></video>
-            <div v-if="!usesTemplateCanvas(slide)" class="bg-black opacity-30 absolute inset-0"></div>
+            <div
+              v-if="!usesTemplateCanvas(slide) && !slide?.slideStyle?.transparentBackground"
+              class="bg-black opacity-30 absolute inset-0"
+            ></div>
             <!-- Text slides keep typing in place, inside boxes that can be moved
                  by their edge. -->
             <div
@@ -722,6 +742,7 @@ import { songOnSlide } from "~/utils/songTranslation"
 import { isSongNewer } from "~/utils/songVersion"
 import { pairBackgroundOf } from "~/utils/slidePairs"
 import { usesTemplateCanvas } from "~/utils/templates/apply"
+import { templateGapColor } from "~/utils/templates/gapFill"
 import { stripInline, supportsTextBoxes } from "~/utils/textBoxes"
 import { useCanvasEditor } from "~/composables/useCanvasEditor"
 import type { SlideUpdateMeta } from "~/utils/undoHistory"
@@ -1840,18 +1861,35 @@ const onSelectBackground = (
     | { image: string; key?: string }
     | { video: string; key?: string }
 ) => {
+  const slide = props.slide
+  if (!slide) return
+
   claimBackgroundSelection()
   const isImage = typeof data !== "string" && "image" in data
   const isVideo = typeof data !== "string" && "video" in data
-  const tempSlide = {
-    ...props.slide,
+  const tempSlide: Slide = {
+    ...slide,
+    slideStyle: slide.slideStyle?.transparentBackground
+      ? { ...slide.slideStyle, transparentBackground: false }
+      : slide.slideStyle,
     background:
       typeof data === "string" ? data : isImage ? data.image : data.video,
     backgroundImageKey: isImage ? data.key : undefined,
     backgroundVideoKey: isVideo ? data.key : undefined,
     backgroundType,
-  } as Slide
+  }
   emit("slide-update", tempSlide)
+}
+
+const onUpdateTransparentBackground = (enabled: boolean) => {
+  if (!props.slide) return
+  claimBackgroundSelection()
+  if (!!props.slide.slideStyle?.transparentBackground === enabled) return
+
+  onUpdateSlideStyle({
+    ...props.slide.slideStyle,
+    transparentBackground: enabled,
+  })
 }
 
 // Drag-and-drop a file onto the slide preview — treated as adding a background
@@ -2420,6 +2458,11 @@ const predictVerseInput = (
 </script>
 
 <style scoped>
+.transparent-slide-preview {
+  background: conic-gradient(#303748 25%, #222938 0 50%, #303748 0 75%, #222938 0)
+    0 0 / 24px 24px;
+}
+
 .verse-preview,
 .books-preview {
   visibility: hidden;
