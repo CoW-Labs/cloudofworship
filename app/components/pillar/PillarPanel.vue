@@ -37,6 +37,17 @@
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-1">
+            <button
+              v-if="canSpeak"
+              type="button"
+              class="pillar-quiet size-10"
+              :aria-label="readAloud ? 'Stop reading replies aloud' : 'Read replies aloud'"
+              :aria-pressed="readAloud"
+              :title="readAloud ? 'Reading replies aloud' : 'Read replies aloud'"
+              @click="toggleReadAloud"
+            >
+              <UIcon :name="readAloud ? 'i-ph-speaker-high' : 'i-ph-speaker-slash'" class="size-[18px]" aria-hidden="true" />
+            </button>
             <CowButton variant="secondary" size="xs" class="max-sm:size-10 max-sm:justify-center max-sm:!p-0" aria-label="New chat" :disabled="busy || starting || !entries.length" @click="newChat">
               <UIcon name="i-ph-plus" class="size-4" aria-hidden="true" />
               <span class="max-sm:hidden">New chat</span>
@@ -256,12 +267,17 @@
                 type="button"
                 class="pillar-quiet mr-auto grid size-10 place-items-center rounded-full"
                 :class="{ 'text-[var(--ds-coral)]': dictation.listening.value }"
-                :disabled="!chatId || busy"
+                :disabled="!chatId || busy || dictation.transcribing.value"
                 :aria-label="dictation.listening.value ? 'Stop speaking' : 'Speak to Pillar'"
                 :aria-pressed="dictation.listening.value"
                 @click="toggleDictation"
               >
-                <UIcon :name="dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'" class="size-5" :class="{ 'animate-pulse': dictation.listening.value }" aria-hidden="true" />
+                <UIcon
+                  :name="dictation.transcribing.value ? 'i-ph-spinner-gap' : dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'"
+                  class="size-5"
+                  :class="{ 'animate-pulse': dictation.listening.value, 'animate-spin': dictation.transcribing.value }"
+                  aria-hidden="true"
+                />
               </button>
               <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
@@ -283,7 +299,7 @@ import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
-import { joinDictation, MAX_PHOTOS, photoFromDataUrl, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
@@ -326,8 +342,36 @@ const { isEnabled: enabled } = useFeatureFlags("pillar")
 const schedule = computed(() => appStore.currentState.activeSchedule)
 const scheduleId = computed(() => schedule.value?._id)
 const scheduleName = computed(() => schedule.value?.name || "Current schedule")
-const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume } =
-  usePillar(scheduleId)
+// Reading replies aloud, with the device's own voice. Remembered per device;
+// storage may be unavailable, which just means it starts off.
+const READ_ALOUD_KEY = "pillar:read-aloud"
+const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window
+const readAloud = ref(false)
+try {
+  readAloud.value = canSpeak && localStorage.getItem(READ_ALOUD_KEY) === "on"
+} catch {
+  // No storage: stays off.
+}
+const speak = (text: string) => {
+  if (!canSpeak || !readAloud.value) return
+  const words = speakableText(text)
+  if (!words) return
+  window.speechSynthesis.cancel()
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(words))
+}
+const toggleReadAloud = () => {
+  readAloud.value = !readAloud.value
+  if (!readAloud.value) window.speechSynthesis.cancel()
+  try {
+    localStorage.setItem(READ_ALOUD_KEY, readAloud.value ? "on" : "off")
+  } catch {
+    // No storage: the choice lasts until the panel closes.
+  }
+  usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
+}
+
+const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume, dictate } =
+  usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
 const route = useRoute()
@@ -536,9 +580,12 @@ const removePhoto = (index: number) => photos.value.splice(index, 1)
 
 // Spoken words join what was typed before the mic was turned on.
 let typedBeforeDictation = ""
-const dictation = usePillarDictation((spoken) => {
-  draft.value = joinDictation(typedBeforeDictation, spoken)
-})
+const dictation = usePillarDictation(
+  (spoken) => {
+    draft.value = joinDictation(typedBeforeDictation, spoken)
+  },
+  { transcribe: dictate }
+)
 watch(dictation.error, (message) => {
   if (message) notice.value = message
 })
