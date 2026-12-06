@@ -738,14 +738,14 @@ const inUseCopy = (reason: CameraFailureReason, label?: string) => {
   }
   return {
     title: "Camera is in use by another program",
-    description: `Close OBS, vMix, Zoom or anything else using ${camera}, then try again.`,
+    description: `Close any other app using ${camera}, then try again.`,
   }
 }
 
 /**
  * Tells the operator something else has the camera, and keeps `owner` (one
  * feed) on the incident until it calls `releaseCameraInUse`. Browsers cannot
- * name the other program, so the toast names the usual suspects. Operator
+ * name the other program, so the toast stays general. Operator
  * window only: a toast on the projector would be shown to the congregation.
  */
 export const noteCameraInUse = (

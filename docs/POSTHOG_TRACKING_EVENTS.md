@@ -259,6 +259,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LYRICS_EDITED` | `songId` | User modifies song lyrics | ⚠️ Missing |
 | `CUSTOM_VERSE_ORDER_APPLIED` | `songId`, `verseOrder` | User reorders verses | ⚠️ Missing |
 | `INTERLUDE_THEME_CHANGED` | `themeId` (`default` for the animation's own colours) | A colour theme was picked for an interlude slide | ✅ Added |
+| `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
+| `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
+| `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
 
 ---
 
