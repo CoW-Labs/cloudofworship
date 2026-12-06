@@ -433,30 +433,15 @@ const cancelRename = () => {
   isRenaming.value = false
 }
 
-// A double-click is two clicks and then a dblclick. In the grid a click opens
-// the slide in the editor, so without this a double-click would open it AND take
-// it live. The grid's click waits a beat; a double-click cancels it, leaving
-// only "take live". Elsewhere the click fires at once.
-const DOUBLE_CLICK_WINDOW_MS = 250
-let pendingClick: ReturnType<typeof setTimeout> | null = null
-const clearPendingClick = () => {
-  if (pendingClick) clearTimeout(pendingClick)
-  pendingClick = null
-}
+// A click opens the slide at once. A double-click arrives as two clicks and
+// then a dblclick, so it opens the slide in the editor and also takes it live.
 const onCardClick = () => {
   if (isLocked.value) return
-  if (!props.gridType) return emit("click")
-  clearPendingClick()
-  pendingClick = setTimeout(() => {
-    pendingClick = null
-    emit("click")
-  }, DOUBLE_CLICK_WINDOW_MS)
+  emit("click")
 }
 const onCardDoubleClick = () => {
-  clearPendingClick()
   if (!isLocked.value) emit("take-live")
 }
-onBeforeUnmount(clearPendingClick)
 
 // ── Drag a slide onto a camera to pair them ─────────────────────────────────
 // A type of our own, so the grid's media-file drop (which looks for "Files")
