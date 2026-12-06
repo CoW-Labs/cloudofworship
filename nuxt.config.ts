@@ -354,6 +354,8 @@ export default defineNuxtConfig({
       DEV_TOKEN: process.env.DEV_ACCESS_TOKEN || "",
       // Where the desktop app sends the operator to sign in (useDesktopSignin).
       APP_URL: process.env.APP_URL || "https://app.cloudofworship.com",
+      // Where the Selah year in review lives (useOpenSelah).
+      SELAH_URL: process.env.SELAH_URL || "https://selah.cloudofworship.com",
       PAYSTACK_PUBLIC_KEY: process.env.PAYSTACK_PUBLIC_KEY,
       // Baked into the client bundle so a tab can recognise its own build in
       // `/version.json`.
