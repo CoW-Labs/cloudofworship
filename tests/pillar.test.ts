@@ -499,6 +499,10 @@ describe("speakableText", () => {
     expect(speakableText("**Done.** See [Going Live](https://cloudofworship.com/docs/live) or https://youtu.be/abc.")).toBe("Done. See Going Live or the link.")
     expect(speakableText("- Way Maker\n- Goodness of God")).toBe("Way Maker. Goodness of God")
   })
+
+  it("adds no full stop after a line that already ends in punctuation", () => {
+    expect(speakableText("The schedule lists these songs:\n\n- Amazing grace\n- Way Maker")).toBe("The schedule lists these songs: Amazing grace. Way Maker")
+  })
 })
 
 describe("recordingType", () => {

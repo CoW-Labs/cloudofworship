@@ -35,7 +35,8 @@ export function speakableText(text: string): string {
     .split("\n")
     .map((line) => line.replace(/^\s*(?:[-•]|\d+\.)\s+/, "").trim())
     .filter(Boolean)
-    .join(". ")
+    // A line ending in its own punctuation ("…these songs:") needs no added full stop.
+    .reduce((spoken, line) => (!spoken ? line : /[.,;:!?]$/.test(spoken) ? `${spoken} ${line}` : `${spoken}. ${line}`), "")
     .replace(/\.\s*\./g, ".")
     .replace(/\s+/g, " ")
     .trim()
