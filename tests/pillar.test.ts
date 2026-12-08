@@ -98,6 +98,15 @@ describe("splitPaste", () => {
 
     expect(splitPaste(lyrics)).toEqual({ attach: true })
   })
+
+  // Pillar can only make a song from an attachment, so a short song must become one too.
+  it("turns a short paste of several lines, like a chorus, into an attachment chip", () => {
+    expect(splitPaste("Shine on, shine on\nLight that never fades\nShine on, shine on\nThrough the longest days")).toEqual({ attach: true })
+  })
+
+  it("keeps a paste of a few lines in the message", () => {
+    expect(splitPaste("Add these after the welcome:\nWay Maker\n\nGoodness of God")).toEqual({ attach: false })
+  })
 })
 
 describe("savesToLibrary", () => {

@@ -251,8 +251,19 @@ export async function readPillarStream(
   }
 }
 
-/** Whether pasted text should become an attachment chip. */
-export const splitPaste = (pasted: string) => ({ attach: [...pasted].length > PASTE_ATTACHMENT_THRESHOLD })
+/** A paste with this many lines or more looks like lyrics, however short. */
+export const PASTE_ATTACHMENT_LINES = 4
+
+/**
+ * Whether pasted text should become an attachment chip. Pillar can only make
+ * a new song from an attachment, so a short song (a chorus, a few lines) has
+ * to become one as well as a long paste.
+ */
+export const splitPaste = (pasted: string) => ({
+  attach:
+    [...pasted].length > PASTE_ATTACHMENT_THRESHOLD ||
+    pasted.split("\n").filter((line) => line.trim()).length >= PASTE_ATTACHMENT_LINES,
+})
 
 /**
  * Whether a slide Pillar applied should also be saved to the library. Only
