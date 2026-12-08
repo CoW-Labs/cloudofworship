@@ -1,4 +1,5 @@
 import { useAuthStore } from "~/store/auth"
+import { hasPendingSelah, rememberSelah } from "~/composables/useOpenSelah"
 
 export default defineNuxtRouteMiddleware((to, from) => {
   const { isTauri } = useTauri()
@@ -23,6 +24,15 @@ export default defineNuxtRouteMiddleware((to, from) => {
   )
   const hasSession = Boolean(token || authStore.user?._id)
 
+  if (to.path === "/selah") {
+    if (!hasSession || authStore.user?.emailVerified === false || (authStore.user && !authStore.user.churchId)) {
+      rememberSelah()
+    }
+    if (hasSession && authStore.user?.emailVerified === false) {
+      return navigateTo("/verify")
+    }
+  }
+
   if (!hasSession && !isPublicPath && !isAuthPath && to.path !== "/verify") {
     // /login drops the query, so a schedule link is held until sign-in ends on "/".
     if (to.path === "/" && isScheduleId(to.query.schedule)) {
@@ -35,6 +45,11 @@ export default defineNuxtRouteMiddleware((to, from) => {
   // so that is where the browser is sent back to finish the handoff.
   if (hasSession && to.path === "/" && readDesktopHandoff()) {
     return navigateTo("/desktop-signin")
+  }
+
+  if (token && to.path === "/" && hasPendingSelah() && authStore.user?.emailVerified !== false &&
+      (!authStore.user || authStore.user.churchId)) {
+    return navigateTo("/selah", { replace: true })
   }
 
   if (hasSession && isAuthPath) {

@@ -1,0 +1,130 @@
+diff --git a/components/Overview.vue b/components/Overview.vue
+index 235f1e7..86d889a 100644
+--- a/components/Overview.vue
++++ b/components/Overview.vue
+@@ -38,6 +38,10 @@
+       </Card>
+     </div>
+ 
++    <CollapsibleSection id="windows-downloads" title="Windows Downloads" :default-open="true">
++      <WindowsDownloads />
++    </CollapsibleSection>
++
+     <!-- Revenue & payments, with history -->
+     <CollapsibleSection id="revenue" title="Revenue &amp; Payments" :default-open="true">
+       <RevenueMetrics ref="revenueMetrics" />
+diff --git a/components/WindowsDownloads.vue b/components/WindowsDownloads.vue
+new file mode 100644
+index 0000000..37382c1
+--- /dev/null
++++ b/components/WindowsDownloads.vue
+@@ -0,0 +1,109 @@
++<template>
++  <div class="bg-white rounded-xl shadow-md p-5 md:p-6">
++    <div class="flex flex-wrap items-start justify-between gap-4 mb-5">
++      <div>
++        <p class="text-sm text-gray-600">Windows installer downloads across GitHub releases</p>
++        <p v-if="hasData" class="text-3xl font-bold text-purple-900 tabular-nums mt-1">
++          {{ total.toLocaleString() }} <span class="text-sm font-normal text-gray-500">downloads</span>
++        </p>
++        <p v-if="updatedAt" class="text-xs text-gray-400 mt-1">Updated {{ updatedAt }}</p>
++      </div>
++      <button type="button" class="text-sm font-medium text-purple-700 hover:text-purple-900 disabled:opacity-50" :disabled="loading" @click="refresh">
++        {{ loading ? 'Refreshing…' : 'Refresh downloads' }}
++      </button>
++    </div>
++
++    <p v-if="error" role="alert" class="text-sm text-red-700 bg-red-50 rounded-lg p-3 mb-4">
++      {{ error }} <span v-if="hasData">Showing the last successfully loaded data.</span>
++    </p>
++    <p v-if="loading && !hasData" class="text-sm text-gray-500 py-8 text-center">Loading downloads from GitHub…</p>
++    <p v-else-if="hasData && !releases.length" class="text-sm text-gray-500 py-8 text-center">No Windows installer assets found.</p>
++    <template v-else-if="releases.length">
++      <div class="flex items-center justify-between gap-3 mb-3 text-xs text-gray-500">
++        <span>Downloads per release · newest first</span>
++        <span>Showing {{ start + 1 }}–{{ Math.min(start + PAGE_SIZE, releases.length) }} of {{ releases.length }}</span>
++      </div>
++      <div class="space-y-2" role="img" aria-label="Bar chart of Windows installer downloads per release">
++        <div v-for="release in visibleReleases" :key="release.tag" class="flex items-center gap-3 text-sm">
++          <a :href="release.url" target="_blank" rel="noopener noreferrer" class="w-28 shrink-0 truncate font-medium text-purple-800 hover:underline" :title="release.tag">{{ release.tag }}</a>
++          <div class="flex-1 h-5 bg-purple-50 rounded overflow-hidden" :aria-label="`${release.tag}: ${release.count} downloads`">
++            <div class="h-full bg-purple-600 rounded" :style="{ width: `${maxCount ? release.count / maxCount * 100 : 0}%` }" />
++          </div>
++          <span class="w-12 text-right tabular-nums text-gray-700">{{ release.count.toLocaleString() }}</span>
++        </div>
++      </div>
++      <div v-if="releases.length > PAGE_SIZE" class="flex justify-end items-center gap-4 mt-4 text-sm">
++        <button type="button" class="text-purple-700 disabled:text-gray-300" :disabled="page === 0" @click="page--">Previous</button>
++        <button type="button" class="text-purple-700 disabled:text-gray-300" :disabled="start + PAGE_SIZE >= releases.length" @click="page++">Next</button>
++      </div>
++      <p class="text-xs text-gray-500 mt-4">Counts include repeat downloads and updates; they do not represent unique people. Only current .exe release assets are included.</p>
++    </template>
++  </div>
++</template>
++
++<script setup lang="ts">
++import { computed, onMounted, ref } from 'vue'
++
++interface Release {
++  tag_name: string
++  html_url: string
++  assets: { name: string; download_count: number }[]
++}
++interface DownloadRelease { tag: string; url: string; count: number }
++
++const API_URL = 'https://api.github.com/repos/CoW-Labs/cloudofworship/releases'
++const PAGE_SIZE = 12
++const CACHE_TTL_MS = 5 * 60_000
++
++const snapshot = useState<{ releases: DownloadRelease[]; fetchedAt: number } | null>(
++  'windows-downloads-snapshot',
++  () => null
++)
++const loading = useState('windows-downloads-loading', () => false)
++const error = useState('windows-downloads-error', () => '')
++const releases = computed(() => snapshot.value?.releases ?? [])
++const hasData = computed(() => snapshot.value !== null)
++const updatedAt = computed(() =>
++  snapshot.value ? new Date(snapshot.value.fetchedAt).toLocaleString() : ''
++)
++const page = ref(0)
++const start = computed(() => page.value * PAGE_SIZE)
++const visibleReleases = computed(() => releases.value.slice(start.value, start.value + PAGE_SIZE))
++const total = computed(() => releases.value.reduce((sum, release) => sum + release.count, 0))
++const maxCount = computed(() => Math.max(0, ...releases.value.map((release) => release.count)))
++
++const refresh = async () => {
++  if (loading.value) return
++  loading.value = true
++  error.value = ''
++  try {
++    const all: DownloadRelease[] = []
++    let next: string | null = `${API_URL}?per_page=100`
++    while (next) {
++      const response = await fetch(next, { headers: { Accept: 'application/vnd.github+json' } })
++      if (!response.ok) throw new Error(response.status === 403 || response.status === 429 ? 'GitHub rate limit reached. Please try again later.' : `GitHub returned an error (${response.status}).`)
++      const data: Release[] = await response.json()
++      for (const release of data) {
++        const assets = release.assets.filter((asset) => /\.exe$/i.test(asset.name))
++        if (assets.length) all.push({ tag: release.tag_name, url: release.html_url, count: assets.reduce((sum, asset) => sum + asset.download_count, 0) })
++      }
++      const link: string = response.headers.get('link') || ''
++      const nextLink: string | undefined = link.split(',').find((part) => /rel="next"/.test(part))?.match(/<([^>]+)>/)?.[1]
++      // Only follow pagination links to the same GitHub API endpoint.
++      next = nextLink && nextLink.startsWith(`${API_URL}?`) ? nextLink : null
++    }
++    snapshot.value = { releases: all, fetchedAt: Date.now() }
++    page.value = 0
++  } catch (err) {
++    error.value = err instanceof Error ? err.message : 'Could not load downloads from GitHub.'
++  } finally {
++    loading.value = false
++  }
++}
++
++onMounted(() => {
++  if (!snapshot.value || Date.now() - snapshot.value.fetchedAt >= CACHE_TTL_MS) {
++    void refresh()
++  }
++})
++</script>

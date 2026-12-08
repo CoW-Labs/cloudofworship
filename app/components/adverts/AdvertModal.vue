@@ -73,7 +73,10 @@ const advertHref = computed(() => {
 // Open the link ourselves (the same path every other outbound link uses) so the
 // click does not depend on the browser's default anchor handling.
 const onAdvertClicked = () => {
-  usePosthogCapture("ADVERT_CLICKED")
+  usePosthogCapture("ADVERT_CLICKED", {
+    advertId: props.activeAdvert?._id,
+    targeted: !!props.activeAdvert?.targeted,
+  })
   if (advertHref.value) useOpenExternal(advertHref.value)
 }
 </script>

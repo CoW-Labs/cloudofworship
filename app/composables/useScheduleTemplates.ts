@@ -8,6 +8,7 @@ import type {
   ScheduleTemplateSeed,
 } from "~/types"
 import { tabSessionId } from "./useRealtimeSlides"
+import { adoptServerIdentity } from "~/utils/slideRev"
 
 /**
  * Creates a brand-new schedule pre-populated from a schedule starter template.
@@ -174,10 +175,10 @@ export default function useScheduleTemplates() {
       const slidesForUpload = slides.map(sanitizeSlideForUpload)
       const { inserted } = await batchCreateSlides(slidesForUpload)
 
-      // Backfill server _id onto local copies (backend sets _id = client id).
+      // Backfill server _id and rev onto local copies (backend sets _id = client id).
       inserted.forEach((serverSlide) => {
         const local = slides.find((s) => s.id === serverSlide.id)
-        if (local && serverSlide._id) local._id = serverSlide._id
+        if (local) adoptServerIdentity(local, serverSlide)
       })
 
       // Best-effort peer sync, REST above is the source of truth.

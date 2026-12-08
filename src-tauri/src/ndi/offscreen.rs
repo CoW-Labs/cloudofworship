@@ -7,6 +7,7 @@ use super::capture::{ActiveCapture, CaptureContext, CaptureStarted};
 use super::pipeline::AudioFrame;
 use super::source::NdiSource;
 use super::status::{CapturePermission, NdiErrorCode, NdiErrorInfo};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
@@ -35,7 +36,7 @@ struct Route {
 type Routes = Arc<Mutex<[Option<Route>; 3]>>;
 
 struct HostProcess {
-  child: Child,
+  child: Arc<Mutex<Child>>,
   commands: mpsc::Sender<String>,
   routes: Routes,
   stop: Arc<AtomicBool>,
@@ -68,7 +69,7 @@ impl RendererHost {
     let quality = context.quality;
     let mut process = lock(&self.process);
     let exited = match process.as_mut() {
-      Some(host) => host.dead.load(Ordering::Acquire) || !matches!(host.child.try_wait(), Ok(None)),
+      Some(host) => host.dead.load(Ordering::Acquire) || !matches!(lock(&host.child).try_wait(), Ok(None)),
       None => false,
     };
     if exited {
@@ -140,18 +141,22 @@ impl Drop for RendererCapture {
 /// Asks the helper to quit so Chromium can close its own child processes,
 /// and only kills it if it has not gone within a few seconds.
 fn shutdown(host: HostProcess) {
-  let HostProcess { mut child, commands, stop, workers, .. } = host;
+  let HostProcess { child, commands, stop, workers, .. } = host;
   stop.store(true, Ordering::Release);
   let _ = commands.send(serde_json::json!({"kind":"stop"}).to_string());
   drop(commands);
   let deadline = Instant::now() + Duration::from_secs(3);
-  while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+  while matches!(lock(&child).try_wait(), Ok(None)) && Instant::now() < deadline {
     std::thread::sleep(Duration::from_millis(50));
   }
-  if matches!(child.try_wait(), Ok(None)) {
-    let _ = child.kill();
+  {
+    // Not held across the joins below: the reader thread may be waiting on it.
+    let mut child = lock(&child);
+    if matches!(child.try_wait(), Ok(None)) {
+      let _ = child.kill();
+    }
+    let _ = child.wait();
   }
-  let _ = child.wait();
   for worker in workers {
     let _ = worker.join();
   }
@@ -167,7 +172,26 @@ fn renderer_root(app: &tauri::AppHandle) -> Result<std::path::PathBuf, NdiErrorI
     .map_err(|e| NdiErrorInfo::internal(e.to_string()))?
     .join("ndi-renderer");
   let _ = app;
-  Ok(root)
+  Ok(plain_path(root))
+}
+
+/// Tauri hands out verbatim paths on Windows (`\\?\C:\...`). Electron cannot
+/// load an app from one ("Unable to find Electron app"), and the helper builds
+/// its file paths from these, so give it the ordinary form.
+fn plain_path(path: std::path::PathBuf) -> std::path::PathBuf {
+  #[cfg(windows)]
+  {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+      if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{share}"));
+      }
+      if rest.as_bytes().get(1) == Some(&b':') {
+        return std::path::PathBuf::from(rest.to_string());
+      }
+    }
+  }
+  path
 }
 
 fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostProcess, NdiErrorInfo> {
@@ -186,10 +210,12 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
       .hint("Run npm run ndi:prepare, then restart the desktop app."),
     );
   }
-  let data_root = app
-    .path()
-    .app_local_data_dir()
-    .map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
+  let data_root = plain_path(
+    app
+      .path()
+      .app_local_data_dir()
+      .map_err(|e| NdiErrorInfo::internal(e.to_string()))?,
+  );
   let profile_root = data_root.join("ndi-renderer");
   std::fs::create_dir_all(&profile_root).map_err(|e| NdiErrorInfo::internal(e.to_string()))?;
   let mut child = Command::new(executable)
@@ -218,6 +244,7 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
     return Err(NdiErrorInfo::internal(error.to_string()));
   }
 
+  let child = Arc::new(Mutex::new(child));
   let routes: Routes = Arc::new(Mutex::new([None, None, None]));
   let stop = Arc::new(AtomicBool::new(false));
   let dead = Arc::new(AtomicBool::new(false));
@@ -277,14 +304,24 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
     }
   }));
 
+  // The last few lines the helper wrote to stderr. If it dies, these are the
+  // only clue to why (a missing DLL, a GPU crash), so they travel with the error.
+  let tail: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
   let log_stop = stop.clone();
+  let log_tail = tail.clone();
   workers.push(std::thread::spawn(move || {
     for line in BufReader::new(errors).lines() {
       if log_stop.load(Ordering::Acquire) {
         break;
       }
       if let Ok(line) = line {
-        log::debug!("NDI renderer: {}", line.chars().take(1000).collect::<String>());
+        let line: String = line.chars().take(300).collect();
+        log::debug!("NDI renderer: {line}");
+        let mut tail = lock(&log_tail);
+        if tail.len() >= STDERR_TAIL_LINES {
+          tail.pop_front();
+        }
+        tail.push_back(line);
       }
     }
   }));
@@ -292,6 +329,8 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
   let reader_routes = routes.clone();
   let reader_stop = stop.clone();
   let reader_dead = dead.clone();
+  let reader_child = child.clone();
+  let reader_tail = tail.clone();
   let app = app.clone();
   workers.push(std::thread::spawn(move || {
     let result = read_packets(BufReader::new(output), &app, &reader_routes);
@@ -303,19 +342,48 @@ fn spawn(app: &tauri::AppHandle, scene: Arc<Mutex<SceneState>>) -> Result<HostPr
       .err()
       .map(|e| e.to_string())
       .unwrap_or_else(|| "The NDI renderer exited.".into());
+    let detail = exit_detail(&reader_child, &reader_tail);
     for route in lock(&reader_routes).iter_mut().filter_map(Option::take) {
-      fail_route(&route.context, message.clone());
+      fail_route(&route.context, message.clone(), Some(detail.clone()));
     }
   }));
 
   Ok(HostProcess { child, commands, routes, stop, dead, workers })
 }
 
-fn fail_route(route: &CaptureContext, message: String) {
+const STDERR_TAIL_LINES: usize = 6;
+
+/// How the helper ended and what it last said. The exit code is polled for a
+/// moment, since the pipe closes slightly before the process is reaped.
+fn exit_detail(child: &Mutex<Child>, tail: &Mutex<VecDeque<String>>) -> String {
+  let deadline = Instant::now() + Duration::from_millis(500);
+  let status = loop {
+    match lock(child).try_wait() {
+      Ok(Some(status)) => break match status.code() {
+        Some(code) => format!("exit code {code} ({:#x})", code as u32),
+        None => format!("{status}"),
+      },
+      Ok(None) if Instant::now() < deadline => {}
+      Ok(None) => break "still running".to_string(),
+      Err(error) => break format!("exit unknown: {error}"),
+    }
+    std::thread::sleep(Duration::from_millis(25));
+  };
+  let lines: Vec<String> = lock(tail).iter().cloned().collect();
+  if lines.is_empty() {
+    format!("{status}; no helper output")
+  } else {
+    format!("{status}; last output: {}", lines.join(" | "))
+  }
+}
+
+fn fail_route(route: &CaptureContext, message: String, detail: Option<String>) {
   if route.stop.load(Ordering::Acquire) {
     return;
   }
-  route.status.fail(NdiErrorInfo::new(NdiErrorCode::CaptureStopped, message, true));
+  let mut error = NdiErrorInfo::new(NdiErrorCode::CaptureStopped, message, true);
+  error.detail = detail;
+  route.status.fail(error);
   route.stop.store(true, Ordering::Release);
   route.mailbox.close();
 }
@@ -325,6 +393,16 @@ fn read_packets(
   app: &tauri::AppHandle,
   routes: &Routes,
 ) -> Result<(), Box<dyn std::error::Error>> {
+  // electron.exe is a GUI program, and Windows writes a bare "\r\n" to the
+  // piped stdout before any script runs. Drop it so the first packet length is
+  // read from the right place; any other first bytes are kept as the length.
+  #[cfg(windows)]
+  let mut reader = {
+    let mut start = [0u8; 2];
+    reader.read_exact(&mut start)?;
+    let kept = if &start == b"\r\n" { Vec::new() } else { start.to_vec() };
+    std::io::Cursor::new(kept).chain(reader)
+  };
   loop {
     let mut length = [0u8; 4];
     reader.read_exact(&mut length)?;
@@ -370,7 +448,7 @@ fn read_packets(
           fail_route(&route, format!(
             "The NDI renderer drew {width}x{height}, not the selected {}x{}.",
             route.quality.max_width, route.quality.max_height
-          ));
+          ), None);
           continue;
         }
         route.mailbox.publish_owned_bgra(width, height, buffer);
@@ -406,9 +484,25 @@ fn read_packets(
           .update(|value| value.warning = header["message"].as_str().map(str::to_string));
       }
       Some("error") => {
-        fail_route(&route, header["message"].as_str().unwrap_or("Renderer error").to_string());
+        fail_route(&route, header["message"].as_str().unwrap_or("Renderer error").to_string(), None);
       }
       _ => return Err("Unknown renderer packet".into()),
     }
+  }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+  use super::plain_path;
+  use std::path::PathBuf;
+
+  #[test]
+  fn verbatim_paths_become_ordinary_paths_for_electron() {
+    let plain = |s: &str| plain_path(PathBuf::from(s)).to_string_lossy().into_owned();
+    assert_eq!(plain(r"\\?\C:\Users\me\AppData\Local\Cloud of Worship\ndi-renderer"), r"C:\Users\me\AppData\Local\Cloud of Worship\ndi-renderer");
+    assert_eq!(plain(r"\\?\UNC\server\share\ndi-renderer"), r"\\server\share\ndi-renderer");
+    assert_eq!(plain(r"C:\already\plain"), r"C:\already\plain");
+    // A verbatim path that is not a drive or UNC path is left alone.
+    assert_eq!(plain(r"\\?\Volume{1234}\x"), r"\\?\Volume{1234}\x");
   }
 }

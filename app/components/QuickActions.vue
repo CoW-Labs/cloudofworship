@@ -528,7 +528,6 @@ const quickSearchSuggestionsByAction = {
   ],
   songSetlists: [
     "song setlist",
-    "worship set",
     "opening worship set",
     "closing worship songs",
   ],
@@ -548,8 +547,7 @@ const quickSearchSuggestionsByAction = {
     "sermon point template",
     "announcement template",
     "Bible verse template",
-    "starting soon slide",
-    "welcome slide",
+    "starting soon",
   ],
   alerts: [
     "Add Banners/Alert",
@@ -799,11 +797,18 @@ const handleChipClick = (action: string) => {
 
 const isWebUrl = (value?: string) => /^https?:\/\//i.test(value?.trim() ?? "")
 
+const { open: openSelah } = useOpenSelah()
+
 const handlePromoClick = () => {
   const promo = quickSearchPromo.value
   if (!promo) return
   if (promo.actionType === "url") {
     useOpenExternal(promo.url!.trim())
+    return
+  }
+  // Selah is not a slide action: it opens the church's own year in review.
+  if (promo.action === "open-selah") {
+    openSelah("quick_actions_promo")
     return
   }
   if (promo.action) handleChipClick(promo.action)

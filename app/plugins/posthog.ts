@@ -6,6 +6,7 @@ import useAppVersion from "~/composables/useAppVersion";
 import { useTauri } from "~/composables/useTauri";
 import { BUILD_LINEAGE, isForeignHost } from "~/utils/deploymentHost";
 import { identifyPosthogUser } from "~/utils/posthogIdentity";
+import { scrubEventUrls } from "~/utils/scrubUrlSecrets";
 
 export default defineNuxtPlugin(nuxtApp => {
   const auth = useAuthStore();
@@ -29,7 +30,9 @@ export default defineNuxtPlugin(nuxtApp => {
         if (event?.event === "$autocapture" || event?.event === "$copy_autocapture") {
           return null
         }
-        return event
+        // Reset and sign-in tokens ride in the address bar; keep them out of
+        // every event's URL properties.
+        return scrubEventUrls(event)
       },
     });
     // Stamped on every event, so a failure can be traced to the build that

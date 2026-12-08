@@ -3,11 +3,15 @@
     v-if="backgroundPanel"
     ref="panelGrid"
     class="grid gap-[8.5px] rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-[#222838] dark:shadow-none dark:ring-0"
-    :class="fill ? 'w-full justify-between' : 'h-[149.5px] w-[216.5px] grid-cols-6'"
+    :class="[
+      fill ? 'w-full justify-between' : 'w-[216.5px] grid-cols-6',
+      !fill && ($slots['first-option'] ? 'auto-rows-[25px]' : 'h-[149.5px]'),
+    ]"
     :style="
       fill ? { gridTemplateColumns: `repeat(${fillColumns}, ${SWATCH}px)` } : {}
     "
   >
+    <slot name="first-option" />
     <button
       v-for="color in fill ? fillColors : panelColors"
       :key="color"

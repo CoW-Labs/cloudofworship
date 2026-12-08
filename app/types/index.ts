@@ -261,6 +261,7 @@ export type TemplateMotion =
   | "confetti"
   | "ping"
   | "reveal"
+  | "lights"
 
 export interface TemplateDesign {
   backgroundType: "solid" | "gradient" | "image"
@@ -705,6 +706,7 @@ export interface SlideStyle {
   fontSize?: number // size in vw[viewportWidth]
   fontSizePercent?: number
   backgroundFillType?: string
+  transparentBackground?: boolean
   repeatMedia?: boolean
   isMediaPlaying?: boolean // also used to check if countdown is paused or is beginning
   /**
@@ -809,6 +811,8 @@ export interface Advert {
   title: string
   url: string
   image: string
+  /** True when the advert was aimed at this church or person, false for the fallback. */
+  targeted?: boolean
   createdAt: string
   updatedAt: string
 }

@@ -277,7 +277,11 @@ const queueFor = (message, task) => {
   const next = previous.then(task).catch(error => fail(error?.stack || error, message));
   queues.set(message.source, next);
 };
-const lines = readline.createInterface({input:process.stdin});
+// On Windows electron.exe is a GUI-subsystem program, and Node then swaps
+// process.stdin for an empty stream that ends at once, so the helper used to
+// quit before it read the config. Descriptor 0 is still the pipe from Rust.
+const input = process.platform === 'win32' ? fs.createReadStream(null, { fd: 0, autoClose: false }) : process.stdin;
+const lines = readline.createInterface({input});
 lines.on('line', line => {
   try {
     const message = JSON.parse(line);

@@ -36,7 +36,7 @@
     </Transition>
     <div
       v-if="!loadingResources"
-      class="main relative max-h-[100vh] overflow-hidden bg-black min-h-[100vh]"
+      class="main relative max-h-[100vh] overflow-hidden min-h-[100vh]"
       :id="currentState.liveSlideId?.toString()"
       @dblclick="toggleFullScreen"
     >
@@ -44,12 +44,14 @@
            browser source, which is never full screen, so any chrome drawn
            over the output ends up in the church's stream. Double click and
            the shortcut still toggle full screen for a plain browser tab. -->
+      <div v-if="!livePayload" class="absolute inset-0 bg-black" />
       <DisplayConnectionStatus :status="connectionStatus" />
 
       <Transition name="cow-pair">
         <LivePairProjection
           v-if="livePairSlides"
           :slides="livePairSlides"
+          transparent-output
           :full-screen="true"
           :slide-styles="currentState.settings.slideStyles"
         />
@@ -61,6 +63,7 @@
           :id="liveSlide?.id"
           :full-screen="true"
           :slide="liveSlide!!"
+          transparent-output
           :slide-label="false"
           :slide-styles="currentState.settings.slideStyles"
           :audio-muted="
@@ -133,6 +136,7 @@ const tierRestrictionReason = ref<"plan" | "quota">("plan")
 
 useHead({
   title: "Livestream - Cloud of Worship",
+  htmlAttrs: { class: "livestream-browser-source" },
   link: [
     {
       rel: "manifest",
@@ -534,3 +538,13 @@ onBeforeUnmount(() => {
   window.removeEventListener("MSFullscreenChange", checkFullScreen)
 })
 </script>
+
+<style>
+/* Clear the page canvas as well as the app wrapper in both color modes. */
+html.livestream-browser-source,
+html.livestream-browser-source.dark,
+html.livestream-browser-source body,
+html.livestream-browser-source .app-root {
+  background: transparent !important;
+}
+</style>

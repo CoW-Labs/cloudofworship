@@ -116,7 +116,7 @@ const rows = computed(() => [
     gain: mixer.gainOf("mic"),
     muted: mixer.mutedOf("mic"),
     db: live.value?.mic ?? null,
-    missing: "No microphone chosen. Pick one in Live Stream Settings.",
+    missing: "No microphone chosen. Pick one in NDI / Live Stream Settings.",
   },
   {
     source: "app" as MixerSourceName,

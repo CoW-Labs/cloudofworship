@@ -3,6 +3,7 @@
     <div
       class="grid h-full grid-cols-3 gap-[8.5px] overflow-y-auto overflow-x-hidden"
     >
+      <slot name="first-option" :cancel-selection="cancelSelection" />
       <button
         v-for="image in backgroundImages"
         :key="image"
@@ -212,6 +213,9 @@ const presetIndexFromKey = (key: string) => {
 }
 
 let selectionGeneration = 0
+const cancelSelection = () => {
+  selectionGeneration++
+}
 
 const selectImage = async (image: string) => {
   const requestGeneration = ++selectionGeneration

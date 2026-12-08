@@ -144,7 +144,7 @@ const bootElapsed = (() => {
 }
 
 .cut {
-  stroke: var(--cow-bg);
+  stroke: var(--christmas-splash-bg, var(--cow-bg));
   stroke-linecap: butt;
 }
 

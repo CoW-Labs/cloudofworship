@@ -1,5 +1,5 @@
 <template>
-  <div ref="previewEl" :class="previewClass">
+  <div ref="previewEl" :class="[previewClass, { 'template-canvas-viewport bg-black': usesTemplateCanvas(slide) }]">
     <LiveContentWithBackground
       v-if="shouldRenderPreview"
       :slide="slide"
@@ -18,6 +18,7 @@
 </template>
 
 <script setup lang="ts">
+import { usesTemplateCanvas } from "~/utils/templates/apply"
 import type { Slide } from "~/types"
 
 const props = defineProps<{

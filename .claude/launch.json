@@ -49,6 +49,16 @@
         "source ~/.nvm/nvm.sh && nvm use 22 >/dev/null && cd ~/nodeProjects/minimalist-church-presentation-software-api && exec node src/server.js"
       ],
       "port": 4500
+    },
+    {
+      "name": "selah",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-lc",
+        "source ~/.nvm/nvm.sh && nvm use 22 >/dev/null && cd ~/vueProjects/selah && exec npx nuxt dev --port $PORT"
+      ],
+      "port": 3200,
+      "autoPort": true
     }
   ]
 }
