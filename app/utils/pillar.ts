@@ -42,6 +42,58 @@ export function speakableText(text: string): string {
     .trim()
 }
 
+export type ReplyPart = { text: string; bold?: true; href?: string }
+export type ReplyLine = { bullet: boolean; parts: ReplyPart[] }
+
+// A Markdown link to a web address, a bare web address (without the full stop
+// or comma after it), or **bold** text.
+const REPLY_TOKEN = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/\S+?)(?=[.,;:!?)]*(?:\s|$))|\*\*(.+?)\*\*/g
+
+const TRUSTED_LINK_HOSTS = ["cloudofworship.com", "youtube.com", "youtu.be"]
+
+/**
+ * Whether a reply's link may be clickable: only our own site and YouTube (the
+ * help's videos). Text planted in a shared song or a slide name could steer
+ * the model into offering any other link, so those stay plain text, with the
+ * full address shown.
+ */
+export function isTrustedLink(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url)
+    return protocol === "https:" && TRUSTED_LINK_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`))
+  } catch {
+    return false
+  }
+}
+
+const replyParts = (line: string): ReplyPart[] => {
+  const parts: ReplyPart[] = []
+  let last = 0
+  for (const match of line.matchAll(REPLY_TOKEN)) {
+    if (match.index > last) parts.push({ text: line.slice(last, match.index) })
+    const [, linkText, linkHref, bareUrl, bold] = match
+    if (linkText) parts.push(isTrustedLink(linkHref!) ? { text: linkText, href: linkHref } : { text: `${linkText} (${linkHref})` })
+    else if (bareUrl) parts.push(isTrustedLink(bareUrl) ? { text: bareUrl, href: bareUrl } : { text: bareUrl })
+    else parts.push({ text: bold!, bold: true })
+    last = match.index + match[0].length
+  }
+  if (last < line.length) parts.push({ text: line.slice(last) })
+  return parts
+}
+
+/**
+ * A reply as lines of text, bold and links, for the panel to show without
+ * ever treating the reply as HTML. Bullet lines are marked; heading marks
+ * are dropped. Only addresses on our own site and YouTube become links.
+ */
+export function replyLines(text: string): ReplyLine[] {
+  return text.split("\n").map((raw) => {
+    const line = raw.replace(/^#{1,6}\s+/, "")
+    const bullet = /^\s*[-*•]\s+/.test(line)
+    return { bullet, parts: replyParts(bullet ? line.replace(/^\s*[-*•]\s+/, "") : line) }
+  })
+}
+
 /** The first recording type this browser can make that the server takes, or null. */
 export function recordingType(isTypeSupported: (type: string) => boolean): string | null {
   return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(isTypeSupported) ?? null

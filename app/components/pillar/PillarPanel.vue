@@ -116,7 +116,16 @@
                   </span>
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
-                    <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ entry.text }}</p>
+                    <div class="mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                      <p v-for="(line, lineIndex) in replyLines(entry.text)" :key="lineIndex" :class="line.parts.length ? (line.bullet ? 'pl-4 -indent-3' : '') : 'h-3'">
+                        <template v-if="line.bullet">•&nbsp;</template>
+                        <template v-for="(part, partIndex) in line.parts" :key="partIndex">
+                          <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">{{ part.text }}</a>
+                          <strong v-else-if="part.bold" class="font-semibold">{{ part.text }}</strong>
+                          <template v-else>{{ part.text }}</template>
+                        </template>
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -300,7 +309,7 @@ import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
-import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import { joinDictation, MAX_PHOTOS, photoFromDataUrl, replyLines, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"

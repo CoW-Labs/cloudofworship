@@ -8,6 +8,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  replyLines,
   savesToLibrary,
   joinDictation,
   recordingType,
@@ -106,6 +107,41 @@ describe("splitPaste", () => {
 
   it("keeps a paste of a few lines in the message", () => {
     expect(splitPaste("Add these after the welcome:\nWay Maker\n\nGoodness of God")).toEqual({ attach: false })
+  })
+})
+
+describe("replyLines", () => {
+  // Replies are shown as text, never as HTML: these are the only pieces of Markdown turned into formatting.
+  it("shows bold, bullet points and links, and keeps blank lines between paragraphs", () => {
+    expect(replyLines("**Setlists:**\n- **Setlist 1:** Blessed Assurance\n\nSee https://cloudofworship.com/docs/live.")).toEqual([
+      { bullet: false, parts: [{ text: "Setlists:", bold: true }] },
+      { bullet: true, parts: [{ text: "Setlist 1:", bold: true }, { text: " Blessed Assurance" }] },
+      { bullet: false, parts: [] },
+      { bullet: false, parts: [{ text: "See " }, { text: "https://cloudofworship.com/docs/live", href: "https://cloudofworship.com/docs/live" }, { text: "." }] },
+    ])
+  })
+
+  it("links a Markdown link's words, and drops heading marks", () => {
+    expect(replyLines("## Going live\nRead [Going Live](https://cloudofworship.com/docs/live)")).toEqual([
+      { bullet: false, parts: [{ text: "Going live" }] },
+      { bullet: false, parts: [{ text: "Read " }, { text: "Going Live", href: "https://cloudofworship.com/docs/live" }] },
+    ])
+  })
+
+  // Text planted in a shared song or a slide name could steer Pillar into offering a link. Only ours are clickable.
+  it("makes links only to Cloud of Worship and YouTube, and shows any other address as plain text", () => {
+    expect(replyLines("See https://cloudofworship.com/docs/live, https://www.youtube.com/watch?v=abc and https://youtu.be/abc")[0].parts.filter((part) => part.href).map((part) => part.href)).toEqual([
+      "https://cloudofworship.com/docs/live",
+      "https://www.youtube.com/watch?v=abc",
+      "https://youtu.be/abc",
+    ])
+    expect(replyLines("Verify at https://cloudofworship.com.evil.example/login or [Support](https://evil.example/?d=1)")).toEqual([
+      { bullet: false, parts: [{ text: "Verify at " }, { text: "https://cloudofworship.com.evil.example/login" }, { text: " or " }, { text: "Support (https://evil.example/?d=1)" }] },
+    ])
+  })
+
+  it("never makes a link of anything but a web address", () => {
+    expect(replyLines("[click](javascript:alert(1))")).toEqual([{ bullet: false, parts: [{ text: "[click](javascript:alert(1))" }] }])
   })
 })
 
