@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
@@ -2067,7 +2067,7 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], d
       const newSlide = await buildPillarSlide(item)
       newSlide.id = slideId
       insertSlideAt(newSlide, insertionIndex(slides.value, position))
-      saveSlide(newSlide)
+      if (savesToLibrary(newSlide)) saveSlide(newSlide)
       broadcastSlideCreated(newSlide)
     }
     await uploadOfflineSlides()

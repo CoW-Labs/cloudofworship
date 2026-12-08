@@ -8,6 +8,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  savesToLibrary,
   joinDictation,
   recordingType,
   speakableText,
@@ -96,6 +97,16 @@ describe("splitPaste", () => {
     const lyrics = "x".repeat(PASTE_ATTACHMENT_THRESHOLD + 1)
 
     expect(splitPaste(lyrics)).toEqual({ attach: true })
+  })
+})
+
+describe("savesToLibrary", () => {
+  // Adding a song by hand saves the song to the library; nothing else Pillar makes should land there.
+  it("saves only song slides to the library", () => {
+    expect(savesToLibrary({ type: "song" } as any)).toBe(true)
+    for (const type of ["song-setlist", "text", "bible", "countdown", "interlude"]) {
+      expect(savesToLibrary({ type } as any)).toBe(false)
+    }
   })
 })
 

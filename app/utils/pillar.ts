@@ -254,6 +254,13 @@ export async function readPillarStream(
 /** Whether pasted text should become an attachment chip. */
 export const splitPaste = (pasted: string) => ({ attach: [...pasted].length > PASTE_ATTACHMENT_THRESHOLD })
 
+/**
+ * Whether a slide Pillar applied should also be saved to the library. Only
+ * songs, as when a song is added by hand (that saves the song). Setlists and
+ * the other slides Pillar makes belong to the schedule alone.
+ */
+export const savesToLibrary = (slide: { type?: string }) => slide.type === "song"
+
 type ApplyResult = {
   songs: Song[]
   slides: (
