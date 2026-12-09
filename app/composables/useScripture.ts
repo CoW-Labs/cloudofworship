@@ -237,10 +237,15 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
       return null
     }
 
-    // ── 3. Slice and join ────────────────────────────────────────────────
-    const scripture = data
-      .slice(startIndex, startIndex + verses.length)
-      .map((v) => v.scripture)
+    // ── 3. Look up each verse and join ───────────────────────────────────
+    // By number, not as a run of rows from the first one: a version that
+    // leaves a verse out (NIV has no Matthew 17:21) would otherwise pull in
+    // the verse after the range, or one from the next chapter.
+    const scripture = verses
+      .map((verse) => verseMap.get(`${book}:${chapter}:${verse}`))
+      .filter((position): position is number => position !== undefined)
+      .map((position) => data[position]?.scripture)
+      .filter(Boolean)
       .join(' ')
 
     if (!scripture?.trim()) {

@@ -174,6 +174,18 @@ export function slideTitle(slide: PillarSlideSpec): string {
 }
 
 /** Text made safe to put inside a slide's HTML. */
+/**
+ * An Apply failure the person can act on, such as a passage that isn't in the
+ * Bible version on this device. The panel shows its message instead of the
+ * generic one, and `reason` goes to PILLAR_APPLY_FAILED.
+ */
+export class PillarApplyError extends Error {
+  constructor(message: string, readonly reason: string) {
+    super(message)
+    this.name = "PillarApplyError"
+  }
+}
+
 export const escapeHtml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 

@@ -47,7 +47,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `NEW_TEXT_SLIDE_CREATED` | - | Plain text slide created | ✅ Exists |
-| `NEW_BIBLE_SLIDE_CREATED` | - | Bible verse slide created | ✅ Exists |
+| `NEW_BIBLE_SLIDE_CREATED` | `source` (`pillar` when Pillar's Apply made it, absent otherwise) | Bible verse slide created | ✅ Exists |
 | `NEW_HYMN_SLIDE_CREATED` | - | Hymn slide created | ✅ Exists |
 | `NEW_SONG_SLIDE_CREATED` | - | Song slide created | ✅ Exists |
 | `NEW_MEDIA_SLIDE_CREATED` | `mediaType` | Media slide created (image/video) | ✅ Exists |
@@ -291,7 +291,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
 | `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
 | `PILLAR_APPLY_COMPLETED` | `slides`, `saved` | The slides are in the schedule. `saved` is false while they are still uploading | ✅ Added |
-| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed` or `error`) | ✅ Added |
+| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
 

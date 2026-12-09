@@ -225,7 +225,7 @@ export default function useSlideCreation() {
 
   const createBibleSlide = (
     scripture: Scripture,
-    options?: { fromWholeBibleSearch: boolean }
+    options?: { fromWholeBibleSearch?: boolean; source?: "pillar" }
   ): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.bible
@@ -247,7 +247,7 @@ export default function useSlideCreation() {
       theme: appStore.currentState.settings.slideStyles.theme || "default",
     }
     tempSlide.contents = useSlideContent(tempSlide, scripture)
-    usePosthogCapture("NEW_BIBLE_SLIDE_CREATED")
+    usePosthogCapture("NEW_BIBLE_SLIDE_CREATED", options?.source ? { source: options.source } : undefined)
     return tempSlide
   }
 

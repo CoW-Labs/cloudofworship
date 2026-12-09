@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
@@ -2012,8 +2012,11 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
     case "scripture": {
       // The church's own Bible version; Pillar only chose the reference.
       const scripture = await useScripture(spec.ref)
-      if (!scripture) throw new Error(`${spec.label} isn't available in your Bible version.`)
-      return createBibleSlide(scripture)
+      if (!scripture) {
+        const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
+        throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Apply again.`, "scripture_unavailable")
+      }
+      return createBibleSlide(scripture, { source: "pillar" })
     }
     case "countdown": {
       const time = countdownTime(spec.minutes)

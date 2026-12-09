@@ -5,6 +5,7 @@ import {
   completeWhenSaved,
   describeFinish,
   finishReply,
+  PillarApplyError,
   streamReplyText,
   withTimeout,
   readPillarStream,
@@ -346,9 +347,10 @@ export const usePillar = (
       preview.value = null
       if (outcome.text) entries.value.push({ type: "message", role: "pillar", text: outcome.text })
       else notice.value = outcome.notice
-    } catch {
-      usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "error" })
-      if (isCurrentChat()) notice.value = "Apply didn't finish. Select Apply to try again."
+    } catch (error) {
+      const known = error instanceof PillarApplyError ? error : null
+      usePosthogCapture("PILLAR_APPLY_FAILED", { reason: known?.reason ?? "error" })
+      if (isCurrentChat()) notice.value = known?.message ?? "Apply didn't finish. Select Apply to try again."
     } finally {
       applying.value = false
       applyProgress.value = null
