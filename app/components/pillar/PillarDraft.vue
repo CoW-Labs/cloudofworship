@@ -1,9 +1,10 @@
 <template>
-  <section class="overflow-hidden rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] dark:bg-[var(--ds-night-card)]">
+  <section class="pillar-draft overflow-hidden rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] dark:bg-[var(--ds-night-card)]" :class="{ 'is-applied': applied }">
     <div class="flex items-center gap-2 px-3.5 py-3">
       <UIcon
+        :key="applied ? 'applied' : 'draft'"
         :name="applied ? 'i-ph-check-circle' : 'i-ph-calendar-blank'"
-        class="size-[18px] shrink-0 text-[var(--ds-brand-text)]"
+        class="pillar-draft-icon size-[18px] shrink-0 text-[var(--ds-brand-text)]"
         aria-hidden="true"
       />
       <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ applied ? "Added to schedule" : "Schedule preview" }}</h3>
@@ -14,9 +15,10 @@
 
     <div v-if="active && preview.items.length" class="space-y-2 px-3 pb-3">
       <div
-        v-for="item in preview.items"
+        v-for="(item, itemIndex) in preview.items"
         :key="item.opId"
-        class="min-w-0 overflow-hidden rounded-[var(--ds-radius-tile)] bg-[var(--ds-surface)] [overflow-wrap:anywhere]"
+        class="pillar-draft-item min-w-0 overflow-hidden rounded-[var(--ds-radius-tile)] bg-[var(--ds-surface)] [overflow-wrap:anywhere]"
+        :style="{ '--i': Math.min(itemIndex, 8) }"
       >
         <ActionCard
           :action="songAction(item)"
@@ -27,10 +29,10 @@
           @select="toggleItem(item.opId)"
         >
           <template #actions>
-            <UIcon name="i-ph-caret-down" class="size-4 text-gray-500" :class="{ 'rotate-180': !collapsed.includes(item.opId) }" aria-hidden="true" />
+            <UIcon name="i-ph-caret-down" class="pillar-caret size-4 text-gray-500" :class="{ 'rotate-180': !collapsed.includes(item.opId) }" aria-hidden="true" />
           </template>
         </ActionCard>
-        <div v-if="!collapsed.includes(item.opId)" class="px-3 pb-3 pt-2">
+        <div v-if="!collapsed.includes(item.opId)" class="pillar-draft-body px-3 pb-3 pt-2">
           <template v-if="item.kind === 'newSong'">
             <p class="text-xs text-[var(--ds-ink-muted)]">
               {{ item.visibility === "global" ? "Shared globally" : "Only your church" }}
@@ -165,3 +167,49 @@ const songAction = (item: PillarPreviewItem): QuickAction => ({
 const unclearParts = (text: string) =>
   text.split(/(\[unclear\])/).filter(Boolean).map((part) => ({ text: part, unclear: part === "[unclear]" }))
 </script>
+
+<style scoped>
+/* Motion: opacity and transform only, on the design system's quick-out ease,
+   and none of it under reduced motion. Each card plays once, when it mounts. */
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-draft-item { animation: pillar-draft-rise 260ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(60ms + var(--i) * 45ms); }
+  .pillar-draft-body { animation: pillar-draft-fade 200ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-caret { transition: transform 200ms cubic-bezier(.2, .7, .2, 1); }
+
+  /* Applied: the check pops in and a brand ring glows once around the card. */
+  .is-applied .pillar-draft-icon { animation: pillar-draft-pop 320ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-draft.is-applied::after { animation: pillar-draft-glow 900ms cubic-bezier(.2, .7, .2, 1) both; }
+}
+
+.pillar-draft { position: relative; }
+.pillar-draft::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--ds-brand);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes pillar-draft-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pillar-draft-fade {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pillar-draft-pop {
+  0% { opacity: 0; transform: scale(0.4) rotate(-12deg); }
+  70% { opacity: 1; transform: scale(1.15) rotate(0); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pillar-draft-glow {
+  0%, 100% { opacity: 0; }
+  30% { opacity: 0.8; }
+}
+</style>

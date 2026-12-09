@@ -65,17 +65,23 @@
                 <div class="pillar-portrait mx-auto grid place-items-center">
                   <img :src="greetingMascot" width="136" height="136" alt="Pillar, a lavender column with a cloud emblem" />
                 </div>
-                <h3 class="pillar-greeting mt-3">{{ greeting }}</h3>
-                <p class="mx-auto mt-2 max-w-[30ch] text-sm leading-relaxed text-[var(--ds-ink-muted)]">
+                <h3 :key="greetingCount" class="pillar-greeting mt-3">
+                  <span class="sr-only">{{ greeting }}</span>
+                  <span aria-hidden="true">
+                    <span v-for="(word, wordIndex) in greeting.split(' ')" :key="wordIndex" class="pillar-word" :style="{ '--i': wordIndex }">{{ word }}</span>
+                  </span>
+                </h3>
+                <p class="pillar-rise mx-auto mt-2 max-w-[30ch] text-sm leading-relaxed text-[var(--ds-ink-muted)]" style="--i: 0">
                   A Pillar of cloud to guide the way, and a little help with your service.
                 </p>
               </div>
               <div class="mt-6 flex flex-wrap justify-center gap-2">
                 <button
-                  v-for="suggestion in suggestions"
+                  v-for="(suggestion, suggestionIndex) in suggestions"
                   :key="suggestion.title"
                   type="button"
-                  class="pillar-suggestion inline-flex min-h-11 items-center gap-2 py-1 pl-1 pr-3 text-left"
+                  class="pillar-suggestion pillar-rise inline-flex min-h-11 items-center gap-2 py-1 pl-1 pr-3 text-left"
+                  :style="{ '--i': suggestionIndex + 1 }"
                   @click="useSuggestion(suggestion.prompt, suggestion.attach)"
                 >
                   <span class="pillar-suggestion-icon" :class="suggestion.color">
@@ -95,7 +101,7 @@
               aria-relevant="additions"
             >
               <template v-for="(entry, index) in entries" :key="index">
-                <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry flex justify-end">
+                <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry pillar-mine flex justify-end">
                   <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
                     <span class="sr-only">You</span>
                     <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
@@ -110,7 +116,7 @@
                   </div>
                 </div>
 
-                <div v-else-if="entry.type === 'message'" class="pillar-entry flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'message'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="" />
                   </span>
@@ -120,7 +126,7 @@
                       <p v-for="(line, lineIndex) in replyLines(entry.text)" :key="lineIndex" :class="line.parts.length ? (line.bullet ? 'pl-4 -indent-3' : '') : 'h-3'">
                         <template v-if="line.bullet">•&nbsp;</template>
                         <template v-for="(part, partIndex) in line.parts" :key="partIndex">
-                          <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">{{ part.text }}</a>
+                          <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer" class="pillar-link">{{ part.text }}</a>
                           <strong v-else-if="part.bold" class="font-semibold">{{ part.text }}</strong>
                           <template v-else>{{ part.text }}</template>
                         </template>
@@ -129,14 +135,14 @@
                   </div>
                 </div>
 
-                <div v-else-if="entry.type === 'activity'" class="pillar-entry flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'activity'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="Pillar" />
                   </span>
                   <PillarActivity :steps="entry.steps" :running="streaming && index === entries.length - 1 && !notice" />
                 </div>
 
-                <div v-else-if="entry.type === 'ask'" class="pillar-entry flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'ask'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="Pillar" />
                   </span>
@@ -159,7 +165,7 @@
                         @select="choices[question.id] = option.id"
                       >
                         <template v-if="choices[question.id] === option.id" #actions>
-                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-[var(--ds-brand-text)]" aria-hidden="true" />
+                          <UIcon name="i-ph-check" class="pillar-pop-in size-4 text-primary-700 dark:text-[var(--ds-brand-text)]" aria-hidden="true" />
                         </template>
                       </ActionCard>
                     </div>
@@ -167,7 +173,7 @@
                   <button
                     v-if="ask?.askId === entry.ask.askId"
                     type="button"
-                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-[var(--ds-surface-raised)] dark:disabled:text-[var(--ds-ink-muted)]"
+                    class="pillar-press min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-[var(--ds-surface-raised)] dark:disabled:text-[var(--ds-ink-muted)]"
                     :disabled="!allAnswered || busy || starting"
                     @click="sendAnswer"
                   >
@@ -176,7 +182,7 @@
                 </section>
                 </div>
 
-                <div v-else-if="entry.type === 'preview'" class="pillar-entry flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'preview'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="" />
                   </span>
@@ -194,7 +200,7 @@
 
               <div
                 v-if="applyProgress || waitingForReply"
-                class="flex items-start gap-2.5"
+                class="pillar-theirs flex items-start gap-2.5"
               >
                 <span class="pillar-avatar size-8">
                   <img :src="mascot" width="27" height="27" alt="Pillar" />
@@ -203,7 +209,7 @@
                   <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
                   {{ applyProgress }}
                 </p>
-                <div v-else class="pillar-typing" role="status">
+                <div v-else class="pillar-typing pillar-typing-in" role="status">
                   <span v-for="dot in 3" :key="dot" class="pillar-typing-dot" aria-hidden="true"></span>
                   <span class="sr-only">Waiting for Pillar</span>
                 </div>
@@ -211,20 +217,24 @@
             </div>
           </div>
 
-          <button v-if="showJump" type="button" class="pillar-jump pillar-quiet absolute bottom-3 right-5 size-10" aria-label="Jump to latest message" @click="jumpToLatest">
-            <UIcon name="i-ph-arrow-down" class="size-[18px]" aria-hidden="true" />
-          </button>
+          <Transition name="pillar-float">
+            <button v-if="showJump" type="button" class="pillar-jump pillar-quiet absolute bottom-3 right-5 size-10" aria-label="Jump to latest message" @click="jumpToLatest">
+              <UIcon name="i-ph-arrow-down" class="size-[18px]" aria-hidden="true" />
+            </button>
+          </Transition>
         </div>
 
         <footer class="pillar-footer shrink-0">
+          <Transition name="pillar-drop">
           <div v-if="notice" class="pillar-notice mb-2.5 flex items-start gap-2 rounded-xl px-3 py-2 text-xs" role="alert">
             <UIcon name="i-ph-warning-circle" class="size-4 shrink-0" aria-hidden="true" />
             <p class="flex-1">{{ notice }}</p>
             <button v-if="needsUpgrade" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="showUpgrade">See plans</button>
             <button v-else-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
           </div>
+          </Transition>
           <form class="pillar-composer" @submit.prevent="sendMessage">
-            <div v-if="attachments.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
+            <TransitionGroup v-if="attachments.length" tag="div" name="pillar-chip" class="flex flex-wrap gap-1.5 px-2 pt-2">
               <span v-for="(attachment, index) in attachments" :key="index" class="pillar-attachment flex items-center gap-1 rounded-full pl-2 text-xs">
                 <UIcon name="i-ph-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
                 Pasted text {{ index + 1 }} ({{ attachment.length.toLocaleString() }})
@@ -232,8 +242,8 @@
                   <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
                 </button>
               </span>
-            </div>
-            <div v-if="photos.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
+            </TransitionGroup>
+            <TransitionGroup v-if="photos.length" tag="div" name="pillar-chip" class="flex flex-wrap gap-1.5 px-2 pt-2">
               <span v-for="(photo, index) in photos" :key="photo.preview" class="pillar-attachment flex items-center gap-1 rounded-full pl-1 text-xs">
                 <img :src="photo.preview" alt="" class="size-6 rounded-full object-cover" />
                 Page {{ index + 1 }}
@@ -241,7 +251,7 @@
                   <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
                 </button>
               </span>
-            </div>
+            </TransitionGroup>
             <div class="relative">
             <textarea
               ref="composer"
@@ -291,7 +301,7 @@
                   aria-hidden="true"
                 />
               </button>
-              <CowButton type="submit" size="sm" flat class="!size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
+              <CowButton type="submit" size="sm" flat class="pillar-send !size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
             </div>
@@ -887,11 +897,97 @@ const applyChanges = () => {
   outline-offset: 3px;
 }
 
+.pillar-link {
+  color: var(--ds-brand-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ds-brand-text) 40%, transparent);
+  text-underline-offset: 3px;
+}
+.pillar-link:hover { text-decoration-color: currentColor; }
+
+.pillar-word { display: inline-block; margin-right: 0.22em; }
+.pillar-word:last-child { margin-right: 0; }
+
+/* Motion. Opacity and transform only (the greeting's blur runs once per open),
+   on the design system's quick-out ease, and none of it under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   .pillar-launcher { transition: transform 80ms, box-shadow 80ms, background-color 80ms; }
   .pillar-launcher:hover { transform: translateY(-2px); }
   .pillar-launcher:active { transform: translateY(2px); }
   .pillar-entry { animation: pillar-enter 180ms cubic-bezier(.2, .7, .2, 1) both; }
+
+  /* Messages arrive like iMessage bubbles: each grows out of its corner with
+     a small overshoot. Yours from the bottom right, Pillar's from the bottom
+     left beside the avatar, which pops in a beat after. */
+  .pillar-mine { animation: none; }
+  .pillar-mine .pillar-user { transform-origin: bottom right; animation: pillar-bubble 420ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-theirs { transform-origin: bottom left; animation: pillar-bubble-soft 380ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-theirs > .pillar-avatar { animation: pillar-pop 260ms cubic-bezier(.2, .7, .2, 1) 60ms both; }
+  .pillar-typing-in { transform-origin: bottom left; animation: pillar-bubble 360ms cubic-bezier(.2, .7, .2, 1) both; }
+
+  /* The signature reveal: each word of the greeting blurs into focus. */
+  .pillar-word {
+    animation: pillar-focus 800ms cubic-bezier(.2, .7, .2, 1) both;
+    animation-delay: calc(var(--i) * 70ms);
+    user-select: none;
+  }
+  /* Then the line under it and the suggestions settle in, one after another. */
+  .pillar-rise { animation: pillar-enter 300ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(320ms + var(--i) * 50ms); }
+
+  .pillar-suggestion,
+  .pillar-quiet,
+  .pillar-press { transition: transform 80ms, background-color 80ms, color 80ms; }
+  .pillar-suggestion:hover { transform: translateY(-1px); }
+  .pillar-suggestion:active,
+  .pillar-press:active:enabled { transform: translateY(1px); }
+  .pillar-quiet:active:enabled { transform: scale(0.94); }
+
+  .pillar-send :deep(svg),
+  .pillar-send :deep(span[class*="i-ph"]) { transition: transform 120ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-send:hover:enabled :deep(svg),
+  .pillar-send:hover:enabled :deep(span[class*="i-ph"]) { transform: translateY(-2px); }
+
+  .pillar-pop-in { animation: pillar-pop 220ms cubic-bezier(.2, .7, .2, 1) both; }
+
+  .pillar-float-enter-active,
+  .pillar-float-leave-active { transition: opacity 200ms cubic-bezier(.2, .7, .2, 1), transform 200ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-float-enter-from,
+  .pillar-float-leave-to { opacity: 0; transform: translateY(6px); }
+
+  .pillar-drop-enter-active,
+  .pillar-drop-leave-active { transition: opacity 250ms cubic-bezier(.2, .7, .2, 1), transform 250ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-drop-enter-from,
+  .pillar-drop-leave-to { opacity: 0; transform: translateY(6px); }
+
+  .pillar-chip-enter-active,
+  .pillar-chip-leave-active { transition: opacity 180ms cubic-bezier(.2, .7, .2, 1), transform 180ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-chip-enter-from,
+  .pillar-chip-leave-to { opacity: 0; transform: scale(0.92); }
+}
+
+@keyframes pillar-focus {
+  from { opacity: 0; filter: blur(10px); color: var(--ds-purple-400); }
+  60% { opacity: 1; }
+  to { opacity: 1; filter: blur(0); color: inherit; }
+}
+
+@keyframes pillar-bubble {
+  0% { opacity: 0; transform: translateY(12px) scale(0.6); }
+  55% { opacity: 1; transform: translateY(-1px) scale(1.035); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Lighter for wide entries (cards, replies), where a big scale would lurch. */
+@keyframes pillar-bubble-soft {
+  0% { opacity: 0; transform: translateY(8px) scale(0.94); }
+  60% { opacity: 1; transform: translateY(-1px) scale(1.008); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pillar-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 @keyframes pillar-enter {
