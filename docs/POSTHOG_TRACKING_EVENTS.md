@@ -104,7 +104,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 |------------|-----------|-------------|---------|
 | `REMOTE_CONTROL_CONNECTED` | `scheduleId` | Remote device connected via WebSocket | ✅ Added |
 | `REMOTE_CONTROL_DISCONNECTED` | `scheduleId` | Remote disconnected | ✅ Added |
-| `SLIDE_CONFLICT_DETECTED` | `slideType` | A saved edit was refused because a teammate saved the same slide first; both versions are kept and the choice dialog opens | ✅ Added |
+| `SLIDE_CONFLICT_DETECTED` | `slideType`, `identicalText` (both versions say the same, so a false conflict), `revisionGap` (server revision minus the edit's base; null when the edit had no known base), `source` (`edit` / `replay` / `resolve`) | A saved edit was refused because a teammate saved the same slide first; both versions are kept and the choice dialog opens | ✅ Added |
 | `SLIDE_CONFLICT_RESOLVED` | `resolution` (`mine` / `theirs`), `slideType` | Person chose which version of a conflicted slide to keep | ✅ Added |
 | `REMOTE_CONTROL_RECONNECTED` | `scheduleId`, `retryCount` | Remote reconnected after failure | ⚠️ Missing |
 | `REMOTE_SLIDE_CHANGED` | `slideId`, `slideType` | Slide changed via remote control | ⚠️ Missing |
@@ -170,7 +170,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `STREAM_RECORDING_REVEALED` | none | "Show in Finder / folder" was clicked on the recording-saved toast | ✅ Added |
 | `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
 | `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
-| `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters | ✅ Added |
+| `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage`, `errorDetail` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters; `errorDetail` (only when the offscreen renderer process died) is its exit code and last stderr lines, cut to 600 characters | ✅ Added |
 
 ---
 
@@ -253,12 +253,15 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 🎭 Advanced Features
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `ADVERT_MODAL_OPENED` | - | Advertisement displayed | ✅ Exists |
-| `ADVERT_CLICKED` | - | User clicks ad | ✅ Exists |
+| `ADVERT_MODAL_OPENED` | `advertId`, `targeted` | Advertisement displayed; `targeted` is false for the fallback advert | ✅ Exists |
+| `ADVERT_CLICKED` | `advertId`, `targeted` | User clicks ad | ✅ Exists |
 | `LYRICS_EDITOR_OPENED` | `songId` | User opens lyrics editor | ⚠️ Missing |
 | `LYRICS_EDITED` | `songId` | User modifies song lyrics | ⚠️ Missing |
 | `CUSTOM_VERSE_ORDER_APPLIED` | `songId`, `verseOrder` | User reorders verses | ⚠️ Missing |
 | `INTERLUDE_THEME_CHANGED` | `themeId` (`default` for the animation's own colours) | A colour theme was picked for an interlude slide | ✅ Added |
+| `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
+| `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
+| `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
 | `PILLAR_OPENED` | `source` (`launcher` floating button, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
@@ -300,6 +303,25 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `MEMORY_SAMPLED` | `window` (`operator`\|`live`), `used_heap_mb`, `total_heap_mb`, `heap_limit_mb`, `minutes_open`, `slide_count`, `live_slide_type` | JS heap of the operator console or projector, sampled 5 minutes after load and then every 15 minutes while the tab is visible. Chromium only (Chrome, Edge, Windows desktop app); nothing is sent from Safari, Firefox or the macOS app. JS heap only: decoded images, video and camera frames are outside it. Sent from `app/plugins/memory-telemetry.client.ts`. | ✅ Added |
 
 ---
+
+## 📷 Camera reliability
+| Event Name | Properties | Description | Status |
+|------------|-----------|-------------|---------|
+| `CAMERA_STREAM_FAILED` | `source` (`output`\|`preview`\|`picker`), `state` (`denied`\|`in-use`\|`missing`\|`unsupported`\|`error`), `reason`, `errorName`, `errorMessage`, `deviceLabel`, `hasDeviceId`, `exclusiveCapture` | A camera could not be shown. `reason` is the finer cause: `permission-dismissed`, `permission-denied`, `held-by-other-program`, `start-timeout`, `stale-device`, `no-cameras`, `not-on-this-computer`, `track-ended` (the camera dropped while on), `taken-by-other-page`, `replaced`, `unsupported`, `unknown`. Sent once a minute per window, source, reason and camera, so a retrying projector does not flood it. `deviceLabel` is the camera's hardware name (e.g. a capture card), never a person's name. | ✅ Added (reason) |
+| `CAMERA_STREAM_RECOVERED` | `source` (`output`\|`preview`), `state`, `reason`, `attempts`, `msToRecover` | A feed that had failed showed video again. `attempts` counts failures in the incident, `msToRecover` is the time from the first failure. Not sent when the operator switches to a different camera. | ✅ Added |
+| `CAMERA_IN_USE_TOAST_SHOWN` | `reason` (`held-by-other-program`, `taken-by-other-page`, ...) | The operator's window told them something else has the camera: another program, or (`taken-by-other-page`) another Cloud of Worship window. Once per camera every 5 minutes. | ✅ Added |
+| `CAMERA_IN_USE_RETRY_CLICKED` | `reason`, `feeds` (how many feeds of that camera it restarted) | Operator clicked "Try again" on that toast | ✅ Added |
+
+---
+
+## ✉️ Email nudges (sent from n8n, not the app)
+
+These come from the n8n nudge workflows when they post a draft for review. They set the person property that makes every nudge workflow skip someone for 7 days.
+
+| Event | Properties | Description | Status |
+|-------|-----------|-------------|--------|
+| `EMAIL_NUDGE_DRAFTED` | `campaign`, sets `last_nudge_at`, `last_nudge_campaign`, `nudge_cooling_off: yes` | A nudge draft was posted for review (`no-first-slide`, `lapsed-live`) | ✅ Added |
+| `EMAIL_NUDGE_COOLOFF_ENDED` | `campaign`, sets `nudge_cooling_off: no` | 7 days after a draft, the person can be nudged again | ✅ Added |
 
 ## 📊 Legend
 - ✅ **Exists**: Event is already implemented in codebase

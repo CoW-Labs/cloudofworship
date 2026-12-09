@@ -90,6 +90,7 @@
 
 <script setup lang="ts">
 import { useSlideConflicts } from "~/composables/useSlideResync"
+import { slideText } from "~/utils/slideConflict"
 
 const { conflicts, resolveKeepMine, resolveKeepTheirs } = useSlideConflicts()
 const resolving = ref(false)
@@ -101,29 +102,8 @@ watch(current, () => {
   if (!current.value) deferred.value = false
 })
 
-const clean = (html: string) =>
-  html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-
-// The slide's words: its text lines, plus any free-layout box that holds its
-// own text instead of pointing at a line.
-const textOf = (slide?: {
-  contents?: unknown
-  slideStyle?: { textBoxes?: Array<{ html?: string }> }
-}) => {
-  const lines = (Array.isArray(slide?.contents) ? slide!.contents : []).filter(
-    (line): line is string => typeof line === "string"
-  )
-  const custom = (slide?.slideStyle?.textBoxes || [])
-    .map((box) => box.html)
-    .filter((html): html is string => typeof html === "string")
-  return clean([...lines, ...custom].join(" "))
-}
-
-const mineText = computed(() => textOf(current.value?.localSlide))
-const theirsText = computed(() => textOf(current.value?.serverSlide))
+const mineText = computed(() => slideText(current.value?.localSlide))
+const theirsText = computed(() => slideText(current.value?.serverSlide))
 
 const sameText = computed(() => mineText.value === theirsText.value)
 

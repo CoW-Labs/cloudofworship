@@ -7,7 +7,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use super::ffi::{
-  NdiSendCreate, NdiSendInstance, NdiVideoFrameV2, NdiAudioFrameV2, FOURCC_BGRA, FOURCC_NV12,
+  NdiSendCreate, NdiSendInstance, NdiVideoFrameV2, NdiAudioFrameV2, FOURCC_BGRX, FOURCC_NV12,
   FRAME_FORMAT_PROGRESSIVE, TIMECODE_SYNTHESIZE,
 };
 use super::pipeline::{CapturedFrame, FrameFormat, FrameMailbox};
@@ -61,7 +61,10 @@ impl NdiSender {
       xres: width,
       yres: height,
       four_cc: match frame.format {
-        FrameFormat::Bgra => FOURCC_BGRA,
+        // Every picture we send is opaque (the NDI page draws on black), so
+        // tag the same bytes as BGRX. Tagged BGRA, NDI also encodes the alpha
+        // plane, which costs extra CPU and bandwidth for an always-solid value.
+        FrameFormat::Bgra => FOURCC_BGRX,
         FrameFormat::Nv12 => FOURCC_NV12,
       },
       frame_rate_n: fps as i32,

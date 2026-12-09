@@ -81,6 +81,10 @@
     </Transition>
     <!-- </Transition> -->
 
+    <!-- How to go live, only on the operator's own window. Full screen means a
+         projector or capture: a cleared screen there must stay black. -->
+    <LiveIdleHint v-if="!livePayload && !isFullScreen" />
+
     <AlertView />
   </div>
 </template>

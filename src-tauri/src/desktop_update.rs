@@ -4,17 +4,19 @@ use std::sync::{
   atomic::{AtomicBool, Ordering},
   Arc, Mutex,
 };
+use std::time::Duration;
 
 use futures_util::future::{AbortHandle, Abortable};
 use sha2::{Digest, Sha256};
 use tauri::{Manager, State, WebviewWindow};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Config as UpdaterConfig, Update, UpdaterExt};
 
 /// Read by `installer.nsi` in `.onInstSuccess`. The updater always passes `/R`
 /// to the Windows installer in passive mode, which would reopen an app the
 /// operator has just closed; the installer inherits this environment and
 /// skips the relaunch when it is "0".
 const RELAUNCH_ENV: &str = "COW_UPDATE_RELAUNCH";
+const MANIFEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Default)]
 pub struct DesktopUpdateState {
@@ -87,6 +89,35 @@ fn read_verified_package(file: &mut File, expected: &[u8; 32]) -> Result<Vec<u8>
   Ok(bytes)
 }
 
+async fn check_for_update(app: &tauri::AppHandle) -> Result<Option<Update>, String> {
+  let config = app
+    .config()
+    .plugins
+    .0
+    .get("updater")
+    .ok_or("Desktop updater configuration is missing.")?;
+  let config: UpdaterConfig =
+    serde_json::from_value(config.clone()).map_err(|error| error.to_string())?;
+
+  // The updater's built-in fallback can stop on a failed response body.
+  // Give each manifest its own deadline and try the next endpoint on error.
+  let mut last_error = "No desktop update endpoints are configured.".to_string();
+  for endpoint in config.endpoints {
+    let updater = app
+      .updater_builder()
+      .endpoints(vec![endpoint])
+      .map_err(|error| error.to_string())?
+      .timeout(MANIFEST_TIMEOUT)
+      .build()
+      .map_err(|error| error.to_string())?;
+    match updater.check().await {
+      Ok(update) => return Ok(update),
+      Err(error) => last_error = error.to_string(),
+    }
+  }
+  Err(last_error)
+}
+
 #[tauri::command]
 pub async fn desktop_stage_update(
   app: tauri::AppHandle,
@@ -117,13 +148,7 @@ pub async fn desktop_stage_update(
   let _guard = StageGuard(state.clone());
   let download = Abortable::new(
     async {
-      let Some(update) = app
-        .updater()
-        .map_err(|error| error.to_string())?
-        .check()
-        .await
-        .map_err(|error| error.to_string())?
-      else {
+      let Some(update) = check_for_update(&app).await? else {
         return Ok(None);
       };
       // The SDK verifies the package signature before returning any bytes.

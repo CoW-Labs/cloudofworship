@@ -11,7 +11,7 @@
     >
       <div class="shrink-0">
         <DeferredSlidePreview
-          preview-class="slide-preview w-24 min-w-24 h-16 text-white overflow-hidden sm-preview relative rounded-md ring-1 ring-black/5 dark:ring-white/10"
+          preview-class="slide-preview w-24 min-w-24 slide-preview-ratio text-white overflow-hidden sm-preview relative rounded-md ring-1 ring-black/5 dark:ring-white/10"
           :slide="slide"
           :slide-styles="currentState?.settings?.slideStyles"
         />

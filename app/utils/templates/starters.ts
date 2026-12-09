@@ -129,6 +129,22 @@ const WHITE = "#ffffff"
 const AMBER = "#9a3f06"
 
 export const starterTemplates: Template[] = [
+  // Seasonal, so it leads the list through Christmas.
+  make({
+    key: "christmas-lights",
+    name: "Christmas lights",
+    category: "worship",
+    description: "A string of lights under a gold star. On the projector the light runs along the bulbs. Works for carols too.",
+    design: { ...bg("lights", "lights-base"), textColor: WHITE },
+    transition: "breathe",
+    motion: "lights",
+    // No "scripture" look: that would open it as a Bible slide. It is a text slide.
+    looks: ["song", "text"],
+    boxes: [
+      box("Headline", 0.06, 0.36, 0.88, 0.3, 11, `Merry ${thin("Christmas.")}`, { color: WHITE, font: DISPLAY, bold: true, align: "center", role: "body" }),
+      box("Verse", 0.15, 0.68, 0.7, 0.09, 3.2, "Unto us a child is born. Isaiah 9:6", { color: "#f3e3c3", align: "center" }),
+    ],
+  }),
   make({
     key: "welcome",
     name: "Welcome home",

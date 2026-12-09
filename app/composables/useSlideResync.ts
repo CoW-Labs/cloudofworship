@@ -19,6 +19,7 @@ import { forgetOwnSlideRev, noteSlideRev, runSlideSave } from "~/utils/slideRev"
 import { notifySlideDatabaseChanged } from "~/composables/useSlideDatabaseNotifications"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { slideUpdatePath, toSlideUpdatePayload } from "~/utils/slideSync"
+import { describeConflict, type ConflictSource } from "~/utils/slideConflict"
 
 /**
  * Re-sends slide edits whose PUT never reached the server.
@@ -100,7 +101,8 @@ export const savePendingSlide = (
   scheduleId: string,
   slideId: string,
   serverId: string,
-  resolution?: SlideConflict
+  resolution?: SlideConflict,
+  source: ConflictSource = resolution ? "resolve" : "edit"
 ) =>
   runSlideSave(serverId, async () => {
     const conflict = slideConflicts.get(serverId)
@@ -168,9 +170,10 @@ export const savePendingSlide = (
         localSlide: latest.slide,
         localRevision: latest.localRevision,
       })
-      usePosthogCapture("SLIDE_CONFLICT_DETECTED", {
-        slideType: latest.slide.type,
-      })
+      usePosthogCapture(
+        "SLIDE_CONFLICT_DETECTED",
+        describeConflict(latest.slide, serverSlide, body.baseRev, source)
+      )
       return { status: "conflict" } as const
     }
 
@@ -241,7 +244,9 @@ export const flushPendingSlides = async (): Promise<void> => {
           churchId,
           record.scheduleId,
           record.id,
-          record.serverId!
+          record.serverId!,
+          undefined,
+          "replay"
         )
         if (result.status === "saved") delivered += 1
         if (result.status === "conflict") failed += 1

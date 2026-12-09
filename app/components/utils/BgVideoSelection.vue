@@ -3,6 +3,7 @@
     <div
       class="grid h-full grid-cols-3 gap-[8.5px] overflow-y-auto overflow-x-hidden"
     >
+      <slot name="first-option" :cancel-selection="cancelSelection" />
       <button
         v-for="video in backgroundVideos"
         :key="video?.id"
@@ -160,6 +161,9 @@ const isSelected = (video: BackgroundVideo) =>
   (!!props.valueKey && video?.id === props.valueKey)
 
 let selectionGeneration = 0
+const cancelSelection = () => {
+  selectionGeneration++
+}
 
 const selectVideo = async (video: BackgroundVideo) => {
   const requestGeneration = ++selectionGeneration

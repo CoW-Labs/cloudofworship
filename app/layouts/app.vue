@@ -45,12 +45,18 @@
     <div
       v-if="loadingResources"
       class="loading-ctn h-[100vh] w-[100vw] fixed inset-0 z-50 grid place-items-center bg-white px-6 text-[#131724] dark:bg-[#131724] dark:text-white"
+      :class="{ 'christmas-splash-active': showChristmasSplash }"
     >
+      <div v-if="showChristmasSplash" class="christmas-splash-art" aria-hidden="true">
+        <div class="christmas-splash-lights"></div>
+        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+      </div>
       <div class="wrapper flex w-full max-w-[324px] flex-col items-center">
         <CoWSplashLogo class="w-[76px] shrink-0" />
 
         <div
-          class="bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
+          class="christmas-splash-progress bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
           role="progressbar"
           aria-valuemin="0"
           aria-valuemax="100"
@@ -93,6 +99,21 @@ import { invalidateHymnCache } from "~/composables/useHymn"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { cloneDurableSlide } from "~/utils/durableSlide"
 import { stageTimerReading } from "~/utils/stageTimer"
+
+const { isEnabled: showChristmasSplash, isLoading: loadingChristmasFlag } =
+  useFeatureFlags("christmas-splash")
+
+// Display windows can use an enabled evaluation for up to an hour.
+watch([showChristmasSplash, loadingChristmasFlag], ([enabled, loading]) => {
+  if (loading) return
+  try {
+    if (enabled) {
+      localStorage.setItem("cow:christmas-splash", String(Date.now() + 60 * 60 * 1000))
+    } else {
+      localStorage.removeItem("cow:christmas-splash")
+    }
+  } catch {}
+}, { immediate: true })
 
 useHead({
   title: "Cloud of Worship",
@@ -519,7 +540,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   let browserLiveOpening: Promise<void> | undefined
   if (isTauri && ndiOnly.value && !willStreamOnGoLive()) {
     if (!appStore.currentState.settings.ndiEnabled && !ndiStageEnabled.value && !ndiSlidesEnabled.value) {
-      useToast().add({title:"Enable an NDI output in Live Stream Settings first",icon:"i-ph-info",color:"amber"})
+      useToast().add({title:"Enable an NDI output in NDI / Live Stream Settings first",icon:"i-ph-info",color:"amber"})
     } else await startConfiguredNdiOutputs()
     pendingStreamGoLive = false
     skipStreamThisGoLive = false
@@ -749,17 +770,11 @@ const tempBibleVersion = (version: string, data: any) => ({
 const showAdvertModal = ref(false)
 const SHOWN_ADVERTS_KEY = "cow-shown-advert-ids"
 
-const hasAdvertBeenShown = (id: string) => {
-  const shownIds: string[] = JSON.parse(
-    localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]"
-  )
-  return shownIds.includes(id)
-}
+const getShownAdvertIds = (): string[] =>
+  JSON.parse(localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]")
 
 const markAdvertAsShown = (id: string) => {
-  const shownIds: string[] = JSON.parse(
-    localStorage.getItem(SHOWN_ADVERTS_KEY) || "[]"
-  )
+  const shownIds = getShownAdvertIds()
   if (!shownIds.includes(id)) {
     shownIds.push(id)
     localStorage.setItem(SHOWN_ADVERTS_KEY, JSON.stringify(shownIds))
@@ -783,8 +798,20 @@ const isNewlySignedUpUser = () => {
 }
 
 const fetchActiveAdvert = async () => {
-  const { data } = await useAPIFetch(`/advert/active`)
-  const advert = data.value as Advert | null
+  const history = getShownAdvertIds()
+  const exclusionLimit = 200
+  const exclude = history.slice(-exclusionLimit).join(",")
+  // Keep the URL bounded and use ranked candidates when some of the history
+  // can only be checked on this device.
+  const { data } = await useAPIFetch<Advert | Advert[]>("/advert/active", {
+    query: {
+      exclude: exclude || undefined,
+      ranked: history.length > exclusionLimit ? "true" : undefined,
+    },
+  })
+  const candidates = Array.isArray(data.value) ? data.value : [data.value]
+  const shownIds = new Set(getShownAdvertIds())
+  const advert = candidates.find(candidate => candidate && !shownIds.has(candidate._id)) ?? null
   appStore.setActiveAdvert(advert)
   return advert
 }
@@ -1275,7 +1302,7 @@ function offerStreamWindowPicker(reason: string | null) {
 function showYoutubeStartError(error: string | null) {
   useToast().add({
     title: "Live window opened, but streaming didn't start",
-    description: error || "Open Live Stream Settings to check the stream.",
+    description: error || "Open NDI / Live Stream Settings to check the stream.",
     icon: "i-bx-info-circle",
     color: "amber",
   })
@@ -2198,11 +2225,14 @@ onMounted(async () => {
 
     try {
       const advert = await fetchActiveAdvert()
-      if (!advert || hasAdvertBeenShown(advert._id)) return
+      if (!advert || getShownAdvertIds().includes(advert._id)) return
 
       showAdvertModal.value = true
       markAdvertAsShown(advert._id)
-      usePosthogCapture("ADVERT_MODAL_OPENED")
+      usePosthogCapture("ADVERT_MODAL_OPENED", {
+        advertId: advert._id,
+        targeted: !!advert.targeted,
+      })
     } catch (error) {
       console.warn("Unable to load the active advert:", error)
     }

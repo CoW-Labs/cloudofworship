@@ -4,13 +4,16 @@ import { useAppStore } from "~/store/app"
 import {
   completeWhenSaved,
   describeFinish,
+  finishReply,
+  streamReplyText,
   withTimeout,
   readPillarStream,
   slidesToAdd,
+  slidesToSwap,
   type PillarEvent,
+  type PillarPhoto,
   type PillarPreview,
   type PillarQuestion,
-  type PillarSlideToAdd,
 } from "~/utils/pillar"
 
 /**
@@ -27,14 +30,15 @@ import {
 type PillarAsk = { askId: string; questions: PillarQuestion[] }
 
 export type PillarChatEntry =
-  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number }
+  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean }
   | { type: "activity"; steps: string[] }
   | { type: "ask"; ask: PillarAsk }
   | { type: "preview"; preview: PillarPreview; applied?: boolean }
 
 export type PillarAddSlidesRequest = {
   slides: ReturnType<typeof slidesToAdd>
-  scheduleId: string
+  /** Song slides already in the schedule that should show a different song. */
+  swaps?: ReturnType<typeof slidesToSwap>
   done: (error?: unknown) => void
 }
 
@@ -43,7 +47,7 @@ export type PillarAddSlidesRequest = {
 // anything, and slides already in the schedule are skipped). Per-device
 // convenience only, so a missing or blocked localStorage just means no resume.
 const PENDING_KEY = "pillar:pending-apply"
-type PendingApply = { draftId: string; version: number; scheduleId?: string; orderSaved?: boolean }
+type PendingApply = { draftId: string; version: number; scheduleId?: string }
 const readPending = (): PendingApply | null => {
   try {
     return JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null")
@@ -64,7 +68,10 @@ const writePending = (value: PendingApply | null) => {
 // editor that isn't there doesn't leave Apply spinning for good.
 const ADD_SLIDES_TIMEOUT_MS = 60_000
 
-export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
+export const usePillar = (
+  scheduleId: Readonly<Ref<string | undefined>>,
+  { onReply }: { onReply?: (text: string) => void } = {}
+) => {
   const config = useRuntimeConfig()
   const { getToken } = useAuthToken()
   const appStore = useAppStore()
@@ -80,38 +87,10 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
   const applying = ref(false)
   const busy = computed(() => streaming.value || applying.value)
   const notice = ref<string | null>(null)
+  /** Pillar refused because the church's plan doesn't include it: the panel offers the upgrade. */
+  const needsUpgrade = ref(false)
   let startRequest: AbortController | undefined
   let streamRequest: AbortController | undefined
-  // Where the reply that is still arriving sits in `entries`. The words come
-  // before the preview card but the transcript reads card first, so anything
-  // added meanwhile goes in above the reply.
-  const draftIndex = ref(-1)
-
-  let replyBuffer: string[] = []
-  let replyFrame: number | undefined
-
-  const stopReplyFrame = () => {
-    if (replyFrame !== undefined) cancelAnimationFrame(replyFrame)
-    replyFrame = undefined
-  }
-
-  const flushReply = () => {
-    stopReplyFrame()
-    const draft = entries.value[draftIndex.value]
-    if (draft?.type === "message" && replyBuffer.length) {
-      draft.text += replyBuffer.join("")
-    }
-    replyBuffer = []
-  }
-
-  const addEntry = (entry: PillarChatEntry) => {
-    if (draftIndex.value === -1) {
-      entries.value.push(entry)
-    } else {
-      entries.value.splice(draftIndex.value, 0, entry)
-      draftIndex.value++
-    }
-  }
 
   const headers = () => ({
     "Content-Type": "application/json",
@@ -133,44 +112,35 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       newSongs: draft.items.filter((item) => item.kind === "newSong").length,
       refreshed,
     })
-    addEntry({ type: "preview", preview: draft })
+    entries.value.push({ type: "preview", preview: draft })
   }
 
   const onEvent = (event: PillarEvent) => {
     switch (event.type) {
       case "progress": {
-        const latest = draftIndex.value === -1 ? entries.value.at(-1) : entries.value[draftIndex.value - 1]
+        const latest = entries.value.at(-1)
         if (latest?.type === "activity") latest.steps.push(event.text)
-        else addEntry({ type: "activity", steps: [event.text] })
+        else entries.value.push({ type: "activity", steps: [event.text] })
         break
       }
       case "ask":
         ask.value = { askId: event.askId, questions: event.questions }
-        addEntry({ type: "ask", ask: ask.value })
+        entries.value.push({ type: "ask", ask: ask.value })
         break
       case "preview":
         showPreview({ draftId: event.draftId, version: event.version, items: event.items })
         break
-      case "messageDelta": {
-        if (draftIndex.value === -1) {
-          entries.value.push({ type: "message", role: "pillar", text: event.text })
-          draftIndex.value = entries.value.length - 1
-        } else {
-          replyBuffer.push(event.text)
-          replyFrame ??= requestAnimationFrame(flushReply)
-        }
+      case "messageDelta":
+        streamReplyText(entries.value, event.text)
         break
-      }
-      case "message": {
-        // The complete reply includes any fragments still waiting for a frame.
-        stopReplyFrame()
-        replyBuffer = []
-        const draft = draftIndex.value === -1 ? undefined : entries.value[draftIndex.value]
-        if (draft?.type === "message") draft.text = event.text
-        else entries.value.push({ type: "message", role: "pillar", text: event.text })
-        draftIndex.value = -1
+      case "message":
+        finishReply(entries.value, event.text)
+        onReply?.(event.text)
         break
-      }
+      case "help":
+        // The PRD's goal: over 90% of how-to questions answered from the help.
+        usePosthogCapture("PILLAR_HOWTO_ASKED", { answered: event.answered })
+        break
       case "error":
         notice.value = event.message
         usePosthogCapture("PILLAR_REPLY_FAILED", { reason: event.code })
@@ -181,9 +151,6 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
   const reset = () => {
     startRequest?.abort()
     streamRequest?.abort()
-    stopReplyFrame()
-    replyBuffer = []
-    draftIndex.value = -1
     starting.value = false
     streaming.value = false
     chatId.value = null
@@ -207,10 +174,12 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       if (request.signal.aborted) return false
       if (status !== 201 || typeof body?.chatId !== "string") {
         notice.value = body?.message ?? "Pillar isn't available right now."
+        needsUpgrade.value = body?.code === "PILLAR_UPGRADE"
         usePosthogCapture("PILLAR_START_FAILED", { reason: body?.code ?? `http_${status}` })
         return false
       }
       chatId.value = body.chatId
+      needsUpgrade.value = false
       entries.value = []
       ask.value = null
       preview.value = null
@@ -231,7 +200,6 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
 
   const stream = async (body: unknown) => {
     const request = (streamRequest = new AbortController())
-    draftIndex.value = -1
     streaming.value = true
     notice.value = null
     try {
@@ -265,21 +233,19 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       }
     } finally {
       if (streamRequest === request) {
-        flushReply()
-        draftIndex.value = -1
         streaming.value = false
         streamRequest = undefined
       }
     }
   }
 
-  /** Sends a typed message, with any pasted text as attachments. */
-  const send = async (text: string, attachments: string[] = []) => {
+  /** Sends a typed message, with any pasted text as attachments and any photos of notes. */
+  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = []) => {
     if (!chatId.value || busy.value || starting.value) return
-    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined })
-    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length })
+    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
+    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
     ask.value = null
-    await stream({ text, attachments })
+    await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) })
   }
 
   /** Sends the buttons the user tapped. */
@@ -294,11 +260,11 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
-  const addSlides = (slides: PillarAddSlidesRequest["slides"], scheduleId: string) =>
+  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = []) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, scheduleId, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -321,14 +287,13 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
 
   const applyDraft = async (draftId: string, version: number, resumed: boolean) => {
     const activeSchedule = scheduleId.value
-    if (!activeSchedule) return
     const activeChat = chatId.value
     const isCurrentChat = () => activeSchedule === scheduleId.value && activeChat === chatId.value
     applying.value = true
     notice.value = null
     usePosthogCapture("PILLAR_APPLY_ATTEMPTED", { resumed })
     try {
-      applyProgress.value = "Saving the songs"
+      applyProgress.value = "Getting everything ready"
       const { status, body } = await post(`/drafts/${draftId}/apply`, { version })
 
       if (status === 404) {
@@ -360,34 +325,11 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
         return
       }
 
-      // A slide kind this build can't make would fail the same way on every
-      // retry, so it isn't kept to finish later: the reason is shown instead.
-      let toAdd: PillarSlideToAdd[]
-      try {
-        toAdd = slidesToAdd(body)
-      } catch (error) {
-        writePending(null)
-        usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "unsupported_slide" })
-        if (isCurrentChat()) notice.value = error instanceof Error ? error.message : "Apply didn't finish."
-        return
-      }
-
-      const previous = readPending()
-      const pending: PendingApply = {
-        draftId,
-        version,
-        scheduleId: activeSchedule,
-        orderSaved: previous?.draftId === draftId && previous.version === version &&
-          previous.scheduleId === activeSchedule && previous.orderSaved,
-      }
-      writePending(pending)
+      writePending({ draftId, version, scheduleId: activeSchedule })
       if (!isCurrentChat()) return
+      applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      if (!pending.orderSaved) {
-        applyProgress.value = "Adding the slides"
-        await addSlides(toAdd, activeSchedule)
-        writePending({ ...pending, orderSaved: true })
-      }
+      await addSlides(slidesToAdd(body), slidesToSwap(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
@@ -397,7 +339,7 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       } else {
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: done.code ?? done.status ?? "finish_failed" })
       }
-      writePending(outcome.keepPending ? { ...pending, orderSaved: false } : null)
+      if (!outcome.keepPending) writePending(null)
       if (!isCurrentChat()) return
       const draft = entries.value.findLast((entry) => entry.type === "preview" && entry.preview.draftId === draftId)
       if (draft?.type === "preview") draft.applied = true
@@ -406,16 +348,25 @@ export const usePillar = (scheduleId: Readonly<Ref<string | undefined>>) => {
       else notice.value = outcome.notice
     } catch {
       usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "error" })
-      if (isCurrentChat()) {
-        notice.value = preview.value?.draftId === draftId
-          ? "Apply didn't finish. Select Apply to try again."
-          : "Apply didn't finish. Reopen Pillar on this schedule to retry."
-      }
+      if (isCurrentChat()) notice.value = "Apply didn't finish. Select Apply to try again."
     } finally {
       applying.value = false
       applyProgress.value = null
     }
   }
 
-  return { chatId, entries, draftIndex, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume }
+  /** Turns a spoken clip into text on the server, for browsers without their own speech recognition. */
+  const dictate = async (clip: Blob): Promise<string> => {
+    const response = await fetch(url("/dictation"), {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": clip.type || "audio/webm" },
+      body: clip,
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(json?.message ?? "Pillar couldn't hear that. Try again, or type it.")
+    usePosthogCapture("PILLAR_DICTATION_TRANSCRIBED", { source: "server" })
+    return String(json.text ?? "")
+  }
+
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate }
 }

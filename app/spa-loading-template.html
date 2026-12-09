@@ -71,7 +71,7 @@
   }
 
   .mark .cut {
-    stroke: var(--boot-bg);
+    stroke: var(--christmas-splash-bg, var(--boot-bg));
     stroke-linecap: butt;
   }
 
@@ -227,21 +227,37 @@
   }
 </style>
 
-<script>
-  ;(function () {
-    // Stamped as early as possible so CoWSplashLogo.vue can resume the splash
-    // from the right frame once Nuxt takes over.
-    window.__cowBootAt = Date.now()
-    try {
-      var mode = localStorage.getItem("nuxt-color-mode")
+<main class="boot" aria-label="Cloud of Worship is loading">
+  <script>
+    ;(function () {
+      // Stamped as early as possible so CoWSplashLogo.vue can resume the splash
+      // from the right frame once Nuxt takes over.
+      window.__cowBootAt = Date.now()
+      var mode
+      var christmasSplash = false
+      try {
+        mode = localStorage.getItem("nuxt-color-mode")
+        christmasSplash = Number(localStorage.getItem("cow:christmas-splash")) > Date.now()
+      } catch (e) {}
+
+      var path = location.pathname.replace(/\/$/, "") || "/"
+      if (christmasSplash && ["/", "/mobile", "/live", "/stage"].includes(path)) {
+        document.currentScript.parentElement.classList.add("christmas-splash-active")
+        if (mode !== "dark" && mode !== "light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches) {
+          mode = "dark"
+        }
+      }
       if (mode === "dark" || mode === "light") {
         document.documentElement.setAttribute("data-boot-theme", mode)
       }
-    } catch (e) {}
-  })()
-</script>
-
-<main class="boot" aria-label="Cloud of Worship is loading">
+    })()
+  </script>
+  <div class="christmas-splash-art" aria-hidden="true" hidden>
+    <div class="christmas-splash-lights"></div>
+    <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+    <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+  </div>
   <svg
     class="mark"
     viewBox="-5.845 3.686 74.04 58.45"
@@ -282,5 +298,5 @@
     </g>
   </svg>
 
-  <div class="bar" aria-hidden="true"><span></span></div>
+  <div class="christmas-splash-progress bar" aria-hidden="true"><span></span></div>
 </main>

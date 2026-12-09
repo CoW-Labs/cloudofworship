@@ -38,11 +38,19 @@
           <BgImageSelection
             background-panel
             hide-upload
-            :value="slide?.background"
-            :value-key="slide?.backgroundImageKey"
+            :value="backgroundValue"
+            :value-key="transparentBackground ? undefined : slide?.backgroundImageKey"
             @select="$emit('select', backgroundTypes.image, $event)"
             @loading-change="$emit('loading-change', $event)"
-          />
+          >
+            <template v-if="canSetTransparency" #first-option="{ cancelSelection }">
+              <TransparentBackgroundOption
+                thumbnail
+                :selected="transparentBackground"
+                @select="selectTransparentBackground(cancelSelection)"
+              />
+            </template>
+          </BgImageSelection>
         </div>
         <FileDropzone
           background-panel
@@ -62,11 +70,19 @@
           <BgVideoSelection
             background-panel
             hide-upload
-            :value="slide?.background"
-            :value-key="slide?.backgroundVideoKey"
+            :value="backgroundValue"
+            :value-key="transparentBackground ? undefined : slide?.backgroundVideoKey"
             @select="$emit('select', backgroundTypes.video, $event)"
             @loading-change="$emit('loading-change', $event)"
-          />
+          >
+            <template v-if="canSetTransparency" #first-option="{ cancelSelection }">
+              <TransparentBackgroundOption
+                thumbnail
+                :selected="transparentBackground"
+                @select="selectTransparentBackground(cancelSelection)"
+              />
+            </template>
+          </BgVideoSelection>
         </div>
         <FileDropzone
           background-panel
@@ -83,22 +99,38 @@
         v-else-if="activeSection === 'colour'"
         background-panel
         class="m-3 md:m-0 md:absolute md:left-3 md:top-9"
-        :value="slide?.background"
+        :value="backgroundValue"
         @select="$emit('select', backgroundTypes.solid, $event.color)"
-      />
+      >
+        <template v-if="canSetTransparency" #first-option>
+          <TransparentBackgroundOption
+            :selected="transparentBackground"
+            @select="selectTransparentBackground()"
+          />
+        </template>
+      </BgColorSelection>
 
       <BgGradientSelection
         v-else-if="activeSection === 'gradient'"
         background-panel
         class="m-3 md:m-0 md:absolute md:left-3 md:top-9"
-        :value="slide?.background"
+        :value="backgroundValue"
         @select="$emit('select', backgroundTypes.gradient, $event.gradient)"
-      />
+      >
+        <template v-if="canSetTransparency" #first-option>
+          <TransparentBackgroundOption
+            :selected="transparentBackground"
+            @select="selectTransparentBackground()"
+          />
+        </template>
+      </BgGradientSelection>
 
       <BgStyle
         v-else
         background-panel
+        :transparent-background="canSetTransparency ? transparentBackground : undefined"
         class="m-3 md:m-0 md:absolute md:left-3 md:right-3 md:top-9"
+        @update:transparent-background="emit('update:transparent-background', $event)"
       />
     </section>
   </div>
@@ -113,6 +145,7 @@ type PanelSize = { width: number; height: number }
 
 const props = defineProps<{
   slide?: Slide
+  showTransparency?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -125,10 +158,24 @@ const emit = defineEmits<{
       | { video: string; key?: string }
   ): void
   (e: "loading-change", loading: boolean): void
+  (e: "update:transparent-background", enabled: boolean): void
   (e: "upload-files", files: File[], kind: "image" | "video"): void
   (e: "resize", size: PanelSize): void
   (e: "close"): void
 }>()
+
+const canSetTransparency = computed(() => props.showTransparency && !!props.slide)
+const transparentBackground = computed(
+  () => canSetTransparency.value && !!props.slide?.slideStyle?.transparentBackground
+)
+const backgroundValue = computed(() =>
+  transparentBackground.value ? undefined : props.slide?.background
+)
+
+const selectTransparentBackground = (cancelSelection?: () => void) => {
+  cancelSelection?.()
+  emit("update:transparent-background", true)
+}
 
 const maxImageSize = computed(() => Infinity)
 const maxVideoSize = computed(() => Infinity)
@@ -160,9 +207,9 @@ const headings: Record<SectionKey, string> = {
 const panelSizes: Record<SectionKey, PanelSize> = {
   image: { width: 753, height: 314 },
   video: { width: 753, height: 314 },
-  colour: { width: 401, height: 200 },
-  gradient: { width: 401, height: 200 },
-  style: { width: 440, height: 192 },
+  colour: { width: 401, height: props.showTransparency ? 234 : 200 },
+  gradient: { width: 401, height: props.showTransparency ? 234 : 200 },
+  style: { width: 440, height: props.showTransparency ? 240 : 192 },
 }
 
 const initialSection = (): SectionKey => {

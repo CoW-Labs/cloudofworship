@@ -37,6 +37,17 @@
             </div>
           </div>
           <div class="flex shrink-0 items-center gap-1">
+            <button
+              v-if="canSpeak"
+              type="button"
+              class="pillar-quiet size-10"
+              :aria-label="readAloud ? 'Stop reading replies aloud' : 'Read replies aloud'"
+              :aria-pressed="readAloud"
+              :title="readAloud ? 'Reading replies aloud' : 'Read replies aloud'"
+              @click="toggleReadAloud"
+            >
+              <UIcon :name="readAloud ? 'i-ph-speaker-high' : 'i-ph-speaker-slash'" class="size-[18px]" aria-hidden="true" />
+            </button>
             <CowButton variant="secondary" size="xs" class="max-sm:size-10 max-sm:justify-center max-sm:!p-0" aria-label="New chat" :disabled="busy || starting || !entries.length" @click="newChat">
               <UIcon name="i-ph-plus" class="size-4" aria-hidden="true" />
               <span class="max-sm:hidden">New chat</span>
@@ -52,7 +63,7 @@
             <div v-if="!entries.length && !applyProgress" class="pillar-welcome mx-auto flex min-h-full w-full max-w-[30rem] flex-col justify-center">
               <div class="mx-auto text-center">
                 <div class="pillar-portrait mx-auto grid place-items-center">
-                  <img :src="greetingMascot" width="136" height="136" alt="Pillar, a lavender column with a cloud emblem" />
+                  <img :src="greetingMascot" width="136" height="136" alt="Pillar, a waving lavender column with a cloud emblem" />
                 </div>
                 <h3 class="pillar-greeting mt-3">{{ greeting }}</h3>
                 <p class="mx-auto mt-2 max-w-[30ch] text-sm leading-relaxed text-[var(--ds-ink-muted)]">
@@ -85,12 +96,16 @@
             >
               <template v-for="(entry, index) in entries" :key="index">
                 <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry flex justify-end">
-                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-neutral-800 px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
                     <span class="sr-only">You</span>
                     <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
                     <p v-if="entry.attachments" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text }">
                       <UIcon name="i-ph-paperclip" class="size-4 shrink-0" aria-hidden="true" />
                       {{ entry.attachments }} pasted {{ entry.attachments === 1 ? "text" : "texts" }}
+                    </p>
+                    <p v-if="entry.photos" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments }">
+                      <UIcon name="i-ph-image" class="size-4 shrink-0" aria-hidden="true" />
+                      {{ entry.photos }} {{ entry.photos === 1 ? "photo" : "photos" }} of notes
                     </p>
                   </div>
                 </div>
@@ -101,8 +116,16 @@
                   </span>
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
-                    <p v-if="index === draftIndex" class="mt-1 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ entry.text }}</p>
-                    <PillarMarkdown v-else :text="entry.text" class="mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]" />
+                    <div class="mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                      <p v-for="(line, lineIndex) in replyLines(entry.text)" :key="lineIndex" :class="line.parts.length ? (line.bullet ? 'pl-4 -indent-3' : '') : 'h-3'">
+                        <template v-if="line.bullet">•&nbsp;</template>
+                        <template v-for="(part, partIndex) in line.parts" :key="partIndex">
+                          <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2">{{ part.text }}</a>
+                          <strong v-else-if="part.bold" class="font-semibold">{{ part.text }}</strong>
+                          <template v-else>{{ part.text }}</template>
+                        </template>
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -117,26 +140,26 @@
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="Pillar" />
                   </span>
-                <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] p-3.5 dark:bg-[var(--ds-night-card)]">
+                <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] border border-neutral-200 bg-neutral-50 p-3.5 dark:border-neutral-700 dark:bg-neutral-900">
                   <div class="flex items-center gap-2 text-xs font-semibold text-[var(--ds-ink-muted)]">
                     <UIcon name="i-ph-question" class="size-[18px]" aria-hidden="true" />
                     {{ ask?.askId === entry.ask.askId ? "Pillar needs a detail" : "Pillar’s question" }}
                   </div>
                   <fieldset v-for="question in entry.ask.questions" :key="question.id" :disabled="busy || starting">
                     <legend class="text-sm font-medium [overflow-wrap:anywhere]">{{ question.question }}</legend>
-                    <div v-if="ask?.askId === entry.ask.askId" class="mt-2 overflow-hidden rounded-xl bg-[var(--ds-surface)]">
+                    <div v-if="ask?.askId === entry.ask.askId" class="mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-[var(--ds-surface)] dark:border-neutral-700">
                       <ActionCard
                         v-for="option in question.options"
                         :key="option.id"
                         :action="{ name: option.label, desc: '', icon: 'i-ph-check-circle', action: '' }"
                         :icon-override="question.kind === 'duplicate' || /song|version/i.test(question.question) ? SongsIcon : undefined"
                         :selected="choices[question.id] === option.id"
-                        :class="{ 'bg-primary-100 dark:bg-[var(--ds-brand-soft)]': choices[question.id] === option.id }"
+                        :class="{ 'bg-primary-100 dark:bg-primary-900': choices[question.id] === option.id }"
                         compact
                         @select="choices[question.id] = option.id"
                       >
                         <template v-if="choices[question.id] === option.id" #actions>
-                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-[var(--ds-brand-text)]" aria-hidden="true" />
+                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-primary-200" aria-hidden="true" />
                         </template>
                       </ActionCard>
                     </div>
@@ -144,7 +167,7 @@
                   <button
                     v-if="ask?.askId === entry.ask.askId"
                     type="button"
-                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-[var(--ds-surface-raised)] dark:disabled:text-[var(--ds-ink-muted)]"
+                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
                     :disabled="!allAnswered || busy || starting"
                     @click="sendAnswer"
                   >
@@ -176,14 +199,12 @@
                 <span class="pillar-avatar size-8">
                   <img :src="mascot" width="27" height="27" alt="Pillar" />
                 </span>
-                <p v-if="applyProgress" class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]" role="status">
-                  <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
-                  {{ applyProgress }}
-                </p>
-                <div v-else class="pillar-typing" role="status">
-                  <span v-for="dot in 3" :key="dot" class="pillar-typing-dot" aria-hidden="true"></span>
-                  <span class="sr-only">Waiting for Pillar</span>
-                </div>
+                <p class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]"
+                role="status"
+                >
+                <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
+                {{ applyProgress || "Waiting for Pillar" }}
+              </p>
               </div>
             </div>
           </div>
@@ -197,7 +218,8 @@
           <div v-if="notice" class="pillar-notice mb-2.5 flex items-start gap-2 rounded-xl px-3 py-2 text-xs" role="alert">
             <UIcon name="i-ph-warning-circle" class="size-4 shrink-0" aria-hidden="true" />
             <p class="flex-1">{{ notice }}</p>
-            <button v-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
+            <button v-if="needsUpgrade" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="showUpgrade">See plans</button>
+            <button v-else-if="!chatId && !starting" type="button" class="shrink-0 font-semibold underline underline-offset-2" @click="connect">Try again</button>
           </div>
           <form class="pillar-composer" @submit.prevent="sendMessage">
             <div v-if="attachments.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
@@ -205,6 +227,15 @@
                 <UIcon name="i-ph-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
                 Pasted text {{ index + 1 }} ({{ attachment.length.toLocaleString() }})
                 <button type="button" class="pillar-quiet size-7" :aria-label="'Remove pasted text ' + (index + 1)" @click="attachments.splice(index, 1)">
+                  <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            </div>
+            <div v-if="photos.length" class="flex flex-wrap gap-1.5 px-2 pt-2">
+              <span v-for="(photo, index) in photos" :key="photo.preview" class="pillar-attachment flex items-center gap-1 rounded-full pl-1 text-xs">
+                <img :src="photo.preview" alt="" class="size-6 rounded-full object-cover" />
+                Page {{ index + 1 }}
+                <button type="button" class="pillar-quiet size-7" :aria-label="'Remove page ' + (index + 1)" @click="removePhoto(index)">
                   <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
                 </button>
               </span>
@@ -228,8 +259,37 @@
               </span>
             </Transition>
             </div>
-            <div class="flex min-h-10 items-center justify-end px-2 pb-2">
-              <CowButton type="submit" size="sm" flat class="!size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
+            <div class="flex min-h-10 items-center justify-between px-2 pb-2">
+              <input ref="photoInput" type="file" accept="image/*" multiple class="hidden" @change="onPhotosPicked" />
+              <button
+                type="button"
+                class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
+                :disabled="!chatId || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
+                aria-label="Add photos of notes"
+                title="Add photos of notes to turn into slides"
+                @click="photoInput?.click()"
+              >
+                <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-camera'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
+                <span class="max-sm:sr-only">Notes</span>
+              </button>
+              <button
+                v-if="dictation.supported"
+                type="button"
+                class="pillar-quiet mr-auto grid size-10 place-items-center rounded-full"
+                :class="{ 'text-[var(--ds-coral)]': dictation.listening.value }"
+                :disabled="!chatId || busy || dictation.transcribing.value"
+                :aria-label="dictation.listening.value ? 'Stop speaking' : 'Speak to Pillar'"
+                :aria-pressed="dictation.listening.value"
+                @click="toggleDictation"
+              >
+                <UIcon
+                  :name="dictation.transcribing.value ? 'i-ph-spinner-gap' : dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'"
+                  class="size-5"
+                  :class="{ 'animate-pulse': dictation.listening.value, 'animate-spin': dictation.transcribing.value }"
+                  aria-hidden="true"
+                />
+              </button>
+              <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
             </div>
@@ -246,19 +306,19 @@ import { usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
 import type { Emitter } from "mitt"
 import { computed, nextTick, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
+import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
-import { splitPaste } from "~/utils/pillar"
+import imageCompression from "browser-image-compression"
+import { joinDictation, MAX_PHOTOS, photoFromDataUrl, replyLines, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
-import PillarMarkdown from "./PillarMarkdown.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 
 const MAX_MESSAGE_CHARS = 2000
 const MAX_ATTACHMENTS = 3
 const mascot = "/images/pillar-mascot.svg"
-const mascotAnimations = ["greeting", "idle", "thinking", "celebrate"] as const
 const greetings = [
   "Let’s prepare together.",
   "What are we planning?",
@@ -273,11 +333,17 @@ const greetings = [
 const suggestions = [
   { title: "Add a song", prompt: "Add Way Maker after the welcome", icon: "i-ph-music-notes-fill", color: "pillar-suggestion-songs", attach: false },
   { title: "Paste song lyrics", prompt: "Create a song from these lyrics", icon: "i-ph-clipboard-text-fill", color: "pillar-suggestion-lyrics", attach: true },
+  { title: "Build a service", prompt: "Build Sunday after the welcome: 2 praise songs, 1 worship song, Psalm 23, then the sermon, with interludes", icon: "i-ph-list-plus-fill", color: "pillar-suggestion-songs", attach: false },
+  { title: "Ask how to", prompt: "How do I go live?", icon: "i-ph-question-fill", color: "pillar-suggestion-lyrics", attach: false },
 ]
 const composerSuggestions = [
   "Add Way Maker after the welcome",
   "Add a song to the end of the service",
   "Create a song from my lyrics",
+  "Add Psalm 23 after the sermon",
+  "Replace songs we sang in the last 3 weeks",
+  "Add a 5-minute countdown at the start",
+  "How do I go live?",
 ]
 
 const appStore = useAppStore()
@@ -286,8 +352,36 @@ const { isEnabled: enabled } = useFeatureFlags("pillar")
 const schedule = computed(() => appStore.currentState.activeSchedule)
 const scheduleId = computed(() => schedule.value?._id)
 const scheduleName = computed(() => schedule.value?.name || "Current schedule")
-const { chatId, entries, draftIndex, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume } =
-  usePillar(scheduleId)
+// Reading replies aloud, with the device's own voice. Remembered per device;
+// storage may be unavailable, which just means it starts off.
+const READ_ALOUD_KEY = "pillar:read-aloud"
+const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window
+const readAloud = ref(false)
+try {
+  readAloud.value = canSpeak && localStorage.getItem(READ_ALOUD_KEY) === "on"
+} catch {
+  // No storage: stays off.
+}
+const speak = (text: string) => {
+  if (!canSpeak || !readAloud.value) return
+  const words = speakableText(text)
+  if (!words) return
+  window.speechSynthesis.cancel()
+  window.speechSynthesis.speak(new SpeechSynthesisUtterance(words))
+}
+const toggleReadAloud = () => {
+  readAloud.value = !readAloud.value
+  if (!readAloud.value) window.speechSynthesis.cancel()
+  try {
+    localStorage.setItem(READ_ALOUD_KEY, readAloud.value ? "on" : "off")
+  } catch {
+    // No storage: the choice lasts until the panel closes.
+  }
+  usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
+}
+
+const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate } =
+  usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
 const route = useRoute()
@@ -318,14 +412,16 @@ const openSchedulePicker = () => {
   emitter?.emit("open-schedule-modal")
 }
 const greetingCount = ref(0)
-const greetingAnimation = ref<(typeof mascotAnimations)[number]>(mascotAnimations[0])
 const reducedMotion = usePreferredReducedMotion()
 // A fresh image URL restarts the SVG when the panel reopens.
 const greetingMascot = computed(() => reducedMotion.value === "reduce"
   ? mascot
-  : `${mascot}?open=${greetingCount.value}#${greetingAnimation.value}`)
+  : `${mascot}?open=${greetingCount.value}#greeting`)
 const draft = ref("")
 const attachments = ref<string[]>([])
+const photos = ref<(PillarPhoto & { preview: string })[]>([])
+const photoInput = ref<HTMLInputElement>()
+const preparingPhotos = ref(false)
 const attachNextPaste = ref(false)
 const choices = ref<Record<string, string>>({})
 const composer = ref<HTMLTextAreaElement>()
@@ -334,21 +430,14 @@ const suggestionIndex = ref(0)
 let suggestionTimer: ReturnType<typeof setInterval> | undefined
 const scroller = ref<HTMLElement>()
 const transcript = ref<HTMLElement>()
-// Same follow-latest pattern as the sermon transcript: the transcript follows
-// the newest text while you are at the bottom, scrolling up means you are
-// reading so following stops, and the jump button (or reaching the bottom
-// again) brings it back.
-const BOTTOM_THRESHOLD_PX = 32
-const followLatest = ref(true)
-const showJump = computed(() => !followLatest.value)
-let lastScrollTop = 0
-let followFrame = 0
+const showJump = ref(false)
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
-const canSend = computed(() => !!chatId.value && !starting.value && !busy.value && !!(draft.value.trim() || attachments.value.length))
+const canSend = computed(
+  () => !!chatId.value && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length)
+)
 const waitingForReply = computed(() => {
   const latest = entries.value.at(-1)
-  return streaming.value && !notice.value &&
-    (latest?.type === "activity" || (latest?.type === "message" && latest.role === "user"))
+  return streaming.value && !notice.value && latest?.type === "message" && latest.role === "user"
 })
 const showAvatar = (index: number) => {
   const next = entries.value[index + 1]
@@ -358,48 +447,22 @@ const showAvatar = (index: number) => {
 
 const updateScrollPosition = () => {
   const el = scroller.value
-  if (!el || el.clientHeight === 0) return
-  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  if (distanceFromBottom <= BOTTOM_THRESHOLD_PX) {
-    followLatest.value = true
-  } else if (el.scrollTop < lastScrollTop) {
-    // Moving up and away from the bottom. Text growing the page never lowers
-    // scrollTop, so only a real scroll up lands here.
-    followLatest.value = false
-  }
-  lastScrollTop = el.scrollTop
+  if (el) showJump.value = el.scrollHeight - el.scrollTop - el.clientHeight > 72
 }
 
 const scrollToLatest = () => {
   const el = scroller.value
-  if (!el) return
-  el.scrollTop = el.scrollHeight
-  lastScrollTop = el.scrollTop
-}
-
-// Reply words arrive many times a second, so the jump is batched to one per
-// frame and only made while following.
-const followTranscript = () => {
-  if (!followLatest.value || followFrame) return
-  followFrame = requestAnimationFrame(() => {
-    followFrame = 0
-    if (followLatest.value) scrollToLatest()
-  })
+  if (el) el.scrollTop = el.scrollHeight
 }
 
 const jumpToLatest = async () => {
-  followLatest.value = true
+  showJump.value = false
   await nextTick()
   scrollToLatest()
 }
 
-useResizeObserver(transcript, followTranscript)
-watch(() => {
-  const latest = entries.value.at(-1)
-  return [entries.value.length, latest?.type === "message" ? latest.text : undefined]
-}, followTranscript, { flush: "post" })
-onScopeDispose(() => {
-  if (followFrame) cancelAnimationFrame(followFrame)
+useResizeObserver(transcript, () => {
+  if (!showJump.value) scrollToLatest()
 })
 
 const connect = async () => {
@@ -409,6 +472,7 @@ const connect = async () => {
 const clearComposer = () => {
   draft.value = ""
   attachments.value = []
+  photos.value = []
   attachNextPaste.value = false
 }
 
@@ -432,7 +496,6 @@ watch(open, async (isOpen) => {
     }, 5000)
   }
   if (!entries.value.length) chooseGreeting()
-  greetingAnimation.value = mascotAnimations[Math.floor(Math.random() * mascotAnimations.length)]!
   greetingCount.value++
   await jumpToLatest()
   await connect()
@@ -485,12 +548,79 @@ const onPaste = (event: ClipboardEvent) => {
   attachNextPaste.value = false
 }
 
+const readAsDataUrl = (file: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+
+/**
+ * Shrinks each picked photo to a JPEG the model reads well (long edge 1600px,
+ * about half a megabyte), so ten pages fit in one request.
+ */
+const onPhotosPicked = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = ""
+  if (!files.length) return
+  const room = MAX_PHOTOS - photos.value.length
+  if (files.length > room) notice.value = `You can send up to ${MAX_PHOTOS} pages of notes at a time.`
+  preparingPhotos.value = true
+  try {
+    for (const file of files.slice(0, room)) {
+      try {
+        const shrunk = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1600, fileType: "image/jpeg", useWebWorker: true })
+        const dataUrl = await readAsDataUrl(shrunk)
+        const photo = photoFromDataUrl(dataUrl)
+        if (!photo) throw new Error("unreadable")
+        photos.value.push({ ...photo, preview: dataUrl })
+      } catch {
+        notice.value = `“${file.name}” couldn't be read. Try a JPEG or PNG photo.`
+      }
+    }
+    usePosthogCapture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
+  } finally {
+    preparingPhotos.value = false
+  }
+}
+
+const removePhoto = (index: number) => photos.value.splice(index, 1)
+
+/** Pillar is part of Teams: the same upgrade prompt as the rest of the app. */
+const showUpgrade = () => {
+  usePosthogCapture("PILLAR_UPGRADE_CLICKED")
+  useGlobalEmit(appWideActions.showUpgradeModal)
+}
+
+// Spoken words join what was typed before the mic was turned on.
+let typedBeforeDictation = ""
+const dictation = usePillarDictation(
+  (spoken) => {
+    draft.value = joinDictation(typedBeforeDictation, spoken)
+  },
+  { transcribe: dictate }
+)
+watch(dictation.error, (message) => {
+  if (message) notice.value = message
+})
+const toggleDictation = () => {
+  if (!dictation.listening.value) {
+    typedBeforeDictation = draft.value
+    usePosthogCapture("PILLAR_DICTATION_STARTED")
+  }
+  dictation.toggle()
+}
+
 const sendMessage = () => {
   if (!canSend.value) return
+  dictation.stop()
   const text = draft.value.trim()
   const pasted = [...attachments.value]
+  const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
   clearComposer()
-  void send(text, pasted)
+  void send(text, pasted, pages)
   void jumpToLatest()
 }
 
@@ -613,37 +743,6 @@ const applyChanges = () => {
 .pillar-inset { margin-left: var(--ds-space-10); }
 .pillar-user { border-radius: var(--ds-radius-card) var(--ds-radius-card) 6px var(--ds-radius-card); }
 
-.pillar-typing {
-  display: inline-flex;
-  min-height: 36px;
-  align-items: center;
-  gap: 4px;
-  padding: 0 var(--ds-space-4);
-  border-radius: 9999px;
-  /* The same pill as the activity row ("Searching songs"). */
-  background: var(--ds-surface-raised);
-  color: var(--ds-ink-muted);
-}
-:root:not(.dark) .pillar-typing { background: rgb(245 245 245); }
-
-.pillar-typing-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .pillar-typing-dot { animation: pillar-typing-pulse 1.2s ease-in-out infinite; }
-  .pillar-typing-dot:nth-child(2) { animation-delay: 120ms; }
-  .pillar-typing-dot:nth-child(3) { animation-delay: 240ms; }
-}
-
-@keyframes pillar-typing-pulse {
-  0%, 60%, 100% { opacity: 0.55; transform: translateY(0); }
-  30% { opacity: 1; transform: translateY(-3px); }
-}
-
 .pillar-jump {
   background: var(--ds-surface-raised);
   box-shadow: var(--ds-shadow-menu);
@@ -655,11 +754,13 @@ const applyChanges = () => {
 }
 
 .pillar-composer {
+  border: 1px solid var(--ds-line);
   border-radius: var(--ds-radius-ticket);
   background: var(--ds-surface-raised);
   box-shadow: var(--ds-shadow-menu);
 }
 
+.pillar-composer:focus-within { border-color: var(--ds-brand-text); }
 
 .pillar-input {
   display: block;

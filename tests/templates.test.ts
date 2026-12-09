@@ -17,6 +17,7 @@ import {
   showsDesignedBackground,
   slideFromTemplate,
 } from "~/utils/templates/apply"
+import { templateGapColor, templateLowerThirdPalette } from "~/utils/templates/gapFill"
 import { starterTemplates } from "~/utils/templates/starters"
 import {
   isTemplateMotion,
@@ -41,6 +42,47 @@ const base = (over: Partial<Slide> = {}): Slide => ({
 
 const starter = (key: string) =>
   starterTemplates.find((t) => t._id === `starter:${key}`)!
+
+describe("template projection gap color", () => {
+  it("uses Giving's base color for both saved artwork variants", () => {
+    const giving = slideFromTemplate(base(), starter("give"))
+    expect(templateGapColor(giving)).toBe("#e3f5e9")
+    expect(templateGapColor({ ...giving, background: motionBackgroundOf(giving)! })).toBe("#e3f5e9")
+  })
+
+  it.each([
+    ["give", "#e3f5e9"],
+    ["announce", "#fdefd4"],
+    ["verse", "#fbf7ff"],
+  ])("keeps the %s lower third light with dark text", (key, backgroundColor) => {
+    const slide = slideFromTemplate(base(), starter(key))
+    expect(templateLowerThirdPalette(slide)).toEqual({
+      backgroundColor,
+      color: "var(--ds-black)",
+    })
+  })
+
+  it("keeps a dark lower third legible and leaves a transparent one unpainted", () => {
+    const slide = slideFromTemplate(base(), starter("welcome"))
+    expect(templateLowerThirdPalette(slide)).toEqual({
+      backgroundColor: "#0f0a1a",
+      color: "var(--ds-white)",
+    })
+    expect(templateLowerThirdPalette({
+      ...slide,
+      slideStyle: { ...slide.slideStyle, transparentBackground: true },
+    })).toBeUndefined()
+  })
+
+  it("keeps transparent slides and replacement photos clear of the template color", () => {
+    const giving = slideFromTemplate(base(), starter("give"))
+    expect(templateGapColor({
+      ...giving,
+      slideStyle: { ...giving.slideStyle, transparentBackground: true },
+    })).toBeUndefined()
+    expect(templateGapColor({ ...giving, background: "/uploads/our-church.jpg" })).toBeUndefined()
+  })
+})
 
 describe("starter templates", () => {
   it("have unique ids and no removed templates", () => {
@@ -106,7 +148,13 @@ describe("slideFromTemplate", () => {
   it("puts the main words in the content slot a pair shows", () => {
     for (const template of starterTemplates) {
       const slide = slideFromTemplate(base(), template)
-      const main = slide.slideStyle!.textBoxes!.filter((b) => b.source === 1)
+      const boxes = slide.slideStyle!.textBoxes!
+      const coordinates = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) =>
+        [x, y, w, h]
+      expect(boxes.map(coordinates), template.name).toEqual(
+        template.design.boxes.map(coordinates)
+      )
+      const main = boxes.filter((b) => b.source === 1)
       expect(main, template.name).toHaveLength(1)
       expect(main[0].html).toBeUndefined()
       expect(slide.contents[1], template.name).toBe(
@@ -366,9 +414,11 @@ describe("song, hymn and Bible versions", () => {
   it("has a design for every kind of slide with words", () => {
     expect(withLooks.length).toBeGreaterThanOrEqual(12)
     for (const template of withLooks) {
-      expect(template.looks, template.name).toEqual(
-        expect.arrayContaining(template.looks.includes("song") && template.looks.length === 1 ? ["song"] : ["scripture", "song", "text"])
-      )
+      const expectedLooks = template === starter("christmas-lights")
+        ? ["song", "text"]
+        : template.looks.length === 1 ? ["song"] : ["scripture", "song", "text"]
+      expect(template.looks, template.name).toEqual(expect.arrayContaining(expectedLooks))
+      expect(template.looks, template.name).toHaveLength(expectedLooks.length)
       const roles = template.design.boxes.map((b) => b.role)
       expect(roles.filter((r) => r === "body"), template.name).toHaveLength(1)
     }
@@ -416,7 +466,7 @@ describe("template motion", () => {
         expect(isTemplateMotion(template.design.motion), template.name).toBe(true)
     }
     expect(isTemplateMotion("video")).toBe(false)
-    expect(templateMotionKinds).toHaveLength(12)
+    expect(templateMotionKinds).toContain("lights")
   })
 
   it("is copied onto the slide and ends when the background is replaced", () => {

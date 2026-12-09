@@ -28,6 +28,21 @@
       :max="100"
       aria-label="Background brightness"
     />
+
+    <div
+      v-if="transparentBackground !== undefined"
+      class="mt-[19px] flex items-center justify-between gap-3 text-[12px] leading-[17px] text-gray-500 dark:text-[#9BA3B2]"
+    >
+      Transparent background
+      <CowToggle
+        bare
+        label="Transparent background"
+        true-label="On"
+        false-label="Off"
+        :model-value="transparentBackground"
+        @update:model-value="emit('update:transparent-background', $event)"
+      />
+    </div>
   </div>
 
   <div v-else class="bg-style p-4 gap-4 grid grid-cols-1 w-[200px]">
@@ -57,8 +72,16 @@
 <script setup lang="ts">
 import { useAppStore } from "~/store/app"
 
-defineProps<{
-  backgroundPanel?: boolean
+withDefaults(
+  defineProps<{
+    backgroundPanel?: boolean
+    transparentBackground?: boolean
+  }>(),
+  { transparentBackground: undefined }
+)
+
+const emit = defineEmits<{
+  (e: "update:transparent-background", enabled: boolean): void
 }>()
 
 const appStore = useAppStore()

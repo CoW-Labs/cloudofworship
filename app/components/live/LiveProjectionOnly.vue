@@ -11,12 +11,19 @@
       currentState.settings.animations ? transitionDuration : 0
     }s`"
   >
+    <!-- Keep the viewport sized while a template face leaves the transition. -->
     <div
-      class="live-output w-[100%] relative overflow-hidden"
+      class="live-output template-canvas-viewport w-[100%] relative overflow-hidden"
       :class="[
-        hideBackground ? 'bg-transparent' : 'bg-black',
-        embedded ? 'h-full min-h-0' : 'min-h-[220px]',
-        isLivePageFullScreen || embedded
+        transparentViewport ? 'bg-transparent' : 'bg-black',
+        { 'livestream-opaque-viewport': transparentOutput && !transparentViewport },
+        embedded
+          ? 'h-full min-h-0'
+          : [
+              'min-h-[220px]',
+              fullScreen ? 'h-screen' : fullScreenHeight ? 'h-[88vh]' : 'h-full',
+            ],
+        isFullScreenOutput || embedded || transparentOutput
           ? 'rounded-none border-0'
           : 'rounded-2xl border dark:border-none',
       ]"
@@ -27,7 +34,7 @@
       <!-- Kept OUTSIDE the crossfade so the video/audio/iframe refs and their
            playback survive slide changes (seek/play/pause/mute watchers depend
            on stable refs, and re-mounting a video would replay/flash it). -->
-      <div class="absolute inset-0" style="z-index: 1">
+      <div class="absolute inset-0 overflow-hidden" style="z-index: 1">
         <!-- CAMERA FEED -->
         <!-- Follows `displayedSlide` so the camera stays up until the next
              slide is ready (its background image preloaded) and then
@@ -129,7 +136,7 @@
              (`hideBackground`): the element goes, rather than decoding a
              video nobody sees. -->
         <video
-          v-if="fullScreen && !hideBackground"
+          v-if="fullScreen && showVideoBackground"
           ref="video"
           v-show="
             slide?.backgroundType === backgroundTypes.video &&
@@ -167,6 +174,7 @@
               '!object-cover !object-center': fillMedia,
             },
           ]"
+          :style="videoFilterStyle"
           crossorigin="anonymous"
         ></video>
 
@@ -176,6 +184,7 @@
         <video
           v-if="
             !fullScreen &&
+            showVideoBackground &&
             slide?.backgroundType === backgroundTypes.video &&
             (slide?.data as any)?.type !== 'youtube' &&
             (slide?.data as any)?.type !== 'vimeo'
@@ -206,6 +215,7 @@
               '!object-cover !object-center': fillMedia,
             },
           ]"
+          :style="videoFilterStyle"
           crossorigin="anonymous"
         ></video>
       </div>
@@ -220,13 +230,24 @@
           v-if="displayedSlide"
           :key="displayedSlide?.id"
           class="slide-face relative h-full"
-          style="z-index: 2"
+          :class="{ 'template-canvas-frame': showTemplateCanvas }"
+          :style="{
+            zIndex: 2,
+            '--template-gap-color':
+              !hideBackground && showTemplateCanvas
+                ? templateGapColor(displayedSlide)
+                : undefined,
+          }"
         >
           <!-- BACKGROUND (image/solid/gradient, blurred for text slides) -->
           <!-- A camera slide paints none, so the feed below shows through. -->
           <div
-            v-if="displayedSlide?.type !== slideTypes.camera && !hideBackground"
-            class="absolute inset-0 bg-no-repeat"
+            v-if="
+              displayedSlide?.type !== slideTypes.camera &&
+              !hideBackground &&
+              !displayedSlide?.slideStyle?.transparentBackground
+            "
+            class="absolute inset-0 bg-no-repeat template-face-background"
             :class="{
               'h-[100vh] rounded-none border-none min-h-[100%]':
                 fullScreen && !embedded,
@@ -255,7 +276,7 @@
             :style="backgroundStyles"
           ></div>
 
-          <!-- A template's motion, on the projector window only. -->
+          <!-- A template's motion, on the projector and the operator's preview. -->
           <LazyTemplateMotion
             v-if="motionKind && motionKind !== 'reveal'"
             :kind="motionKind"
@@ -263,36 +284,13 @@
             :pulse-at="motionPulse.at"
           />
 
-          <!-- An interlude paints an opaque canvas, so its label has to sit
-               above the content instead of showing through it. -->
-          <div
-            v-if="(!fullScreen && !embedded) || slideLabel"
-            class="overlay-gradient absolute inset-0"
-            :class="labelLayerClass"
-          ></div>
-
-          <div
-            v-if="(!fullScreen && !embedded) || slideLabel"
-            class="heading p-3 absolute inset-0"
-            :class="labelLayerClass"
-          >
-            <h5
-              class="font-semibold text-white overflow-hidden truncate w-48 2xl:w-64"
-            >
-              {{ displayedSlide?.name || "No Live Slide" }}
-            </h5>
-            <LiveSlideIndicator
-              :visible="!!displayedSlide?.name"
-              class="mr-4 mt-4"
-            />
-          </div>
-
           <!-- MAIN FOREGROUND CONTENT -->
           <LiveContent
             ref="liveContent"
             :key="displayedSlide?._id"
             :content-visible="true"
             :slide="displayedSlide"
+            :show-template-boxes="showTemplateCanvas"
             class="slide-text relative z-10"
             :class="[
               embedded
@@ -302,7 +300,7 @@
                 : 'min-h-[220px] rounded-2xl',
               { 'pair-text-shadow': textShadow, 'pair-fit-text': fitText },
             ]"
-            :style="fitStyle"
+            :style="[fitStyle, lowerThirdPalette && { color: lowerThirdPalette.color }]"
             :padding="
               fitText
                 ? FIT_TEXT_PADDING
@@ -355,6 +353,20 @@
         </div>
       </Transition>
       <!-- End of SLIDE FACE -->
+
+      <!-- LIVE indicator: pinned to the output's own top right corner, outside
+           the slide face, so it stays put whatever the slide's canvas, ratio or
+           crossfade. The corner is darkened only as much as it needs to read. -->
+      <div
+        v-if="(!fullScreen && !embedded) || slideLabel"
+        class="live-corner absolute top-0 right-0 pointer-events-none"
+        style="z-index: 20"
+      >
+        <LiveSlideIndicator
+          :visible="!!displayedSlide?.name"
+          class="mr-3 mt-3"
+        />
+      </div>
 
       <OverlaySlideView
         v-if="!hideGlobalLayers"
@@ -455,9 +467,15 @@
 <script setup lang="ts">
 import { useStreamOnAir } from "~/composables/useStreamOnAir"
 import {
+  templateGapColor,
+  templateLowerThirdPalette,
+} from "~/utils/templates/gapFill"
+import "~~/design-system/tokens.css"
+import {
   motionBackgroundOf,
   motionOf,
   showsDesignedBackground,
+  usesTemplateCanvas,
 } from "~/utils/templates/apply"
 import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"
@@ -578,6 +596,8 @@ const props = withDefaults(
      * video), so the slide's words sit straight over what is behind them.
      */
     hideBackground?: boolean
+    /** The livestream browser source passes through a transparent slide. */
+    transparentOutput?: boolean
     /**
      * Slide pairs only. Lay the words out for a short box rather than a whole
      * screen: no window padding, and scaled down until they fit its height.
@@ -736,6 +756,21 @@ onBeforeUnmount(() => {
 // the (image) preload so the incoming background doesn't flash blank mid-fade.
 // Same-slide edits share this object's reactivity and update in place.
 const displayedSlide = ref<Slide | null | undefined>(props.slide)
+const showTemplateCanvas = computed(
+  () => !props.fitText && usesTemplateCanvas(displayedSlide.value)
+)
+const transparentViewport = computed(
+  () =>
+    props.hideBackground ||
+    ((props.transparentOutput || props.embedded) &&
+      !!displayedSlide.value?.slideStyle?.transparentBackground)
+)
+const showVideoBackground = computed(
+  () =>
+    !props.hideBackground &&
+    !props.slide?.slideStyle?.transparentBackground &&
+    !displayedSlide.value?.slideStyle?.transparentBackground
+)
 
 // A pair's frame fills its card, so a camera there covers rather than letter-
 // boxes. A copy for this render only; the slide's own setting is kept.
@@ -937,9 +972,6 @@ const opensCamera = computed(
     (props.cameraMode === "preview" &&
       (!cameraIsExclusive || !!cameraHostFor(cameraData.value)))
 )
-const labelLayerClass = computed(() =>
-  displayedSlide.value?.type === slideTypes.interlude ? "z-20" : "z-10"
-)
 const interludeExit = ref<InterludeExitSignal | null>(null)
 provide(interludeExitKey, interludeExit)
 let slideChangeToken = 0
@@ -961,8 +993,8 @@ const transitionTiming = computed(() => {
     ? { enter: ms + CASCADE_STAGGER_SECONDS * 1000, leave: ms }
     : ms
 })
-const isLivePageFullScreen = computed(
-  () => props.fullScreen && route.path === "/live"
+const isFullScreenOutput = computed(
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 
 // The embedded player's address, worked out once per video and loop setting.
@@ -1007,7 +1039,11 @@ function getEmbedUrl(data: ExternalVideo): string {
 
 // Preload background images so the crossfade doesn't flash a blank background.
 const preloadBackgroundImage = async (slide: Slide): Promise<boolean> => {
-  if (slide?.backgroundType !== backgroundTypes.image || !slide?.background) {
+  if (
+    slide?.backgroundType !== backgroundTypes.image ||
+    !slide?.background ||
+    slide.slideStyle?.transparentBackground
+  ) {
     return true // No image to preload
   }
 
@@ -1157,7 +1193,7 @@ watch(playableVideo, async (next, previous) => {
 useReportMediaPlayback(
   video,
   () => props.slide?.id,
-  () => props.fullScreen && route.path === "/live"
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 useReportExternalPlayback(
   iframe,
@@ -1166,7 +1202,7 @@ useReportExternalPlayback(
     return type === "youtube" || type === "vimeo" ? type : undefined
   },
   () => props.slide?.id,
-  () => props.fullScreen && route.path === "/live"
+  () => props.fullScreen && (route.path === "/live" || route.path === "/ndi-output")
 )
 useFollowMediaPlayback(
   previewVideo,
@@ -1183,26 +1219,52 @@ const computeBackgroundStyles = (slide: Slide): string => {
   ) {
     return useSlideBackground(slide)
   }
-  // "Reduce visual effects" drops the blur, which is a full-screen convolution
-  // on every frame of a video background; the dimming stays.
+  return `${useSlideBackground(slide)}; ${backgroundFilter()}`
+}
+
+// "Reduce visual effects" drops the blur, which is a full-screen convolution
+// on every frame of a video background; the dimming stays.
+const backgroundFilter = (): string => {
   const blur = performanceSettings.value.reduceEffects
     ? ""
     : `blur(${props.slideStyles.blur}px) `
-  return `${useSlideBackground(slide)}; filter: ${blur}brightness(${
-    props.slideStyles.brightness
-  }%);`
+  return `filter: ${blur}brightness(${props.slideStyles.brightness}%);`
 }
 
-// A template's motion runs in the /live window only: cards, thumbnails and the
-// operator's preview show the still background, so a long schedule never has
-// more than one thing moving. "Reduce visual effects" (Lite mode) and turning
-// animations off both freeze it. So does a livestream: the stream captures
-// this window, and a picture that changes every frame costs the encoder far
-// more than a still one between slides.
+// The video background is its own element, so the filter on the background div
+// never reached it. Media and presentation slides play as they are.
+const videoFilterStyle = computed(() => {
+  const slide = props.slide
+  if (
+    !slide ||
+    slide.type === slideTypes.media ||
+    slide.type === slideTypes.presentation ||
+    showsDesignedBackground(slide)
+  ) {
+    return ""
+  }
+  // A blur fades an element's edges to transparent, which shows the black
+  // behind as a border. Scaling up pushes that edge outside the clipped layer.
+  const blurred =
+    !performanceSettings.value.reduceEffects && props.slideStyles.blur > 0
+  return blurred
+    ? `${backgroundFilter()} transform: scale(1.1);`
+    : backgroundFilter()
+})
+
+// A template's motion runs on the projector and in the operator's Live Output
+// preview (which already animates: the live dot, interludes, videos). Cards and
+// thumbnails show the still background, so a long schedule never has more than
+// the live slide moving. "Reduce visual effects" (Lite mode) and turning
+// animations off both freeze it. So does a livestream on the projector: the
+// stream captures that window, and a picture that changes every frame costs
+// the encoder far more than a still one between slides.
 const streamOnAir = useStreamOnAir()
 const motionKind = computed(() =>
-  props.cameraMode === "capture" &&
-  !streamOnAir.value &&
+  !props.fitText &&
+  !displayedSlide.value?.slideStyle?.transparentBackground &&
+  (props.cameraMode === "preview" ||
+    (props.cameraMode === "capture" && !streamOnAir.value)) &&
   !performanceSettings.value.reduceEffects &&
   currentState.value.settings.animations
     ? motionOf(displayedSlide.value)
@@ -1225,9 +1287,22 @@ watch(
   }
 )
 
+// The lower third shows the main words, so use the template's base color
+// without artwork tied to its other text boxes. Captions have no background.
+const lowerThirdPalette = computed(() => {
+  const slide = displayedSlide.value
+  if (!slide || !props.fitText || props.hideBackground) return
+  if (usesTemplateCanvas(slide) && showsDesignedBackground(slide)) {
+    return templateLowerThirdPalette(slide)
+  }
+})
+
 const backgroundStyles = computed(() => {
   const slide = displayedSlide.value
   if (!slide) return ""
+  if (lowerThirdPalette.value) {
+    return { backgroundColor: lowerThirdPalette.value.backgroundColor }
+  }
   // While a template's motion runs it draws its own circles, so the picture
   // behind it is the same art without them.
   const base = motionKind.value ? motionBackgroundOf(slide) : null
@@ -1565,6 +1640,21 @@ const activateFullScreen = async () => {
 </script>
 
 <style scoped>
+/* Bring the black fallback in with the incoming face. Clear it immediately
+   when leaving an opaque face so a stopped background video cannot flash black. */
+.livestream-opaque-viewport {
+  transition: background-color var(--cow-transition-duration, 0s);
+}
+
+.live-corner {
+  width: 11rem;
+  height: 6rem;
+  background: radial-gradient(
+    ellipse at top right,
+    rgba(0, 0, 0, 0.6) 0%,
+    rgba(0, 0, 0, 0) 70%
+  );
+}
 /* Slide pairs only (caption, lower third): the words' measure is capped at a
    share of the box as seen, and centred in it. See measureFit. */
 /* The fit writes trial sizes onto this canvas and reads the layout straight

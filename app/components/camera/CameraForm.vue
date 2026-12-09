@@ -234,7 +234,10 @@ const refresh = async () => {
     cameras.value = await listCameras({ probe: !holdCamera.value })
     // "No camera detected" is a failure to the operator, though nothing threw.
     if (!cameras.value.length && !holdCamera.value) {
-      reportCameraFailure("picker", new CameraStreamError("missing"))
+      reportCameraFailure(
+        "picker",
+        new CameraStreamError("missing", undefined, "no-cameras")
+      )
     }
     // A new slide starts on the first camera rather than an empty preview.
     const first = cameras.value[0]

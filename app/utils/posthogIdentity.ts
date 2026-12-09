@@ -29,6 +29,7 @@ export const identifyPosthogUser = (
     church_id: church?._id,
     signup_date: user.createdAt,
     subscription_plan: church?.subscriptionPlan,
+    is_saturday_church: user.isSaturdayChurch ?? false,
     is_teams: church ? church.subscriptionPlan === "teams" : undefined,
     appVersion,
   }

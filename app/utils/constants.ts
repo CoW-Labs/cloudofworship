@@ -177,7 +177,7 @@ export const quickActionsArr: QuickAction[] = [
     name: "My Library",
     desc: "Save your favorite songs, slides",
     action: appWideActions.newLibrary,
-    meta: "save files images pictures videos songs documents",
+    meta: "save files images pictures videos songs documents personal media",
     type: slideTypes.media,
     tier: "free",
     // type: slideTypes.text
@@ -224,10 +224,20 @@ export const quickActionsArr: QuickAction[] = [
     name: "Slide Templates",
     desc: "Start from a designed slide, or give a verse a new look",
     action: appWideActions.newTemplates,
-    meta: "template preset saved design layout look style poster lower third",
+    meta: "template preset saved design layout look style poster lower third sermon point starting soon announcement",
     tier: "teams",
     // Staff only for now; the flag is targeted in PostHog.
     featureFlag: 'view-slide-templates',
+    newSince: "2026-12-05",
+    intro: {
+      title: "Slide templates",
+      animation: "templates",
+      description: "Start from a designed slide, or give a verse a new look.",
+      points: [
+        { title: "Start from a design", body: "Pick one and type your own words." },
+        { title: "Restyle a verse or song", body: "Open its menu and choose Apply a Template." },
+      ],
+    },
   },
   {
     icon: "i-bx-trash",

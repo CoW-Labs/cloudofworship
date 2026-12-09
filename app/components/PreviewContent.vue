@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownData, planPillarOrder, textSlideContents } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
@@ -282,6 +282,7 @@ import {
 import {
   getAPIErrorMessage,
   getAPIErrorStatus,
+  isConflictError,
   isNetworkError,
   isNotFoundError,
 } from "~/utils/apiErrors"
@@ -396,7 +397,6 @@ const {
 const { gotoVerse } = useSlideNavigation()
 const {
   appendSongToSetlist,
-  appendSongsToSetlist,
   getSetlistData,
   refreshSongSetlistSlide,
   removeSongFromSetlist,
@@ -891,7 +891,7 @@ const duplicatePreviewSlide = (slide: Slide) => {
 
 // Puts a new slide at `at` in the schedule's order (0 is the start), moves the
 // slides after it down one place and renumbers them on the server. Used by
-// duplicate. A slide at or past the end is simply appended.
+// duplicate and by Pillar. A slide at or past the end is simply appended.
 const insertSlideAt = (newSlide: Slide, at: number) => {
   const scheduleSlides = [...slides.value]
   if (at >= scheduleSlides.length) {
@@ -1995,95 +1995,83 @@ emitter.on("new-song", async (data: Song) => {
   }
 })
 
-// Apply builds slides under the server's reserved IDs so a retry can reuse
-// slides already on the schedule and finish saving their order.
-emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, scheduleId, done }: PillarAddSlidesRequest) => {
-  const assertSchedule = () => {
-    if (appStore.currentState.activeSchedule?._id !== scheduleId) {
-      throw new Error("Open the original schedule to finish applying the draft.")
+// Pillar's Apply: the server has claimed and created the songs; the slides are
+// built here with the app's own builders (a setlist the way a template's is)
+// and saved like a song added by hand, under the ids Apply reserved, so a
+// repeated Apply finds them already there.
+/** Builds a slide Pillar describes (not a song) with the app's own builders, like a schedule template does. */
+const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
+  switch (spec.kind) {
+    case "text": {
+      const slide = createTextSlide()
+      slide.layout = slideLayoutTypes.full_text
+      slide.contents = ["", textSlideHtml(spec)]
+      slide.name = slideTitle(spec)
+      return slide
     }
+    case "scripture": {
+      // The church's own Bible version; Pillar only chose the reference.
+      const scripture = await useScripture(spec.ref)
+      if (!scripture) throw new Error(`${spec.label} isn't available in your Bible version.`)
+      return createBibleSlide(scripture)
+    }
+    case "countdown": {
+      const time = countdownTime(spec.minutes)
+      // A countdown's label goes into the slide's HTML as it is, so escape it.
+      return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
+    }
+    case "interlude":
+      return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
   }
+}
+
+const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
+  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
+  if ("song" in toAdd) {
+    const resolved = await useSong({ ...toAdd.song })
+    return createSongSlide(resolved || toAdd.song, "pillar")
+  }
+  const [first, ...rest] = toAdd.songs
+  let setlist = await createSongSetlistSlide(first)
+  for (const song of rest) setlist = (await appendSongToSetlist(setlist, song, { position: "end" })) ?? setlist
+  return setlist
+}
+
+/**
+ * Puts a different song on a song slide that's already in the schedule. The
+ * slide keeps its id, place, background and name (if someone renamed it);
+ * the song, its words and its auto-name change. Saved like any other edit.
+ */
+const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
+  const existing = slides.value.find((slide) => slide.id === slideId)
+  if (!existing) throw new Error("A song slide Pillar was asked to swap is no longer in the schedule.")
+  if (existing.songId === (song._id || song.id)) return
+  const resolved = await useSong({ ...song })
+  const built = createSongSlide(resolved || song, "pillar")
+  onUpdateInactiveSlide({
+    ...existing,
+    songId: built.songId,
+    data: built.data,
+    contents: built.contents,
+    title: built.title,
+    name: existing.customName ? existing.name : built.name,
+    slideStyle: { ...existing.slideStyle, fontSize: built.slideStyle?.fontSize },
+  })
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], done }: PillarAddSlidesRequest) => {
   try {
-    assertSchedule()
-    if (!toAdd.length) {
-      done()
-      return
+    for (const swap of swaps) await swapPillarSong(swap)
+    for (const item of toAdd) {
+      const { slideId, position } = item
+      if (slides.value.some((slide) => slide.id === slideId)) continue
+      const newSlide = await buildPillarSlide(item)
+      newSlide.id = slideId
+      insertSlideAt(newSlide, insertionIndex(slides.value, position))
+      if (savesToLibrary(newSlide)) saveSlide(newSlide)
+      broadcastSlideCreated(newSlide)
     }
-    const builtSlides: Slide[] = []
-    for (const { slideId, song, text, setlist } of toAdd) {
-      assertSchedule()
-      if (appStore.activeSlidesById.has(slideId)) continue
-      let newSlide: Slide
-      if (text?.kind === "countdown") {
-        // Added to the schedule like any slide; unlike the countdown form it
-        // doesn't replace a countdown already there or start counting.
-        newSlide = createCountdownSlide({
-          id: useID(),
-          ...countdownData({ minutes: text.minutes, label: text.label }),
-        })
-      } else if (text?.kind === "interlude") {
-        // The app's default interlude look with Pillar's words on it.
-        const clean = (value: unknown) => (typeof value === "string" ? value.trim() : "")
-        newSlide = createInterludeSlide({
-          ...defaultInterludeData(),
-          heading: clean(text.heading),
-          subtitle: clean(text.subtitle),
-        })
-      } else if (setlist) {
-        // One setlist slide holding every song, in the order Pillar gave them.
-        const empty = await createSongSetlistSlide()
-        const built = await appendSongsToSetlist(empty, setlist, { position: "end" })
-        if (!built) throw new Error("Pillar couldn't build the setlist.")
-        newSlide = built
-      } else if (text) {
-        // A plain text slide, built the way a template's text slide is.
-        const { name, contents } = textSlideContents(text)
-        newSlide = createTextSlide()
-        newSlide.layout = slideLayoutTypes.full_text
-        newSlide.contents = contents
-        newSlide.name = name
-      } else {
-        const resolved = await useSong({ ...song! })
-        newSlide = createSongSlide(resolved || song!, "pillar")
-      }
-      builtSlides.push({ ...newSlide, id: slideId })
-    }
-
-    assertSchedule()
-    const existing = appStore.activeSlidesById
-    const newSlides = builtSlides.filter((slide) => !existing.has(slide.id))
-    const { ordered, firstAffected } = planPillarOrder([...slides.value, ...newSlides], toAdd)
-    const indexed = ordered.map((slide, index) => slide.index === index ? slide : { ...slide, index })
-    const indexedById = new Map(indexed.map((slide) => [slide.id, slide]))
-    const addedSlides = newSlides.map((slide) => indexedById.get(slide.id)!)
-    // Publish one final schedule snapshot instead of rebuilding and writing
-    // the store for each inserted slide.
-    if (firstAffected >= 0) appStore.replaceScheduleActiveSlides(indexed)
-    for (const slide of addedSlides) {
-      recordSlideMembership("Add slide", [slide], true)
-      if (slide.type === slideTypes.song) void saveSlide(slide)
-    }
-    const lastAdded = addedSlides.at(-1)
-    if (lastAdded) {
-      makeSlideActive(lastAdded)
-      if (props.mobile) emit("slide-created")
-      if (addedSlides.some(supportsTextBoxes)) void introduceFreeLayout()
-      void broadcastSlideUpdate("batch-create-slides", { slides: addedSlides })
-    }
-
     await uploadOfflineSlides()
-    assertSchedule()
-    if (toAdd.some(({ slideId }) => !appStore.activeSlidesById.get(slideId)?._id)) {
-      throw new Error("Pillar's slides are still waiting to be saved.")
-    }
-
-    if (firstAffected >= 0) {
-      const affected = new Set(indexed.slice(firstAffected).map((slide) => slide.id))
-      const moved = slides.value.flatMap((slide, index) => affected.has(slide.id) && slide._id
-        ? [{ _id: slide._id, index }]
-        : [])
-      await batchUpdateSlides(moved, { required: true })
-    }
     done()
   } catch (error) {
     done(error)
@@ -2677,27 +2665,23 @@ const mergeSlideIds = (
   })
 }
 
-// Share the upload promise so Apply can wait for a batch already in progress
-// and the follow-up batch containing slides that arrived during it.
-let offlineSlideUpload: Promise<void> | undefined
-let pendingOfflineSlideUpload = false
+// Concurrency guard for uploadOfflineSlides.
+// If a batch upload is already in-flight and new slides arrive, we schedule
+// one more run immediately after the current one finishes rather than dropping them.
+let isUploadingOfflineSlides = false
+let pendingUploadAfterLock = false
 
-const uploadOfflineSlides = () => {
-  if (!online.value) return Promise.resolve()
-  pendingOfflineSlideUpload = true
-  return offlineSlideUpload ??= Promise.resolve().then(async () => {
-    try {
-      while (pendingOfflineSlideUpload && online.value) {
-        pendingOfflineSlideUpload = false
-        await uploadOfflineSlideBatch()
-      }
-    } finally {
-      offlineSlideUpload = undefined
-    }
-  })
-}
+const uploadOfflineSlides = async () => {
+  // Don't attempt upload when offline
+  if (!online.value) return
 
-const uploadOfflineSlideBatch = async () => {
+  // If already uploading, mark that there are new slides waiting and return.
+  // The in-flight call will trigger another run when it finishes.
+  if (isUploadingOfflineSlides) {
+    pendingUploadAfterLock = true
+    return
+  }
+
   // Snapshot offline slides at the moment the lock is acquired so that any
   // slides added while the request is in-flight are picked up on the next run.
   // The batch endpoint creates into the active schedule, so a slide still in
@@ -2721,88 +2705,87 @@ const uploadOfflineSlideBatch = async () => {
   )
   if (offlineSlides.length === 0) return
 
-  const { inserted, duplicateIds } = await batchCreateSlides(offlineSlides)
+  isUploadingOfflineSlides = true
+  pendingUploadAfterLock = false
+  try {
+    const { inserted, duplicateIds } = await batchCreateSlides(offlineSlides)
 
-  // Only proceed if something was actually processed
-  if (inserted.length > 0 || duplicateIds.length > 0) {
-    // Merge _id values back into the offline slides
-    const reconciledSlides = mergeSlideIds(
-      offlineSlides,
-      inserted,
-      duplicateIds
-    )
+    // Only proceed if something was actually processed
+    if (inserted.length > 0 || duplicateIds.length > 0) {
+      // Merge _id values back into the offline slides
+      const reconciledSlides = mergeSlideIds(
+        offlineSlides,
+        inserted,
+        duplicateIds
+      )
 
-    // Only the server _id comes back from the upload. A slide edited while
-    // the request was in flight (a copy renamed straight after duplicating
-    // it) is newer than the snapshot that was sent, so the store keeps that
-    // edit and gains the _id. Writing the snapshot back reverted the grid,
-    // the schedule and, through the selection watcher, the editor, and the
-    // edit was never saved because it was made before the slide had an _id.
-    const currentById = new Map(
-      appStore.activeSlides.map((slide) => [slide.id, slide] as const)
-    )
-    const sentById = new Map(offlineSlides.map((slide) => [slide.id, slide]))
-    const editedDuringUpload = new Set<Slide>()
-    // A slide moved while it uploaded (a second copy made straight after the
-    // first pushes the first down) was created at its old place, and the
-    // reorder that moved it skipped it for having no _id yet. It keeps its
-    // new place here and is renumbered below.
-    const movedDuringUpload: Slide[] = []
-    const savedSlides = reconciledSlides.map((reconciled) => {
-      const current = currentById.get(reconciled.id)
-      const sent = sentById.get(reconciled.id)
-      if (!current || !reconciled._id || current.updatedAt === sent?.updatedAt) {
-        if (!current || !reconciled._id || current.index === sent?.index) return reconciled
-        const moved = { ...reconciled, index: current.index }
-        movedDuringUpload.push(moved)
-        return moved
+      // Only the server _id comes back from the upload. A slide edited while
+      // the request was in flight (a copy renamed straight after duplicating
+      // it) is newer than the snapshot that was sent, so the store keeps that
+      // edit and gains the _id. Writing the snapshot back reverted the grid,
+      // the schedule and, through the selection watcher, the editor, and the
+      // edit was never saved because it was made before the slide had an _id.
+      const currentById = new Map(
+        appStore.activeSlides.map((slide) => [slide.id, slide] as const)
+      )
+      const editedDuringUpload: Slide[] = []
+      const savedSlides = reconciledSlides.map((reconciled) => {
+        const current = currentById.get(reconciled.id)
+        const sent = offlineSlides.find((slide) => slide.id === reconciled.id)
+        if (!current || !reconciled._id || current.updatedAt === sent?.updatedAt) {
+          return reconciled
+        }
+        const merged = { ...current, _id: reconciled._id, rev: reconciled.rev }
+        editedDuringUpload.push(merged)
+        return merged
+      })
+      const savedById = new Map(savedSlides.map((s) => [s.id, s]))
+      appStore.setActiveSlides(
+        appStore.activeSlides.map((slide) => savedById.get(slide.id) ?? slide)
+      )
+      enqueueSlideShadowWrite("reconcile uploaded slides", (repository) =>
+        repository.putSlides(
+          savedSlides.filter((slide) => !editedDuringUpload.includes(slide)),
+          { syncState: "synced" }
+        )
+      )
+      editedDuringUpload.forEach((slide) => {
+        enqueueCoalescedSlideShadowPut(slide, {
+          syncState: "pending",
+          requestResync: needsSlideResync(slide),
+        })
+        scheduleSlideResync()
+        persistSlideOnline(slide, true)
+      })
+
+      // Broadcast newly created slides via WebSocket after successful upload
+      if (inserted.length > 0) {
+        broadcastSlideUpdate("batch-create-slides", {
+          slides: savedSlides,
+        })
       }
-      const merged = { ...current, _id: reconciled._id, rev: reconciled.rev }
-      editedDuringUpload.add(merged)
-      return merged
-    })
-    const savedById = new Map(savedSlides.map((s) => [s.id, s]))
-    appStore.setActiveSlides(
-      appStore.activeSlides.map((slide) => savedById.get(slide.id) ?? slide)
-    )
-    enqueueSlideShadowWrite("reconcile uploaded slides", (repository) =>
-      repository.putSlides(
-        savedSlides.filter((slide) => !editedDuringUpload.has(slide)),
-        { syncState: "synced" }
-      )
-    )
-    editedDuringUpload.forEach((slide) => {
-      enqueueCoalescedSlideShadowPut(slide, {
-        syncState: "pending",
-        requestResync: needsSlideResync(slide),
-      })
-      scheduleSlideResync()
-      persistSlideOnline(slide, true)
-    })
-    if (movedDuringUpload.length && activeScheduleId) {
-      void batchUpdateSlides(movedDuringUpload, { scheduleId: activeScheduleId })
-    }
 
-    // Broadcast newly created slides via WebSocket after successful upload
-    if (inserted.length > 0) {
-      broadcastSlideUpdate("batch-create-slides", {
-        slides: savedSlides,
-      })
+      // Media in a slide created offline is still only on this device, and
+      // the re-upload sweep needs the server id the slide has just gained.
+      if (
+        savedSlides.some(
+          (slide) =>
+            slide._id &&
+            (slide.type === slideTypes.presentation ||
+              slide.type === slideTypes.media)
+        )
+      ) {
+        useCloudUploadRetry()
+          .retryActiveScheduleUploads()
+          .catch((err) => console.error("Cloud upload retry sweep failed:", err))
+      }
     }
-
-    // Media in a slide created offline is still only on this device, and
-    // the re-upload sweep needs the server id the slide has just gained.
-    if (
-      savedSlides.some(
-        (slide) =>
-          slide._id &&
-          (slide.type === slideTypes.presentation ||
-            slide.type === slideTypes.media)
-      )
-    ) {
-      useCloudUploadRetry()
-        .retryActiveScheduleUploads()
-        .catch((err) => console.error("Cloud upload retry sweep failed:", err))
+  } finally {
+    isUploadingOfflineSlides = false
+    // If new slides arrived while the request was in-flight, run again now
+    if (pendingUploadAfterLock) {
+      pendingUploadAfterLock = false
+      uploadOfflineSlides()
     }
   }
 }
@@ -3292,7 +3275,11 @@ const persistSlideOnline = useThrottleFn(
           return data.value
         }
         if (isNotFoundError(error.value)) appStore.removeActiveSlide(slide)
-        else if (!isNetworkError(error.value)) {
+        // A 409 here means another window or teammate saved the slide first.
+        // This write is runtime-only (no draft), so there is nothing of the
+        // operator's to lose, and a real edit is reconciled by the durable
+        // path's conflict dialog instead of a misleading "didn't save" toast.
+        else if (!isNetworkError(error.value) && !isConflictError(error.value)) {
           reportSlideUpdateFailure(slide, error.value, false)
         }
         return null

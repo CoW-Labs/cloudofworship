@@ -8,24 +8,186 @@ import type { Song } from "~/types"
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
 
+/**
+ * A passage's verses ("book:chapter:verses", as Pillar gives it) from a Bible
+ * the device has, through `lookup("book:chapter:verse")`. Null unless every
+ * verse is there.
+ */
+export function versesForRef(ref: string, lookup: (key: string) => string | undefined): { verse: number; text: string }[] | null {
+  const match = /^(\d+):(\d+):(\d+)(?:-(\d+))?$/.exec(ref)
+  if (!match) return null
+  const [, book, chapter, first, last = first] = match
+  const verses: { verse: number; text: string }[] = []
+  for (let verse = Number(first); verse <= Number(last); verse++) {
+    const text = lookup(`${Number(book)}:${Number(chapter)}:${verse}`)
+    if (!text) return null
+    verses.push({ verse, text })
+  }
+  return verses
+}
+
+/** Pillar's reply as it should be read aloud: link text kept, addresses and formatting left out. */
+export function speakableText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/https?:\/\/\S+?(?=[.,;:!?]?(\s|$))/g, "the link")
+    .replace(/[*_`#>]/g, "")
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:[-•]|\d+\.)\s+/, "").trim())
+    .filter(Boolean)
+    // A line ending in its own punctuation ("…these songs:") needs no added full stop.
+    .reduce((spoken, line) => (!spoken ? line : /[.,;:!?]$/.test(spoken) ? `${spoken} ${line}` : `${spoken}. ${line}`), "")
+    .replace(/\.\s*\./g, ".")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+export type ReplyPart = { text: string; bold?: true; href?: string }
+export type ReplyLine = { bullet: boolean; parts: ReplyPart[] }
+
+// A Markdown link to a web address, a bare web address (without the full stop
+// or comma after it), or **bold** text.
+const REPLY_TOKEN = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/\S+?)(?=[.,;:!?)]*(?:\s|$))|\*\*(.+?)\*\*/g
+
+const TRUSTED_LINK_HOSTS = ["cloudofworship.com", "youtube.com", "youtu.be"]
+
+/**
+ * Whether a reply's link may be clickable: only our own site and YouTube (the
+ * help's videos). Text planted in a shared song or a slide name could steer
+ * the model into offering any other link, so those stay plain text, with the
+ * full address shown.
+ */
+export function isTrustedLink(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url)
+    return protocol === "https:" && TRUSTED_LINK_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`))
+  } catch {
+    return false
+  }
+}
+
+const replyParts = (line: string): ReplyPart[] => {
+  const parts: ReplyPart[] = []
+  let last = 0
+  for (const match of line.matchAll(REPLY_TOKEN)) {
+    if (match.index > last) parts.push({ text: line.slice(last, match.index) })
+    const [, linkText, linkHref, bareUrl, bold] = match
+    if (linkText) parts.push(isTrustedLink(linkHref!) ? { text: linkText, href: linkHref } : { text: `${linkText} (${linkHref})` })
+    else if (bareUrl) parts.push(isTrustedLink(bareUrl) ? { text: bareUrl, href: bareUrl } : { text: bareUrl })
+    else parts.push({ text: bold!, bold: true })
+    last = match.index + match[0].length
+  }
+  if (last < line.length) parts.push({ text: line.slice(last) })
+  return parts
+}
+
+/**
+ * A reply as lines of text, bold and links, for the panel to show without
+ * ever treating the reply as HTML. Bullet lines are marked; heading marks
+ * are dropped. Only addresses on our own site and YouTube become links.
+ */
+export function replyLines(text: string): ReplyLine[] {
+  return text.split("\n").map((raw) => {
+    const line = raw.replace(/^#{1,6}\s+/, "")
+    const bullet = /^\s*[-*•]\s+/.test(line)
+    return { bullet, parts: replyParts(bullet ? line.replace(/^\s*[-*•]\s+/, "") : line) }
+  })
+}
+
+/** The first recording type this browser can make that the server takes, or null. */
+export function recordingType(isTypeSupported: (type: string) => boolean): string | null {
+  return ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(isTypeSupported) ?? null
+}
+
+/** Spoken words added after what's already typed in the composer. */
+export function joinDictation(typed: string, spoken: string): string {
+  const words = spoken.trim()
+  if (!words) return typed
+  const before = typed.trimEnd()
+  return before ? `${before} ${words}` : words
+}
+
+/** Pages of notes per message; the API refuses more. */
+export const MAX_PHOTOS = 10
+
+export type PillarPhoto = { mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string }
+
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"]
+
+/** A photo's data URL as the type and bare base64 the API takes, or null if the model can't read it. */
+export function photoFromDataUrl(dataUrl: string): PillarPhoto | null {
+  const match = /^data:([^;,]+);base64,([A-Za-z0-9+/]+=*)$/.exec(dataUrl)
+  if (!match || !PHOTO_TYPES.includes(match[1]!)) return null
+  return { mediaType: match[1] as PillarPhoto["mediaType"], data: match[2]! }
+}
+
 export type PillarPosition = { after: string } | { at: "start" | "end" }
+
+/** A passage's opening verses, shown in the preview before the app fills in the church's own version. */
+export type PillarPassage = { label: string; version: string; verses: { verse: number; text: string }[]; more: number }
+
+/** What the app needs to build a slide that isn't a song. Scripture is a reference ("book:chapter:verses"), never verse text. */
+export type PillarSlideSpec =
+  | { kind: "text"; heading?: string; body?: string }
+  | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
+  | { kind: "countdown"; minutes: number; label: string }
+  | { kind: "interlude"; heading: string; subtitle?: string }
+
+type PlacedLabel = PillarPosition & { label: string }
 
 export type PillarPreviewItem =
   | { opId: string; kind: "newSong"; title: string; artist?: string | null; visibility: "global" | "private"; lyrics: string }
-  | { opId: string; kind: "addSong"; song: { title: string; artist?: string | null; lyrics?: string; partial?: boolean }; position: PillarPosition & { label: string } }
-  | { opId: string; kind: "setlist"; slideId?: string; songs: { title: string; artist?: string | null; lyrics?: string; partial?: boolean }[]; position: PillarPosition & { label: string } }
-  | PillarSlideItem
+  | { opId: string; kind: "addSong"; song: PillarPreviewSong; position: PlacedLabel }
+  | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PlacedLabel }
+  | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
+  | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
 
-/**
- * A slide that isn't a song (a text slide so far). The server may add kinds the
- * panel doesn't know yet, so every reader must cope with an unknown `slide.kind`.
- */
-export type PillarSlideItem = {
-  opId: string
-  kind: "slide"
-  slideId?: string
-  slide: { kind: string; heading?: string; [key: string]: unknown }
-  position: PillarPosition & { label: string }
+export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?: string; partial?: boolean; isNew?: boolean }
+
+/** The title and subtitle of a preview item's card. */
+export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
+  if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
+  if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
+  if (item.kind === "slide") return { name: slideTitle(item.slide), desc: `${SLIDE_ACTIONS[item.slide.kind]} · ${item.position.label}` }
+  const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
+  return { name, desc: `Add to schedule · ${item.position.label}` }
+}
+
+const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
+  text: "Add text slide",
+  scripture: "Add scripture",
+  countdown: "Add countdown",
+  interlude: "Add interlude",
+}
+
+const firstWords = (text: string, count = 6) => {
+  const words = text.trim().split(/\s+/)
+  return words.length > count ? `${words.slice(0, count).join(" ")}…` : words.join(" ")
+}
+
+/** A slide's name in the preview: its heading, reference, or the start of its text. */
+export function slideTitle(slide: PillarSlideSpec): string {
+  if (slide.kind === "scripture") return slide.label
+  if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
+  if (slide.kind === "interlude") return slide.heading
+  return slide.heading || firstWords(slide.body ?? "")
+}
+
+/** Text made safe to put inside a slide's HTML. */
+export const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
+
+/** A text slide's heading and body as the slide editor's HTML, like a schedule template's text slide. */
+export function textSlideHtml(slide: Extract<PillarSlideSpec, { kind: "text" }>): string {
+  const heading = slide.heading ? `<h1>${escapeHtml(slide.heading)}</h1>` : ""
+  const body = slide.body ? `<p>${escapeHtml(slide.body).replace(/\n/g, "<br>")}</p>` : ""
+  return heading + body
+}
+
+/** A countdown's length as the HH:MM:SS time countdown slides use. */
+export function countdownTime(minutes: number): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
 }
 
 export type PillarPreview = { draftId: string; version: number; items: PillarPreviewItem[] }
@@ -36,8 +198,42 @@ export type PillarEvent =
   | ({ type: "preview" } & PillarPreview)
   | { type: "messageDelta"; text: string }
   | { type: "message"; text: string; code?: string }
+  | { type: "help"; answered: boolean }
   | { type: "error"; code: string; message: string }
   | { type: "done" }
+
+type ChatEntry = { type: string; role?: string; text?: string; streaming?: boolean }
+
+const isStreamed = (entry: ChatEntry) => entry.type === "message" && entry.role === "pillar" && entry.streaming === true
+
+/**
+ * Adds a piece of Pillar's reply as it's written: onto the bubble being
+ * written, or as a new bubble when something else (an activity step) came in
+ * between. A piece from a later model call starts with a blank line, which a
+ * new bubble doesn't need.
+ */
+export function streamReplyText(entries: ChatEntry[], text: string) {
+  const latest = entries.at(-1)
+  if (latest && isStreamed(latest)) latest.text += text
+  else entries.push({ type: "message", role: "pillar", text: text.replace(/^\n+/, ""), streaming: true })
+}
+
+/**
+ * The whole reply has arrived. If this turn's streamed bubbles already say it,
+ * they stay where they are; otherwise (a refusal, or a reply cut short) they
+ * give way to the whole reply. Only bubbles after the user's last message are
+ * this turn's.
+ */
+export function finishReply(entries: ChatEntry[], text: string) {
+  const turnStart = entries.findLastIndex((entry) => entry.type === "message" && entry.role === "user") + 1
+  const streamed = entries.slice(turnStart).filter(isStreamed)
+  if (streamed.length && streamed.map((entry) => entry.text!.trim()).join("\n\n") === text.trim()) {
+    for (const entry of streamed) delete entry.streaming
+    return
+  }
+  for (const entry of streamed) entries.splice(entries.indexOf(entry), 1)
+  entries.push({ type: "message", role: "pillar", text })
+}
 
 export type PillarQuestion = {
   id: string
@@ -74,134 +270,117 @@ export function createEventStreamReader(onEvent: (event: PillarEvent) => void) {
   }
 }
 
-/** Delivers SSE events in wire order as soon as their bytes arrive. */
+/** Gives coalesced SSE events a chance to render individually in the transcript. */
 export async function readPillarStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: PillarEvent) => void,
   signal: AbortSignal
 ) {
-  if (signal.aborted) return
+  const pending: PillarEvent[] = []
+  const feed = createEventStreamReader((event) => pending.push(event))
   const reader = body.getReader()
   const decoder = new TextDecoder()
-  const feed = createEventStreamReader((event) => {
-    if (!signal.aborted) onEvent(event)
-  })
-  const cancel = () => { void reader.cancel().catch(() => {}) }
-  signal.addEventListener("abort", cancel, { once: true })
+  let lastEventAt = -Infinity
   try {
     while (!signal.aborted) {
       const { value, done } = await reader.read()
-      if (signal.aborted) return
       feed(decoder.decode(value, { stream: !done }))
-      if (done) return
+      for (const event of pending) {
+        if (signal.aborted) return
+        const wait = 45 - (performance.now() - lastEventAt)
+        if (wait > 0 && event.type !== "done") {
+          await new Promise((resolve) => setTimeout(resolve, wait))
+        }
+        if (signal.aborted) return
+        onEvent(event)
+        lastEventAt = performance.now()
+      }
+      pending.length = 0
+      if (done) break
     }
   } finally {
-    signal.removeEventListener("abort", cancel)
+    if (signal.aborted) await reader.cancel().catch(() => {})
     reader.releaseLock()
   }
 }
 
-/** Whether pasted text should become an attachment chip. */
-export const splitPaste = (pasted: string) => ({ attach: [...pasted].length > PASTE_ATTACHMENT_THRESHOLD })
+/** A paste with this many lines or more looks like lyrics, however short. */
+export const PASTE_ATTACHMENT_LINES = 4
+
+/**
+ * Whether pasted text should become an attachment chip. Pillar can only make
+ * a new song from an attachment, so a short song (a chorus, a few lines) has
+ * to become one as well as a long paste.
+ */
+export const splitPaste = (pasted: string) => ({
+  attach:
+    [...pasted].length > PASTE_ATTACHMENT_THRESHOLD ||
+    pasted.split("\n").filter((line) => line.trim()).length >= PASTE_ATTACHMENT_LINES,
+})
+
+/**
+ * Whether a slide Pillar applied should also be saved to the library. Only
+ * songs, as when a song is added by hand (that saves the song). Setlists and
+ * the other slides Pillar makes belong to the schedule alone.
+ */
+export const savesToLibrary = (slide: { type?: string }) => slide.type === "song"
 
 type ApplyResult = {
   songs: Song[]
   slides: (
     | { slideId: string; songId: string; position: PillarPosition }
     | { slideId: string; songIds: string[]; position: PillarPosition }
-    | { slideId: string; slide: PillarSlideItem["slide"]; position: PillarPosition }
+    | { slideId: string; slide: PillarSlideSpec; position: PillarPosition }
+    | { slideId: string; songId: string; replace: true }
   )[]
 }
 
-const escapeHtml = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+/** A reserved slide with what it shows: one song, a setlist's songs in order, or a slide that isn't a song. */
+export type SlideToAdd = { slideId: string; position: PillarPosition } & ({ song: Song } | { songs: Song[] } | { slide: PillarSlideSpec })
 
-/**
- * A text slide's contents: an empty first box and the text box, in the same
- * TipTap HTML the editor writes (a heading, then any body). The text came from
- * the model, so it is escaped rather than trusted as markup.
- */
-export function textSlideContents(slide: { heading?: unknown; body?: unknown; subtitle?: unknown }) {
-  const clean = (value: unknown) => (typeof value === "string" ? value.trim() : "")
-  const heading = clean(slide.heading)
-  const body = clean(slide.body) || clean(slide.subtitle)
-  return {
-    name: heading || body.slice(0, 40) || "Text slide",
-    contents: ["", [heading ? `<h1>${escapeHtml(heading)}</h1>` : "", body ? `<p>${escapeHtml(body).replace(/\n/g, "<br>")}</p>` : ""].join("")],
+/** A song slide already in the schedule, and the song it should show instead. */
+export type SlideToSwap = { slideId: string; song: Song }
+
+const fullSongs = (result: ApplyResult) => {
+  const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
+  return (songId: string) => {
+    const song = songs.get(songId)
+    if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
+    return song
   }
 }
 
-/**
- * A countdown slide's data, in the shape the countdown form makes. The label
- * is shown as HTML on the slide and came from the model, so it is escaped.
- */
-export function countdownData(slide: { minutes?: unknown; label?: unknown }) {
-  const minutes = Math.min(60, Math.max(1, Math.round(Number(slide.minutes)) || 5))
-  const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}:00`
-  return { content: escapeHtml(typeof slide.label === "string" ? slide.label.trim() : ""), time, timeLeft: time }
+/** The song slides Apply asks to swap, each with its full new song. */
+export function slidesToSwap(result: ApplyResult): SlideToSwap[] {
+  const full = fullSongs(result)
+  return result.slides.flatMap((slide) => ("replace" in slide ? [{ slideId: slide.slideId, song: full(slide.songId) }] : []))
 }
-
-/** The non-song slide kinds Apply can build. Any other kind fails Apply with a reason. */
-export const ADDABLE_SLIDE_KINDS = new Set(["text", "interlude", "countdown"])
-
-export type PillarSlideToAdd =
-  | { slideId: string; song: Song; position: PillarPosition; text?: undefined; setlist?: undefined }
-  | { slideId: string; text: PillarSlideItem["slide"]; position: PillarPosition; song?: undefined; setlist?: undefined }
-  | { slideId: string; setlist: Song[]; position: PillarPosition; song?: undefined; text?: undefined }
 
 /**
  * Slides are inserted one at a time, so two slides given the same place (both
- * "after Welcome", both "at the end") would end up in reverse. Each later one
+ * "after Welcome", both "at the start") would end up in reverse. Each later one
  * is chained after the one before it instead, which keeps the order the
  * preview showed.
- *
- * "At the end" means after whatever is last once the earlier changes are in,
- * not after the last slide that was also given "at the end": in Welcome (end),
- * Prayer (after Welcome), Sermon (end), the sermon goes after Prayer. So the
- * run of slides at each end is tracked, and a slide placed right after the
- * last one in that run extends it. The start works the same way.
  */
 export function chainSharedPositions<T extends { slideId: string; position: PillarPosition }>(slides: T[]): T[] {
-  const lastAfter = new Map<string, string>()
-  const lastIn: Record<"start" | "end", string | null> = { start: null, end: null }
+  const lastAt = new Map<string, string>()
   return slides.map((slide) => {
-    let position: PillarPosition = slide.position
-    if ("after" in position) {
-      const previous = lastAfter.get(position.after)
-      lastAfter.set(position.after, slide.slideId)
-      if (previous) position = { after: previous }
-    } else if (lastIn[position.at]) {
-      position = { after: lastIn[position.at]! }
-    }
-    for (const end of ["start", "end"] as const) {
-      const placedHere = "at" in slide.position && slide.position.at === end
-      if (placedHere || ("after" in position && position.after === lastIn[end])) lastIn[end] = slide.slideId
-    }
-    return position === slide.position ? slide : { ...slide, position }
+    const key = "after" in slide.position ? `after:${slide.position.after}` : slide.position.at
+    const previous = lastAt.get(key)
+    lastAt.set(key, slide.slideId)
+    return previous ? { ...slide, position: { after: previous } } : slide
   })
 }
 
-/** Each reserved slide with the full song it shows, in the order Apply gave them. */
-export function slidesToAdd(result: ApplyResult): PillarSlideToAdd[] {
-  const songs = new Map((result.songs ?? []).map((song) => [String(song._id ?? song.id), song]))
+/** Each reserved slide with the full songs it shows, in the order Apply gave them. */
+export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
+  const full = fullSongs(result)
   return chainSharedPositions(
-    result.slides.map((entry): PillarSlideToAdd => {
-      const { slideId, position } = entry
-      if ("slide" in entry) {
-        if (!ADDABLE_SLIDE_KINDS.has(entry.slide.kind)) {
-          throw new Error(`Pillar made a ${entry.slide.kind} slide, which this version of the app can't add yet. Reload the page to update it, then apply again.`)
-        }
-        return { slideId, text: entry.slide, position }
-      }
-      if ("songIds" in entry) {
-        const setlist = entry.songIds.map((id: string) => songs.get(String(id)))
-        const missing = entry.songIds.find((_: string, index: number) => !setlist[index])
-        if (missing !== undefined) throw new Error(`Apply didn't hand back song ${missing}.`)
-        return { slideId, setlist: setlist as Song[], position }
-      }
-      const song = songs.get(entry.songId)
-      if (!song) throw new Error(`Apply didn't hand back song ${entry.songId}.`)
-      return { slideId, song, position }
+    result.slides.flatMap((slide): SlideToAdd[] => {
+      if ("replace" in slide) return []
+      if ("slide" in slide) return [{ slideId: slide.slideId, slide: slide.slide, position: slide.position }]
+      if ("songIds" in slide) return [{ slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }]
+      return [{ slideId: slide.slideId, song: full(slide.songId), position: slide.position }]
     })
   )
 }
@@ -214,28 +393,6 @@ export function insertionIndex(schedule: ReadonlyArray<{ id: string }>, position
   if ("at" in position) return position.at === "start" ? 0 : schedule.length
   const anchor = schedule.findIndex((slide) => slide.id === position.after)
   return anchor === -1 ? schedule.length : anchor + 1
-}
-
-/** Rebuilds the intended order from the current schedule, including on an Apply retry. */
-export function planPillarOrder<T extends { id: string; index?: number }>(
-  schedule: readonly T[],
-  placements: readonly { slideId: string; position: PillarPosition }[],
-) {
-  const placedIds = new Set(placements.map(({ slideId }) => slideId))
-  const byId = new Map(schedule.map((slide) => [slide.id, slide]))
-  const ordered = schedule.filter((slide) => !placedIds.has(slide.id))
-  for (const { slideId, position } of placements) {
-    const slide = byId.get(slideId)
-    if (!slide) throw new Error("A Pillar slide is missing from the schedule.")
-    ordered.splice(insertionIndex(ordered, position), 0, slide)
-  }
-
-  // A retry may already show the intended order locally. Send the affected
-  // suffix again so slides shifted by the insertion also get their server index.
-  const firstAffected = ordered.findIndex((slide, index) =>
-    placedIds.has(slide.id) || slide.id !== schedule[index]?.id || slide.index !== index,
-  )
-  return { ordered, firstAffected }
 }
 
 /**

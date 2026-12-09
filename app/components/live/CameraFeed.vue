@@ -99,6 +99,9 @@ import useCameraStream, {
   cameraErrorState,
   CameraStreamError,
   reportCameraFailure,
+  noteCameraInUse,
+  releaseCameraInUse,
+  type CameraFailureReason,
   type CameraDeviceMatch,
   type CameraErrorState,
   type CameraHandle,
@@ -203,6 +206,42 @@ const { drawing: effectDrawing } = useCameraEffect(
 
 let handle: CameraHandle | null = null
 let token = 0
+let disposed = false
+// This feed's place on a shared "camera in use" toast.
+const inUseOwner = Symbol("camera-feed")
+const clearInUseToast = () => releaseCameraInUse(inUseOwner)
+
+// A failure that has not come back yet, for CAMERA_STREAM_RECOVERED: how long
+// the feed stayed down and how many tries it took. Kept apart from the failure
+// report, which is rate-limited.
+let incident: {
+  at: number
+  state: CameraErrorState
+  reason: CameraFailureReason
+  attempts: number
+} | null = null
+
+const noteFailure = (error: unknown) => {
+  const { state, reason } = reportCameraFailure(props.quality, error, props.data)
+  incident = incident
+    ? { ...incident, state, reason, attempts: incident.attempts + 1 }
+    : { at: Date.now(), state, reason, attempts: 1 }
+  if (props.quality === "preview" && state === "in-use") {
+    noteCameraInUse(inUseOwner, props.data, reason, () => start())
+  }
+}
+
+const noteRecovery = () => {
+  if (!incident) return
+  usePosthogCapture("CAMERA_STREAM_RECOVERED", {
+    source: props.quality,
+    state: incident.state,
+    reason: incident.reason,
+    attempts: incident.attempts,
+    msToRecover: Date.now() - incident.at,
+  })
+  incident = null
+}
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let stopMuteWatch: () => void = () => {}
 
@@ -219,6 +258,7 @@ const clearRetry = () => {
 }
 watch(status, (value) => {
   clearRetry()
+  if (value === "live") clearInUseToast()
   if (
     props.quality === "output" &&
     (value === "in-use" || value === "missing" || value === "error")
@@ -385,7 +425,7 @@ const attach = (next: CameraHandle) => {
     handle = null
     if (videoEl.value) videoEl.value.srcObject = null
     status.value = "missing"
-    reportCameraFailure(props.quality, new CameraStreamError("missing"), props.data)
+    noteFailure(new CameraStreamError("missing", undefined, "track-ended"))
   })
   // Safari's engine (and the macOS app) mutes this page's camera for good when
   // another page opens it. Let go and report it; on the projector the retry
@@ -397,15 +437,17 @@ const attach = (next: CameraHandle) => {
       if (handle !== next) return
       detach()
       status.value = "in-use"
-      reportCameraFailure(props.quality, new CameraStreamError("in-use"), props.data)
+      noteFailure(new CameraStreamError("in-use", undefined, "taken-by-other-page"))
     }
     track.addEventListener("mute", onMute)
     stopMuteWatch = () => track.removeEventListener("mute", onMute)
   }
   status.value = "live"
+  noteRecovery()
 }
 
 const start = async () => {
+  if (disposed) return
   const mine = ++token
   // Whatever retry was waiting, this is it.
   clearRemoteRetry()
@@ -452,7 +494,7 @@ const start = async () => {
     detachRemote()
     if (videoEl.value) videoEl.value.srcObject = null
     status.value = cameraErrorState(error)
-    reportCameraFailure(props.quality, error, props.data)
+    noteFailure(error)
   }
 }
 
@@ -460,6 +502,9 @@ watch(
   () => [props.data?.deviceId, props.data?.deviceLabel],
   () => {
     lastRemoteName = ""
+    clearInUseToast()
+    // A different camera is a new story, not a recovery of the old one.
+    incident = null
     start()
   }
 )
@@ -502,7 +547,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   token += 1
+  clearInUseToast()
   clearRetry()
   clearRemoteRetry()
   stopDeviceWatch()

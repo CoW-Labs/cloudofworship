@@ -329,6 +329,7 @@ const props = defineProps<{
   slide: Slide
   padding: { top: number; right: number; bottom: number; left: number }
   contentVisible: boolean
+  showTemplateBoxes?: boolean
 }>()
 
 const { currentState } = storeToRefs(useAppStore())
@@ -363,10 +364,10 @@ const fullTextLayoutStyle = computed(() => {
 // ── Free-form text boxes ────────────────────────────────────────────────────
 // Placed by fractions of the slide, so one layout fits every screen. Only the
 // slide's saved boxes count: a slide without any renders through its layout.
-// A member of a slide pair is sized by the pair's own caption fit instead, so
-// it ignores its boxes while it is in one.
+// Pair text normally flows to fit its region. Projection can keep the
+// original boxes when it gives a designed template its own widescreen canvas.
 const boxes = computed(() =>
-  props.slide?.livePair ? null : textBoxesOf(props.slide)
+  props.slide?.livePair && !props.showTemplateBoxes ? null : textBoxesOf(props.slide)
 )
 const fitSlot = computed(() => lyricsSlot(props.slide))
 

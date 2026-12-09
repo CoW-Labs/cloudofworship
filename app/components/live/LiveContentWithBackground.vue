@@ -1,6 +1,7 @@
 <template>
   <div
     class="live-output w-[100%] rounded-md absolute inset-0 overflow-hidden border dark:border-primary-900 bg-cover bg-no-repeat transition-all backdrop-blur-0 bg-black"
+    :class="{ 'template-canvas-frame': usesTemplateCanvas(slide) }"
     :style="backgroundStyle"
   >
     <!-- PRESENTATION SLIDE: render the current page as a fullscreen image -->
@@ -11,11 +12,8 @@
       <!-- `object-cover`, not `contain`. This component only ever draws
            thumbnails (DeferredSlidePreview and TemplateCard) — the projector
            goes through LiveProjectionOnly, which keeps `contain` so a deck page
-           is never cropped on screen. Here the box is 3:2 while pages are 16:9
-           or 4:3, so `contain` left black bars that are invisible against the
-           dark schedule row: a deck slide read as a shorter thumbnail than the
-           text and Bible slides around it. Cover matches the `bg-cover` every
-           other slide type already gets in this same component. -->
+           is never cropped on screen. Cover fills the thumbnail for 4:3 and
+           other page sizes. -->
       <img
         v-if="currentPresentationPageUrl"
         :src="currentPresentationPageUrl"
@@ -57,6 +55,7 @@
     <BackgroundVideo
       v-if="
         slide?.backgroundType === backgroundTypes.video &&
+        !slide?.slideStyle?.transparentBackground &&
         (slide?.data as ExternalVideo)?.type !== 'youtube' &&
         (slide?.data as ExternalVideo)?.type !== 'vimeo'
       "
@@ -72,6 +71,7 @@
       :slide="slide"
       :padding="{ top: 0, right: 0, bottom: 0, left: 0 }"
       :style="
+        slide?.slideStyle?.transparentBackground ||
         slide?.type === slideTypes.media ||
         slide?.type === slideTypes.presentation ||
         slide?.type === slideTypes.camera
@@ -83,7 +83,7 @@
 </template>
 
 <script setup lang="ts">
-import { showsDesignedBackground } from "~/utils/templates/apply"
+import { showsDesignedBackground, usesTemplateCanvas } from "~/utils/templates/apply"
 import type { CameraSlideData, Slide, SlideStyle } from "~/types"
 const appMounted = ref<boolean>(false)
 const foregroundContentVisible = ref<boolean>(true)
