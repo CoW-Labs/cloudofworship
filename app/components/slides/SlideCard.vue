@@ -126,7 +126,8 @@
          the name renames the slide, putting the input on its own line and the
          chip on the next. -->
     <div
-      class="texts pointer-events-none absolute top-1 right-2 left-2 z-[6] flex flex-wrap items-start gap-x-2 text-white"
+      class="texts pointer-events-none absolute top-1 right-2 left-2 z-[6] flex items-start gap-x-2 text-white"
+      :class="isRenaming ? 'flex-wrap' : 'flex-nowrap'"
     >
       <input
         v-if="isRenaming"
@@ -145,7 +146,7 @@
       />
       <h4
         v-else
-        class="pointer-events-auto font-medium ws-nowrap mt-2 text-left text-xs"
+        class="pointer-events-auto min-w-0 truncate font-medium ws-nowrap mt-2 text-left text-xs"
         :class="{ 'cursor-text': canRename }"
         @click.stop="onNameClick"
         @dblclick.stop="onCardDoubleClick"
@@ -155,7 +156,7 @@
       <SlideChip
         :slide-type="slide?.type"
         :slide-mode="slide?.slideMode"
-        class="mt-1"
+        class="mt-1 shrink-0"
         dark-mode
       />
     </div>
