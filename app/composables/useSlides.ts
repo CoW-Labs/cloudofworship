@@ -11,9 +11,15 @@ import {
   isNetworkError,
   isNotFoundError,
 } from "~/utils/apiErrors"
+import { createReorderQueue } from "~/utils/reorderQueue"
 
 /** Live slides whose media is being fetched to this device right now. */
 const localizingLiveSlides = new Set<string>()
+
+const reorderQueue = createReorderQueue(async (path, order) => {
+  const { error } = await useAPIFetch(path, { method: 'PUT', body: order })
+  if (error.value) throw error.value
+})
 
 export default function useSlides() {
   const appStore = useAppStore()
@@ -469,66 +475,41 @@ export default function useSlides() {
   /**
    * Save a new slide order online (index only)
    */
-  const batchUpdateSlides = async (slides: Slide[]): Promise<Slide[]> => {
-    if (!online.value) {
-      console.warn('Cannot batch update slides while offline')
-      return []
-    }
+  const batchUpdateSlides = async (
+    slides: Pick<Slide, '_id' | 'index'>[],
+    { required = false, scheduleId = appStore.currentState.activeSchedule?._id } = {},
+  ): Promise<void> => {
+    const order = slides.flatMap(({ _id, index }) =>
+      _id && typeof index === 'number' ? [{ _id, index }] : [],
+    )
+    if (!order.length) return
 
     try {
-      const activeSchedule = appStore.currentState.activeSchedule
-
-      if (!activeSchedule?._id) {
-        throw new Error('No active schedule found')
-      }
+      if (!online.value) throw new Error('The slide order could not be saved while offline.')
+      if (!scheduleId) throw new Error('No active schedule found')
 
       const churchId = getChurchId()
-      if (!churchId) {
-        throw new Error('No church ID available')
-      }
+      if (!churchId) throw new Error('No church ID available')
 
       loading.value = true
-      // Every caller is a reorder, so only the order goes. Sending whole
-      // slides wrote this device's copy of each one over the server's, which
-      // undid a teammate's newer edit and counted as an edit to every slide.
-      const order = slides
-        .filter((slide) => !!slide._id)
-        .map((slide) => ({ _id: slide._id, index: slide.index }))
-      if (!order.length) return []
-      // appStore.setSlidesLoading(true)
-
-      const { data, error } = await useAPIFetch(
-        `/church/${churchId}/schedules/${activeSchedule._id}/slides/batch`,
-        {
-          method: 'PUT',
-          body: order,
-          key: 'batch-update-slides',
-          dedupe: 'defer',
-        }
-      )
-
-      if (error.value) {
-        if (isForbiddenError(error.value)) {
-          showForbiddenToast()
-          return []
-        }
-        throw new Error(getAPIErrorMessage(error.value, 'Failed to update slides'))
-      }
-
+      // An index-only update preserves content edits made by other operators.
+      await reorderQueue(`/church/${churchId}/schedules/${scheduleId}/slides/batch`, order)
       appStore.setLastSynced(new Date().toISOString())
-      return data.value as Slide[]
-    } catch (error: any) {
+    } catch (error) {
+      if (required) throw error
+      if (isForbiddenError(error)) {
+        showForbiddenToast()
+        return
+      }
       console.error('Error batch updating slides:', error)
       toast.add({
         icon: 'i-bx-error',
         title: 'Failed to update slides',
-        description: error.message,
+        description: getAPIErrorMessage(error, 'Failed to update slides'),
         color: 'red',
       })
-      return []
     } finally {
       loading.value = false
-      // appStore.setSlidesLoading(false)
     }
   }
 

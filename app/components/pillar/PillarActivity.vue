@@ -1,16 +1,15 @@
 <template>
   <details class="group text-xs text-[var(--ds-ink-muted)]">
-    <summary class="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-full bg-neutral-100 dark:bg-neutral-800 px-3 py-1.5 hover:bg-neutral-200 dark:hover:bg-neutral-700 [&::-webkit-details-marker]:hidden">
+    <summary class="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-full bg-neutral-100 dark:bg-[var(--ds-surface-raised)] px-3 py-1.5 hover:bg-neutral-200 dark:hover:bg-[var(--ds-brand-soft)] [&::-webkit-details-marker]:hidden">
       <UIcon
-        :name="running ? 'i-ph-spinner-gap' : stepInfo.icon"
+        :name="stepInfo.icon"
         class="size-4 shrink-0"
-        :class="{ 'motion-safe:animate-spin': running }"
         aria-hidden="true"
       />
       <span :role="running ? 'status' : undefined">{{ latest }}</span>
       <UIcon name="i-ph-caret-down" class="size-3 shrink-0 group-open:rotate-180" aria-hidden="true" />
     </summary>
-    <ul aria-label="Pillar activity" class="ml-4 mt-2 space-y-3 border-l border-neutral-200 dark:border-neutral-700 py-1 pl-3">
+    <ul aria-label="Pillar activity" class="ml-4 mt-2 space-y-3 border-l border-neutral-200 dark:border-[var(--ds-graphite)] py-1 pl-3">
       <li v-for="(step, index) in steps" :key="index" class="flex items-start gap-2">
         <UIcon :name="infoFor(step).icon" class="mt-px size-4 shrink-0" aria-hidden="true" />
         <div>

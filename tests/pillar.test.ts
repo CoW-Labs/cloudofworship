@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest"
 import {
   chainSharedPositions,
   completeWhenSaved,
+  countdownData,
   describeFinish,
   createEventStreamReader,
   insertionIndex,
   PASTE_ATTACHMENT_THRESHOLD,
+  planPillarOrder,
   previewSlidesFor,
   readPillarStream,
   slidesToAdd,
@@ -58,11 +60,44 @@ describe("readPillarStream", () => {
     ]
     const body = new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")).body!
     const received: unknown[] = []
-    const stream = readPillarStream(body, (event) => received.push(event), new AbortController().signal)
-
-    await vi.waitFor(() => expect(received).toEqual(events.slice(0, 1)), { interval: 5 })
-    await stream
+    await readPillarStream(body, (event) => received.push(event), new AbortController().signal)
     expect(received).toEqual(events)
+  })
+
+  it("delivers a burst of streamed text without waiting for a timer per fragment", async () => {
+    vi.useFakeTimers()
+    try {
+      const fragments = Array.from({ length: 240 }, (_, index) => ` word${index}`)
+      const wire = fragments.map((text) => `data: ${JSON.stringify({ type: "messageDelta", text })}\n\n`).join("")
+      const bytes = new TextEncoder().encode(wire)
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes)
+          controller.close()
+        },
+      })
+      const received: string[] = []
+      await readPillarStream(body, (event) => {
+        if (event.type === "messageDelta") received.push(event.text)
+      }, new AbortController().signal)
+      expect(received).toEqual(fragments)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("cancels a read waiting for more bytes when the chat is reset", async () => {
+    const request = new AbortController()
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({ cancel })
+    const onEvent = vi.fn()
+    const stream = readPillarStream(body, onEvent, request.signal)
+    request.abort()
+    await stream
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(onEvent).not.toHaveBeenCalled()
+    expect(body.locked).toBe(false)
   })
 
   it("drops buffered events when the active chat is reset", async () => {
@@ -108,6 +143,9 @@ describe("slidesToAdd", () => {
   })
 
   it("refuses a slide whose song Apply didn't hand back", () => {
+    expect(slidesToAdd({ songs: songs as any[], slides: [{ slideId: "sl", songIds: ["song_2", "song_1"], position: { at: "end" } }] } as any)).toEqual([
+      { slideId: "sl", setlist: [songs[1], songs[0]], position: { at: "end" } },
+    ])
     expect(() => slidesToAdd({ songs: [] as any[], slides: [{ slideId: "s", songId: "missing", position: { at: "end" } }] })).toThrow(/missing/)
   })
 })
@@ -131,6 +169,81 @@ describe("chainSharedPositions", () => {
       schedule.splice(insertionIndex(schedule, position), 0, { id: slideId })
     }
     expect(schedule.map((s) => s.id)).toEqual(["w", "a", "b", "s"])
+  })
+
+  it("puts an 'at the end' slide after the slides chained onto the last end slide", () => {
+    // The pastor's order of service: two slides at the end, with others chained between them.
+    const draft = [
+      slide("welcome", { at: "end" }),
+      slide("prayer", { after: "welcome" }),
+      slide("praise", { after: "prayer" }),
+      slide("sermon", { at: "end" }),
+      slide("offering", { after: "sermon" }),
+      slide("benediction", { after: "offering" }),
+    ]
+    let schedule = [{ id: "existing" }]
+    for (const { slideId, position } of chainSharedPositions(draft)) {
+      schedule.splice(insertionIndex(schedule, position), 0, { id: slideId })
+    }
+    expect(schedule.map((s) => s.id)).toEqual(["existing", "welcome", "prayer", "praise", "sermon", "offering", "benediction"])
+  })
+
+  it("does the same at the start", () => {
+    const draft = [slide("countdown", { at: "start" }), slide("welcome", { after: "countdown" }), slide("notice", { at: "start" })]
+    let schedule = [{ id: "existing" }]
+    for (const { slideId, position } of chainSharedPositions(draft)) {
+      schedule.splice(insertionIndex(schedule, position), 0, { id: slideId })
+    }
+    expect(schedule.map((s) => s.id)).toEqual(["countdown", "welcome", "notice", "existing"])
+  })
+
+  it("doesn't extend the end run with a slide placed after an earlier slide", () => {
+    const draft = [slide("a", { at: "end" }), slide("b", { at: "end" }), slide("x", { after: "a" }), slide("c", { at: "end" })]
+    expect(chainSharedPositions(draft).map((s) => s.position)).toEqual([{ at: "end" }, { after: "a" }, { after: "a" }, { after: "b" }])
+  })
+})
+
+describe("countdown slides", () => {
+  it("lets Apply add a countdown, and refuses a kind it can't build with a reason", () => {
+    const countdown = { kind: "countdown", minutes: 5, label: "Service starts in" }
+    expect(slidesToAdd({ songs: [], slides: [{ slideId: "c", slide: countdown, position: { at: "start" } }] })).toEqual([
+      { slideId: "c", text: countdown, position: { at: "start" } },
+    ])
+    expect(() => slidesToAdd({ songs: [], slides: [{ slideId: "q", slide: { kind: "quiz" }, position: { at: "end" } }] })).toThrow(/quiz slide.*Reload/)
+  })
+
+  it("builds the countdown form's data, with the label escaped", () => {
+    expect(countdownData({ minutes: 5, label: " <b>Service</b> starts in " })).toEqual({
+      content: "&lt;b&gt;Service&lt;/b&gt; starts in",
+      time: "00:05:00",
+      timeLeft: "00:05:00",
+    })
+    expect(countdownData({ minutes: 60, label: "" }).time).toBe("01:00:00")
+  })
+})
+
+describe("planPillarOrder", () => {
+  const placements = [{ slideId: "countdown", position: { after: "welcome" } }]
+
+  it("puts a slide back in its requested position after loading a failed reorder", () => {
+    const { ordered, firstAffected } = planPillarOrder([
+      { id: "welcome", index: 0 },
+      { id: "sermon", index: 1 },
+      { id: "countdown", index: 1 },
+    ], placements)
+    expect(ordered.map(({ id }) => id)).toEqual(["welcome", "countdown", "sermon"])
+    expect(firstAffected).toBe(1)
+  })
+
+  it("retries the whole affected suffix when the local schedule is already in order", () => {
+    const schedule = [
+      { id: "welcome", index: 0 },
+      { id: "countdown", index: 1 },
+      { id: "sermon", index: 2 },
+    ]
+    const { ordered, firstAffected } = planPillarOrder(schedule, placements)
+    expect(ordered).toEqual(schedule)
+    expect(ordered.slice(firstAffected).map(({ id }) => id)).toEqual(["countdown", "sermon"])
   })
 })
 

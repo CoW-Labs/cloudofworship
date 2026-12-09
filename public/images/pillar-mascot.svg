@@ -11,7 +11,57 @@
         transform-origin: 105px 183px;
         animation: sway 1.45s ease-in-out;
       }
+      #idle:target ~ #greeting .mascot-body {
+        transform-origin: 160px 306px;
+        animation: breathe 4s ease-in-out infinite;
+      }
+      #idle:target ~ #greeting .eye-art {
+        transform-origin: 160px 155px;
+        animation: blink 4s ease-in-out infinite;
+      }
+      #thinking:target ~ #greeting .mascot-body {
+        transform-origin: 160px 306px;
+        animation: ponder 3s ease-in-out infinite;
+      }
+      #thinking:target ~ #greeting .eyes { animation: look-up 3s ease-in-out infinite; }
+      #thinking:target ~ #greeting .raised-arm {
+        transform-origin: 211px 181px;
+        animation: hold 3s ease-in-out infinite;
+      }
+      #thinking:target ~ #greeting .thought-dots { visibility: visible; }
+      #thinking:target ~ #greeting .thought-dots circle {
+        animation: think-dot 3s ease-in-out infinite;
+        animation-delay: var(--delay, 0s);
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+      #celebrate:target ~ #greeting .mascot-body {
+        transform-origin: 160px 306px;
+        animation: hop 1.65s cubic-bezier(.2,.7,.2,1) both;
+      }
+      #celebrate:target ~ #greeting .raised-arm {
+        transform-origin: 211px 181px;
+        animation: cheer 1.65s ease-in-out both;
+      }
+      #celebrate:target ~ #greeting .resting-arm {
+        transform-origin: 105px 183px;
+        animation: lift-arm 1.65s ease-in-out both;
+      }
+      #celebrate:target ~ #greeting .eye-art {
+        transform-origin: 160px 155px;
+        animation: happy-squint 1.65s ease-in-out both;
+      }
+      #celebrate:target ~ #greeting .celebration { visibility: visible; }
+      #celebrate:target ~ #greeting .celebration path {
+        animation: sparkle 1.15s cubic-bezier(.2,.7,.2,1) both;
+        animation-delay: var(--delay);
+        transform-box: fill-box;
+        transform-origin: center;
+      }
     }
+
+    .thought-dots, .celebration { visibility: hidden; }
+    .thought-dots circle { opacity: 0; }
 
     @keyframes glance {
       0%, 100% { transform: translate(0, 0); }
@@ -29,6 +79,61 @@
       0%, 100% { transform: rotate(0); }
       22%, 54%, 80% { transform: rotate(7deg); }
       37%, 68% { transform: rotate(-3deg); }
+    }
+
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(.988, 1.018); }
+    }
+    @keyframes blink {
+      0%, 46%, 54%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(.09); }
+    }
+    @keyframes ponder {
+      0%, 100% { transform: rotate(0); }
+      24%, 78% { transform: rotate(3deg); }
+    }
+    @keyframes look-up {
+      0%, 100% { transform: translate(0, 0); }
+      20%, 77% { transform: translate(6px, -5px); }
+    }
+    @keyframes hold {
+      0%, 100% { transform: rotate(0); }
+      28%, 78% { transform: rotate(-17deg); }
+    }
+    @keyframes think-dot {
+      0%, 100% { opacity: 0; transform: translateY(3px) scale(.5); }
+      22%, 57% { opacity: 1; transform: translateY(0) scale(1); }
+      78% { opacity: 0; transform: translateY(-4px) scale(.75); }
+    }
+    @keyframes hop {
+      0%, 100% { transform: translateY(0) scale(1); }
+      15% { transform: translateY(0) scale(1.045, .94); }
+      35% { transform: translateY(-12px) rotate(-2deg) scale(.99, 1.015); }
+      53% { transform: translateY(0) rotate(1deg) scale(1.04, .955); }
+      66% { transform: translateY(-5px) scale(.99, 1.01); }
+      83% { transform: translateY(0) scale(1); }
+    }
+    @keyframes cheer {
+      0%, 100% { transform: rotate(0); }
+      34% { transform: rotate(-38deg); }
+      58% { transform: rotate(-14deg); }
+      76% { transform: rotate(5deg); }
+    }
+    @keyframes lift-arm {
+      0%, 100% { transform: rotate(0); }
+      35% { transform: rotate(46deg); }
+      57% { transform: rotate(12deg); }
+    }
+    @keyframes happy-squint {
+      0%, 18%, 62%, 100% { transform: scaleY(1); }
+      39%, 48% { transform: scaleY(.24); }
+    }
+    @keyframes sparkle {
+      0% { opacity: 0; transform: translateY(9px) scale(.25) rotate(-15deg); }
+      30% { opacity: 1; transform: translateY(0) scale(1) rotate(5deg); }
+      64% { opacity: 1; }
+      100% { opacity: 0; transform: translateY(-13px) scale(.35) rotate(18deg); }
     }
   </style>
   <defs>
@@ -53,46 +158,65 @@
     </linearGradient>
   </defs>
 
+  <!-- The URL fragment selects the animation. Keep the artwork shared. -->
+  <g id="idle"/>
+  <g id="thinking"/>
+  <g id="celebrate"/>
   <g id="greeting">
-    <!-- Arms sit behind the fluted shaft. -->
-    <path class="resting-arm" fill="url(#violet)" d="M109 169c-17 2-31 19-35 40-4 22 13 29 26 18 7-6 12-16 20-28z"/>
-    <g class="raised-arm">
-      <path fill="url(#clay)" d="M201 172c10-5 15-16 17-25 2-8 9-13 16-8 3-6 11-7 17-3 12 7 11 21 6 31-7 13-24 22-47 29z"/>
-      <path fill="none" stroke="#f0d7ff" stroke-linecap="round" stroke-opacity=".45" stroke-width="2" d="M240 139c6-2 13 5 14 11"/>
-    </g>
-
-    <!-- The plinth and shaft. -->
-    <path fill="url(#violet)" d="M91 262h137c14 0 22 11 26 21l3 8c3 11-5 16-17 16H80c-12 0-20-5-17-16l3-8c4-10 12-21 25-21z"/>
-    <path fill="url(#violet)" d="M99 248h122c12 0 20 8 23 20 2 7-2 11-10 12H87c-8-1-12-5-10-12 3-12 11-20 22-20z"/>
-    <path fill="url(#clay)" d="M101 96h118l8 153c1 8-12 11-29 11h-76c-17 0-30-3-29-11z"/>
-    <g fill="url(#flute)">
-      <path d="M102 114q4-8 8 0l-5 130q-5 7-8 0z"/>
-      <path d="M120 113c1-13 19-13 19 0l-1 129c0 13-22 13-21 0z"/>
-      <path d="M150 108c0-14 21-14 21 0v138c0 14-21 14-21 0z"/>
-      <path d="M181 113c0-13 18-13 19 0l4 129c1 13-21 13-21 0z"/>
-      <path d="M209 114q4-8 8 0l6 130q-3 7-8 0z"/>
-    </g>
-
-    <!-- The layered capital and raised cloud. -->
-    <path fill="url(#clay)" d="M86 85h148l-6 17c-2 6-8 10-17 11-31 4-71 4-102 0-9-1-15-5-17-11z"/>
-    <path fill="url(#violet)" d="M71 67h177l-5 15c-3 9-11 13-23 14-33 4-87 4-120 0-12-1-20-5-23-14z"/>
-    <path fill="url(#clay)" d="M57 46h206l-9 22c-4 10-13 14-27 14H93c-14 0-23-4-27-14z"/>
-    <path fill="url(#violet)" d="M76 22c38-5 130-5 168 0 19 3 29 13 29 27 0 12-11 17-24 17H71c-13 0-24-5-24-17 0-14 10-24 29-27z"/>
-    <path fill="none" stroke="#f0dbff" stroke-linecap="round" stroke-opacity=".35" stroke-width="2" d="M67 31c23-9 139-11 181-3"/>
-    <path fill="#6a3d99" fill-opacity=".4" d="M146 53a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
-    <path fill="url(#cloud)" d="M146 50a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
-
-    <!-- Face. -->
-    <g class="eyes">
-      <g fill="#46224f">
-        <ellipse cx="132" cy="155" rx="8" ry="11"/>
-        <ellipse cx="189" cy="155" rx="8" ry="11"/>
+    <g class="mascot-body">
+      <!-- Arms sit behind the fluted shaft. -->
+      <path class="resting-arm" fill="url(#violet)" d="M109 169c-17 2-31 19-35 40-4 22 13 29 26 18 7-6 12-16 20-28z"/>
+      <g class="raised-arm">
+        <path fill="url(#clay)" d="M201 172c10-5 15-16 17-25 2-8 9-13 16-8 3-6 11-7 17-3 12 7 11 21 6 31-7 13-24 22-47 29z"/>
+        <path fill="none" stroke="#f0d7ff" stroke-linecap="round" stroke-opacity=".45" stroke-width="2" d="M240 139c6-2 13 5 14 11"/>
       </g>
-      <g fill="#f8e7ff">
-        <circle cx="135" cy="151" r="2.4"/>
-        <circle cx="192" cy="151" r="2.4"/>
+
+      <!-- The plinth and shaft. -->
+      <path fill="url(#violet)" d="M91 262h137c14 0 22 11 26 21l3 8c3 11-5 16-17 16H80c-12 0-20-5-17-16l3-8c4-10 12-21 25-21z"/>
+      <path fill="url(#violet)" d="M99 248h122c12 0 20 8 23 20 2 7-2 11-10 12H87c-8-1-12-5-10-12 3-12 11-20 22-20z"/>
+      <path fill="url(#clay)" d="M101 96h118l8 153c1 8-12 11-29 11h-76c-17 0-30-3-29-11z"/>
+      <g fill="url(#flute)">
+        <path d="M102 114q4-8 8 0l-5 130q-5 7-8 0z"/>
+        <path d="M120 113c1-13 19-13 19 0l-1 129c0 13-22 13-21 0z"/>
+        <path d="M150 108c0-14 21-14 21 0v138c0 14-21 14-21 0z"/>
+        <path d="M181 113c0-13 18-13 19 0l4 129c1 13-21 13-21 0z"/>
+        <path d="M209 114q4-8 8 0l6 130q-3 7-8 0z"/>
       </g>
+
+      <!-- The layered capital and raised cloud. -->
+      <path fill="url(#clay)" d="M86 85h148l-6 17c-2 6-8 10-17 11-31 4-71 4-102 0-9-1-15-5-17-11z"/>
+      <path fill="url(#violet)" d="M71 67h177l-5 15c-3 9-11 13-23 14-33 4-87 4-120 0-12-1-20-5-23-14z"/>
+      <path fill="url(#clay)" d="M57 46h206l-9 22c-4 10-13 14-27 14H93c-14 0-23-4-27-14z"/>
+      <path fill="url(#violet)" d="M76 22c38-5 130-5 168 0 19 3 29 13 29 27 0 12-11 17-24 17H71c-13 0-24-5-24-17 0-14 10-24 29-27z"/>
+      <path fill="none" stroke="#f0dbff" stroke-linecap="round" stroke-opacity=".35" stroke-width="2" d="M67 31c23-9 139-11 181-3"/>
+      <path fill="#6a3d99" fill-opacity=".4" d="M146 53a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
+      <path fill="url(#cloud)" d="M146 50a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
+
+      <!-- Face. -->
+      <g class="eyes">
+        <g class="eye-art">
+          <g fill="#46224f">
+            <ellipse cx="132" cy="155" rx="8" ry="11"/>
+            <ellipse cx="189" cy="155" rx="8" ry="11"/>
+          </g>
+          <g fill="#f8e7ff">
+            <circle cx="135" cy="151" r="2.4"/>
+            <circle cx="192" cy="151" r="2.4"/>
+          </g>
+        </g>
+      </g>
+      <path fill="none" stroke="#512957" stroke-linecap="round" stroke-width="4.5" d="M150 168c5 8 15 8 21 0"/>
     </g>
-    <path fill="none" stroke="#512957" stroke-linecap="round" stroke-width="4.5" d="M150 168c5 8 15 8 21 0"/>
+    <g class="thought-dots" fill="#8a41c9" aria-hidden="true">
+      <circle cx="263" cy="114" r="4"/>
+      <circle cx="279" cy="106" r="5" style="--delay: .16s"/>
+      <circle cx="298" cy="99" r="6" style="--delay: .32s"/>
+    </g>
+    <g class="celebration" aria-hidden="true">
+      <path fill="#a855f7" style="--delay: .24s" d="M39 87Q42 99 53 101Q42 104 39 115Q36 104 25 101Q36 99 39 87Z"/>
+      <path fill="#d8b3f8" style="--delay: .32s" d="M18 123Q20 130 26 131Q20 133 18 140Q16 133 10 131Q16 130 18 123Z"/>
+      <path fill="#a855f7" style="--delay: .22s" d="M288 69Q292 83 305 86Q292 89 288 103Q284 89 271 86Q284 83 288 69Z"/>
+      <path fill="#d8b3f8" style="--delay: .36s" d="M306 111Q308 119 316 121Q308 123 306 131Q304 123 296 121Q304 119 306 111Z"/>
+    </g>
   </g>
 </svg>

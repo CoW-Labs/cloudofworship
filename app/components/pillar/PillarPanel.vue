@@ -52,7 +52,7 @@
             <div v-if="!entries.length && !applyProgress" class="pillar-welcome mx-auto flex min-h-full w-full max-w-[30rem] flex-col justify-center">
               <div class="mx-auto text-center">
                 <div class="pillar-portrait mx-auto grid place-items-center">
-                  <img :src="greetingMascot" width="136" height="136" alt="Pillar, a waving lavender column with a cloud emblem" />
+                  <img :src="greetingMascot" width="136" height="136" alt="Pillar, a lavender column with a cloud emblem" />
                 </div>
                 <h3 class="pillar-greeting mt-3">{{ greeting }}</h3>
                 <p class="mx-auto mt-2 max-w-[30ch] text-sm leading-relaxed text-[var(--ds-ink-muted)]">
@@ -85,7 +85,7 @@
             >
               <template v-for="(entry, index) in entries" :key="index">
                 <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry flex justify-end">
-                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-neutral-800 px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
                     <span class="sr-only">You</span>
                     <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
                     <p v-if="entry.attachments" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text }">
@@ -101,7 +101,8 @@
                   </span>
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
-                    <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ entry.text }}</p>
+                    <p v-if="index === draftIndex" class="mt-1 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{{ entry.text }}</p>
+                    <PillarMarkdown v-else :text="entry.text" class="mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]" />
                   </div>
                 </div>
 
@@ -116,26 +117,26 @@
                   <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
                     <img :src="mascot" width="27" height="27" alt="Pillar" />
                   </span>
-                <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] border border-neutral-200 bg-neutral-50 p-3.5 dark:border-neutral-700 dark:bg-neutral-900">
+                <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] p-3.5 dark:bg-[var(--ds-night-card)]">
                   <div class="flex items-center gap-2 text-xs font-semibold text-[var(--ds-ink-muted)]">
                     <UIcon name="i-ph-question" class="size-[18px]" aria-hidden="true" />
                     {{ ask?.askId === entry.ask.askId ? "Pillar needs a detail" : "Pillar’s question" }}
                   </div>
                   <fieldset v-for="question in entry.ask.questions" :key="question.id" :disabled="busy || starting">
                     <legend class="text-sm font-medium [overflow-wrap:anywhere]">{{ question.question }}</legend>
-                    <div v-if="ask?.askId === entry.ask.askId" class="mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-[var(--ds-surface)] dark:border-neutral-700">
+                    <div v-if="ask?.askId === entry.ask.askId" class="mt-2 overflow-hidden rounded-xl bg-[var(--ds-surface)]">
                       <ActionCard
                         v-for="option in question.options"
                         :key="option.id"
                         :action="{ name: option.label, desc: '', icon: 'i-ph-check-circle', action: '' }"
                         :icon-override="question.kind === 'duplicate' || /song|version/i.test(question.question) ? SongsIcon : undefined"
                         :selected="choices[question.id] === option.id"
-                        :class="{ 'bg-primary-100 dark:bg-primary-900': choices[question.id] === option.id }"
+                        :class="{ 'bg-primary-100 dark:bg-[var(--ds-brand-soft)]': choices[question.id] === option.id }"
                         compact
                         @select="choices[question.id] = option.id"
                       >
                         <template v-if="choices[question.id] === option.id" #actions>
-                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-primary-200" aria-hidden="true" />
+                          <UIcon name="i-ph-check" class="size-4 text-primary-700 dark:text-[var(--ds-brand-text)]" aria-hidden="true" />
                         </template>
                       </ActionCard>
                     </div>
@@ -143,7 +144,7 @@
                   <button
                     v-if="ask?.askId === entry.ask.askId"
                     type="button"
-                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-neutral-800 dark:disabled:text-neutral-400"
+                    class="min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-[var(--ds-surface-raised)] dark:disabled:text-[var(--ds-ink-muted)]"
                     :disabled="!allAnswered || busy || starting"
                     @click="sendAnswer"
                   >
@@ -175,12 +176,14 @@
                 <span class="pillar-avatar size-8">
                   <img :src="mascot" width="27" height="27" alt="Pillar" />
                 </span>
-                <p class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]"
-                role="status"
-                >
-                <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
-                {{ applyProgress || "Waiting for Pillar" }}
-              </p>
+                <p v-if="applyProgress" class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]" role="status">
+                  <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
+                  {{ applyProgress }}
+                </p>
+                <div v-else class="pillar-typing" role="status">
+                  <span v-for="dot in 3" :key="dot" class="pillar-typing-dot" aria-hidden="true"></span>
+                  <span class="sr-only">Waiting for Pillar</span>
+                </div>
               </div>
             </div>
           </div>
@@ -226,7 +229,7 @@
             </Transition>
             </div>
             <div class="flex min-h-10 items-center justify-end px-2 pb-2">
-              <CowButton type="submit" size="sm" class="size-10 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
+              <CowButton type="submit" size="sm" flat class="!size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
             </div>
@@ -248,12 +251,14 @@ import { splitPaste } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
+import PillarMarkdown from "./PillarMarkdown.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 
 const MAX_MESSAGE_CHARS = 2000
 const MAX_ATTACHMENTS = 3
 const mascot = "/images/pillar-mascot.svg"
+const mascotAnimations = ["greeting", "idle", "thinking", "celebrate"] as const
 const greetings = [
   "Let’s prepare together.",
   "What are we planning?",
@@ -281,7 +286,7 @@ const { isEnabled: enabled } = useFeatureFlags("pillar")
 const schedule = computed(() => appStore.currentState.activeSchedule)
 const scheduleId = computed(() => schedule.value?._id)
 const scheduleName = computed(() => schedule.value?.name || "Current schedule")
-const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume } =
+const { chatId, entries, draftIndex, applyProgress, ask, preview, starting, streaming, busy, notice, reset, start, send, answer, apply, resume } =
   usePillar(scheduleId)
 
 const open = ref(false)
@@ -313,11 +318,12 @@ const openSchedulePicker = () => {
   emitter?.emit("open-schedule-modal")
 }
 const greetingCount = ref(0)
+const greetingAnimation = ref<(typeof mascotAnimations)[number]>(mascotAnimations[0])
 const reducedMotion = usePreferredReducedMotion()
 // A fresh image URL restarts the SVG when the panel reopens.
 const greetingMascot = computed(() => reducedMotion.value === "reduce"
   ? mascot
-  : `${mascot}?open=${greetingCount.value}#greeting`)
+  : `${mascot}?open=${greetingCount.value}#${greetingAnimation.value}`)
 const draft = ref("")
 const attachments = ref<string[]>([])
 const attachNextPaste = ref(false)
@@ -328,12 +334,21 @@ const suggestionIndex = ref(0)
 let suggestionTimer: ReturnType<typeof setInterval> | undefined
 const scroller = ref<HTMLElement>()
 const transcript = ref<HTMLElement>()
-const showJump = ref(false)
+// Same follow-latest pattern as the sermon transcript: the transcript follows
+// the newest text while you are at the bottom, scrolling up means you are
+// reading so following stops, and the jump button (or reaching the bottom
+// again) brings it back.
+const BOTTOM_THRESHOLD_PX = 32
+const followLatest = ref(true)
+const showJump = computed(() => !followLatest.value)
+let lastScrollTop = 0
+let followFrame = 0
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
 const canSend = computed(() => !!chatId.value && !starting.value && !busy.value && !!(draft.value.trim() || attachments.value.length))
 const waitingForReply = computed(() => {
   const latest = entries.value.at(-1)
-  return streaming.value && !notice.value && latest?.type === "message" && latest.role === "user"
+  return streaming.value && !notice.value &&
+    (latest?.type === "activity" || (latest?.type === "message" && latest.role === "user"))
 })
 const showAvatar = (index: number) => {
   const next = entries.value[index + 1]
@@ -343,22 +358,48 @@ const showAvatar = (index: number) => {
 
 const updateScrollPosition = () => {
   const el = scroller.value
-  if (el) showJump.value = el.scrollHeight - el.scrollTop - el.clientHeight > 72
+  if (!el || el.clientHeight === 0) return
+  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  if (distanceFromBottom <= BOTTOM_THRESHOLD_PX) {
+    followLatest.value = true
+  } else if (el.scrollTop < lastScrollTop) {
+    // Moving up and away from the bottom. Text growing the page never lowers
+    // scrollTop, so only a real scroll up lands here.
+    followLatest.value = false
+  }
+  lastScrollTop = el.scrollTop
 }
 
 const scrollToLatest = () => {
   const el = scroller.value
-  if (el) el.scrollTop = el.scrollHeight
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+  lastScrollTop = el.scrollTop
+}
+
+// Reply words arrive many times a second, so the jump is batched to one per
+// frame and only made while following.
+const followTranscript = () => {
+  if (!followLatest.value || followFrame) return
+  followFrame = requestAnimationFrame(() => {
+    followFrame = 0
+    if (followLatest.value) scrollToLatest()
+  })
 }
 
 const jumpToLatest = async () => {
-  showJump.value = false
+  followLatest.value = true
   await nextTick()
   scrollToLatest()
 }
 
-useResizeObserver(transcript, () => {
-  if (!showJump.value) scrollToLatest()
+useResizeObserver(transcript, followTranscript)
+watch(() => {
+  const latest = entries.value.at(-1)
+  return [entries.value.length, latest?.type === "message" ? latest.text : undefined]
+}, followTranscript, { flush: "post" })
+onScopeDispose(() => {
+  if (followFrame) cancelAnimationFrame(followFrame)
 })
 
 const connect = async () => {
@@ -391,6 +432,7 @@ watch(open, async (isOpen) => {
     }, 5000)
   }
   if (!entries.value.length) chooseGreeting()
+  greetingAnimation.value = mascotAnimations[Math.floor(Math.random() * mascotAnimations.length)]!
   greetingCount.value++
   await jumpToLatest()
   await connect()
@@ -571,6 +613,37 @@ const applyChanges = () => {
 .pillar-inset { margin-left: var(--ds-space-10); }
 .pillar-user { border-radius: var(--ds-radius-card) var(--ds-radius-card) 6px var(--ds-radius-card); }
 
+.pillar-typing {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--ds-space-4);
+  border-radius: 9999px;
+  /* The same pill as the activity row ("Searching songs"). */
+  background: var(--ds-surface-raised);
+  color: var(--ds-ink-muted);
+}
+:root:not(.dark) .pillar-typing { background: rgb(245 245 245); }
+
+.pillar-typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-typing-dot { animation: pillar-typing-pulse 1.2s ease-in-out infinite; }
+  .pillar-typing-dot:nth-child(2) { animation-delay: 120ms; }
+  .pillar-typing-dot:nth-child(3) { animation-delay: 240ms; }
+}
+
+@keyframes pillar-typing-pulse {
+  0%, 60%, 100% { opacity: 0.55; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+
 .pillar-jump {
   background: var(--ds-surface-raised);
   box-shadow: var(--ds-shadow-menu);
@@ -582,13 +655,11 @@ const applyChanges = () => {
 }
 
 .pillar-composer {
-  border: 1px solid var(--ds-line);
   border-radius: var(--ds-radius-ticket);
   background: var(--ds-surface-raised);
   box-shadow: var(--ds-shadow-menu);
 }
 
-.pillar-composer:focus-within { border-color: var(--ds-brand-text); }
 
 .pillar-input {
   display: block;
