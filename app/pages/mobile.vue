@@ -16,6 +16,21 @@
         @slide-created="onSlideCreated"
       />
 
+      <!-- FIRST RUN: a new signup's first Sunday, over the grid. Only while no
+           tab is open, so the panels it sends them to are the real ones and
+           coming back to the grid is what brings the next step up. -->
+      <Transition name="fade-sm">
+        <div
+          v-if="showFirstRun && activeTab === null"
+          class="absolute inset-x-0 bottom-0 z-10 p-1"
+        >
+          <LazyMobileFirstRun
+            @open-action="openQuickAction"
+            @finish="firstRunClosed = true"
+          />
+        </div>
+      </Transition>
+
       <!-- QUICK ACTIONS: the same pane as the desktop left column, given the
            whole screen. Its own sub-pages (Bible, songs, hymns, media, library,
            templates, countdown, PDF import) already take over the pane on
@@ -149,12 +164,26 @@ const toggleTab = (tab: MobileTab) => {
   activeTab.value = activeTab.value === tab ? null : tab
 }
 
+// The Live tab is the preview of remote control for a Starter church: it sees
+// the screens it could drive. Counted the same way as every other previewable
+// Teams panel. openFeatureOrUpgrade only records the preview here, since the
+// action is previewable; connecting is gated in LiveOutput.
+const { openFeatureOrUpgrade, isTeamsPlan, isPlanKnown } = useSubscription()
+watch(activeTab, (tab) => {
+  // Before the plan loads every church reads as Starter; don't count a Teams
+  // church's cold start as a preview.
+  if (tab === "live" && isPlanKnown.value) {
+    openFeatureOrUpgrade("mobile-remote-control")
+  }
+})
+
 // "Transcribe Sermon" is a Quick Action rather than a bar tab — it is opened
 // once at the start of a sermon, not switched between. The panel it opens is
 // the desktop console's, which on desktop lives in the live column; here it
 // needs the whole screen, so the route takes the action and opens its own tab
 // instead (LiveOutput ignores the event when it is mobile).
 const emitter = useNuxtApp().$emitter as Emitter<any>
+const route = useRoute()
 const transcribeOpened = ref(false)
 const isTranscribing = ref(false)
 const openTranscribe = () => {
@@ -163,6 +192,27 @@ const openTranscribe = () => {
 }
 emitter.on(appWideActions.newTranscribe, openTranscribe)
 onBeforeUnmount(() => emitter.off(appWideActions.newTranscribe, openTranscribe))
+
+// First run on a phone, for a new signup (`?newUser=1` survives the trip from
+// signup and verify). Once started it carries on across reloads until they
+// close it, even after the query is gone.
+const firstRunProgress = useMobileFirstRunProgress()
+const firstRunClosed = ref(false)
+const showFirstRun = computed(
+  () =>
+    !firstRunClosed.value &&
+    !firstRunProgress.value.finished &&
+    (route.query.newUser === "1" || firstRunProgress.value.shown)
+)
+
+// Opens a Quick Actions panel by action name. QuickActions only exists while
+// its tab is open, so the event is sent once it has mounted and is listening.
+const openQuickAction = (action: string, payload?: unknown) => {
+  const wasMounted = activeTab.value === "quick-actions"
+  activeTab.value = "quick-actions"
+  if (wasMounted) emitter.emit(action, payload)
+  else nextTick(() => emitter.emit(action, payload))
+}
 
 // "Edit song in library" on a song (or song-setlist) slide opens the library's
 // add-song form, which lives inside QuickActions. On this route QuickActions
@@ -197,15 +247,18 @@ const onSlideCreated = () => {
   activeTab.value = null
 }
 
-// The middleware gate can only fire once the church has loaded, and on a cold
-// start the route resolves before that. Re-checking here catches the church
-// landing a moment later and moves a Free-plan operator to the upgrade wall
-// rather than leaving them in an app they cannot use.
-const { isTeamsPlan, isPlanKnown, isPaywallEnabled } = useSubscription()
-watch(
-  [isTeamsPlan, isPlanKnown, isPaywallEnabled],
-  ([isTeams, planKnown, paywallEnabled]) => {
-    if (planKnown && !isTeams && paywallEnabled) navigateTo("/mobile-upgrade")
+// One open per page load, sent once the plan is known so the Starter vs Teams
+// breakdown is real rather than the "free" that getCurrentPlan falls back to
+// before the church lands.
+const stopOpenedWatch = watch(
+  isPlanKnown,
+  (known) => {
+    if (!known) return
+    usePosthogCapture("MOBILE_APP_OPENED", {
+      plan: isTeamsPlan.value ? "teams" : "free",
+      newUser: route.query.newUser === "1",
+    })
+    queueMicrotask(() => stopOpenedWatch())
   },
   { immediate: true }
 )

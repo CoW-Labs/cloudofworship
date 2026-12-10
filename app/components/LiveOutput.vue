@@ -85,7 +85,9 @@
               ? targetHost?.deviceLabel
               : hasRemoteTarget
               ? "Slides are paused until that screen reconnects"
-              : "Slides you take live only reach the livestream"
+              : canRemoteControl || !isPlanKnown
+              ? "Slides you take live only reach the livestream"
+              : "Slides you tap show up here only"
           }}
         </span>
       </span>
@@ -101,6 +103,15 @@
         {{ hasRemoteTarget ? "Change" : "Connect" }}
       </CowButton>
     </div>
+
+    <!-- Starter on a phone: the screens list above is the preview, and this
+         says up front that connecting to one is on Teams. -->
+    <CowTeamsPreviewNotice
+      v-if="mobile && isPlanKnown && !canRemoteControl"
+      feature="mobile-remote-control"
+      title="Run the church screen from your phone with Teams."
+      class="shrink-0"
+    />
 
     <div
       v-if="!mobile"
@@ -188,6 +199,7 @@
               variant="ghost"
               color="gray"
               block
+              :disabled="!isPlanKnown"
               @click.stop.prevent="
                 () => {
                   close()
@@ -673,7 +685,15 @@ const { canUseStageStreamLink, isStageLinkCopying, copyStageStreamURL } =
   useStageStreamLink()
 
 const online = useOnline()
-const { hasAccessToFeature } = useSubscription()
+const { hasAccessToFeature, isPlanKnown } = useSubscription()
+
+// Driving another computer's screen from a phone is the Teams part of mobile;
+// everything else on /mobile is open to every plan. The gate itself lives in
+// useLiveOutputControl (connect and every command); this only drives the UI.
+// Until the plan loads the Connect buttons are disabled rather than guessed.
+const canRemoteControl = computed(
+  () => isPlanKnown.value && hasAccessToFeature("mobile-remote-control")
+)
 
 // Vertical resize between the "Live preview" panel and "Slide Schedule".
 // Both heights are fractions of the column, so the schedule keeps a usable
