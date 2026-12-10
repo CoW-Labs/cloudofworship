@@ -248,7 +248,7 @@ canvas{position:absolute;inset:0}
 <section class="scene" id="s9">
   <div class="abs glow"></div>
   <div class="abs c hd" id="t9"></div>
-  <div class="abs c" id="sub9">Know a worship or media team who’d love this? Send them your year.</div>
+  <div class="abs c" id="sub9">If your church ran its Sundays on Cloud of Worship, your year is ready.</div>
   <div id="posters"></div>
 </section>
 
@@ -257,9 +257,9 @@ canvas{position:absolute;inset:0}
   <canvas id="cv10" width="1920" height="1080"></canvas>
   <div class="abs glow"></div>
   <div class="abs c hd" id="t10"></div>
-  <div class="abs c" id="sub10">Your church’s year in Cloud of Worship.</div>
+  <div class="abs c" id="sub10">Your church’s year is ready to watch.</div>
   <div class="abs c" id="url10">selah.cloudofworship.com</div>
-  <div id="cta10">See your year</div>
+  <div id="cta10">Sign in to see your year</div>
   <div class="abs" id="lock"><div class="ph"></div><span id="lockname">Cloud of Worship</span></div>
 </section>
 
@@ -379,11 +379,12 @@ setText($("t8a"), "Every Sunday,", "word")
 const WORD8 = "remembered."
 const S8 = [...WORD8].map(ch => { const s = document.createElement("span"); s.className = "u"; s.textContent = ch; $("t8b").appendChild(s); return s })
 
-setText($("t9"), "Send this to\n[another church.]", "word")
-const POSTERS = [["186", "slides created", "assets/1.jpg", -14, -430, 790], ["42", "days on screen", "assets/4.jpg", 0, 0, 760], ["37", "songs added", "assets/3.jpg", 13, 430, 790]].map(([n, l, img, rot, dx, y], i) => {
+setText($("t9"), "How did your\n[church’s year] go?", "word")
+// Teaser cards: the numbers keep rolling, because the answer is behind the sign-in.
+const POSTERS = [[3, "slides created", "assets/1.jpg", -14, -430, 790], [2, "days on screen", "assets/4.jpg", 0, 0, 760], [2, "songs added", "assets/3.jpg", 13, 430, 790]].map(([n, l, img, rot, dx, y], i) => {
   const el = document.createElement("div"); el.className = "poster"
-  el.innerHTML = `<div class="img" style="background-image:url(${img})"></div><small>A year of Sundays</small><b>${n}</b><i>${l}</i><em>Grace Chapel · 2026</em>`
-  $("posters").appendChild(el); return { el, rot, dx, y, i }
+  el.innerHTML = `<div class="img" style="background-image:url(${img})"></div><small>A year of Sundays</small><b>${"0".repeat(n)}</b><i>${l}</i><em>Your church · 2026</em>`
+  $("posters").appendChild(el); return { el, rot, dx, y, i, digits: n, num: el.querySelector("b") }
 })
 
 setText($("t10"), "Selah [’26]", "char")
@@ -457,7 +458,11 @@ function grain(t) {
 }
 
 // ---------- seek ----------
-window.seek = function (t) {
+// BEAT.pulse is 1 on each beat of the music and decays to 0; render.mjs sets it per frame.
+window.BEAT = { pulse: 0, n: 0 }
+window.seek = function (t, beat) {
+  if (beat) window.BEAT = beat
+  const P = window.BEAT.pulse
   grain(t)
 
   // 1 · night, dither rising, "Somebody counted every Sunday."
@@ -497,9 +502,9 @@ window.seek = function (t) {
     $("crt").style.transform = `translate(${-16 + 960 - 972}px,${-8 + 540 - 560}px) scale(${s})`
     $("crt").style.filter = blurF(dive * 10)
     ;[...document.querySelectorAll("#segs3 .seg")].forEach((sg, i) => sg.setAttribute("opacity", t > 7.3 + i * .11 ? 1 : .1))
-    $("glow3").setAttribute("opacity", (.18 + .14 * Math.sin(t * 2.2)).toFixed(3))
+    $("glow3").setAttribute("opacity", (.16 + .3 * P).toFixed(3))
     $("sweep3").setAttribute("transform", `translate(0 ${100 + ((t * 190) % 900)})`)
-    const ps = t > 9.15 ? (Math.floor((t - 9.15) * 3.2) % 2 === 0 ? 1 : .25) : 0
+    const ps = t > 9.15 ? (window.BEAT.n % 2 === 0 ? 1 : .25) : 0
     $("press3").setAttribute("opacity", t > 10.3 ? 1 : ps)
     const fl = Math.max(0, 1 - Math.abs(t - 11.3) / .32)
     $("flash").style.opacity = fl
@@ -514,7 +519,7 @@ window.seek = function (t) {
     const sc = lerp(1.215, .9, pull) + .015 * Math.sin(t * .8) + push * .14 + leave * .5
     const ry = lerp(0, -4, pull) + lerp(0, 4, push)
     $("win").style.transform = `perspective(2400px) scale(${sc}) rotateY(${ry}deg) rotateX(${lerp(0, 2, pull) - push * 2}deg)`
-    $("winglow").style.opacity = pull * (.8 + .2 * Math.sin(t * 1.5))
+    $("winglow").style.opacity = pull * (.75 + .25 * P)
     // cards
     const toB = eOut(prog(t, 13.35, 13.95)), toC = eOut(prog(t, 15.35, 15.95))
     style($("cA"), { opacity: 1 - toB, filter: blurF(toB * 14), transform: `scale(${1 + toB * .06})` })
@@ -526,7 +531,7 @@ window.seek = function (t) {
     reveal($("yo1"), t, 11.6, { stagger: .03, dur: .7, rise: 60, bounce: true })
     reveal($("yo2"), t, 11.95, { stagger: .05, dur: .8, rise: 90, bounce: true })
     // the bouncing "Sundays" letters keep a little life
-    $("yo2")._spans.forEach((s, i) => { if (t > 12.9) s.style.transform = `translateY(${Math.sin(t * 5 - i * .6) * 6 * clamp((t - 12.9) * 2)}px)` })
+    $("yo2")._spans.forEach((s, i) => { if (t > 12.9) s.style.transform = `translateY(${-P * 14 * (i % 2 ? .6 : 1) * clamp((t - 12.9) * 2)}px)` })
     // B · quiz
     fadeIn($("kB"), t, 13.5, { dur: .5 })
     reveal($("qB"), t, 13.55, { stagger: .05, dur: .7 })
@@ -564,7 +569,7 @@ window.seek = function (t) {
       const spread = 1 + (1 - enter) * .7 + leave * .6 + lt * .02 * S.d
       const x = 960 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 14 * S.d
       const y = 540 + dy * spread - lt * 24 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 10
-      style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${S.d}) rotate(${S.tilt + Math.sin(S.ph + t * .4) * 2}deg)`, filter: `blur(${Math.abs(S.d - 1.05) * 10 + (1 - enter) * 8}px)`, opacity: enter * (1 - leave) })
+      style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${S.d * (1 + P * .04)}) rotate(${S.tilt + Math.sin(S.ph + t * .4) * 2}deg)`, filter: `blur(${Math.abs(S.d - 1.05) * 10 + (1 - enter) * 8}px)`, opacity: enter * (1 - leave) })
     }
     let up = 0
     ;[...$("words5").children].forEach((w, i) => { const st = 18.0 + i * .68; reveal(w, t, st, { stagger: .05, dur: .7, blur: 18, rise: 30 }); if (i) up += eIO(prog(t, st, st + .55)) })
@@ -611,7 +616,7 @@ window.seek = function (t) {
       style(s, { opacity: p, filter: blurF((1 - p) * 10) })
     })
     const ug = eOut(prog(t, 30.3, 31.1))
-    $("under").style.opacity = ug * (.7 + .15 * Math.sin(t * 3))
+    $("under").style.opacity = ug * (.65 + .3 * P)
     $("t8b").style.textShadow = `0 0 ${ug * 34}px rgba(229,203,255,${ug * .6})`
   }
 
@@ -625,9 +630,9 @@ window.seek = function (t) {
       const drift = Math.sin(t * 1.1 + P.i) * 6
       style(P.el, { transform: `translate(${960 - 170 + P.dx * b}px,${lerp(1200, P.y - 210, b) + drift}px) rotate(${P.rot * b}deg) scale(${.9 + .1 * p})`, opacity: clamp(p * 2), zIndex: P.i === 1 ? 3 : 1 })
     })
-    // the middle poster lifts, as if picked up to share
-    const lift = eIO(prog(t, 34.3, 35.2))
-    $("posters").style.transform = `translateY(${-lift * 20}px)`
+    // rolling digits, ticking on the beat
+    POSTERS.forEach(Q => { const r = rng(window.BEAT.n * 7 + Q.i * 101 + Math.floor(t * 8)); Q.num.textContent = Array.from({ length: Q.digits }, () => Math.floor(r() * 10)).join(""); Q.num.style.filter = blurF(1.5 + P * 2) })
+    $("posters").style.transform = `scale(${1 + P * .015})`; $("posters").style.transformOrigin = "960px 760px"
   }
 
   // morph: the cloud mark swells out of the dark and settles into the lockup
