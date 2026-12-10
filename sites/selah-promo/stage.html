@@ -108,10 +108,24 @@ canvas{position:absolute;inset:0}
 .who7 span{display:block;margin:-2px 0 0 28px;padding:10px 20px;border-radius:99px;font:700 25px/1 Geist;color:var(--ink);white-space:nowrap}
 
 /* 8 · vortex */
-#t8a{top:330px;font-size:170px;color:#fff}
-#s8 .l2w{top:500px}
-#t8b{font-size:210px;color:var(--lilac);position:relative;display:inline-block;white-space:nowrap}
-#under{left:-6%;right:-6%;bottom:-6px;height:80px;background:linear-gradient(90deg,#f6d08e,#e5cbff,#defff3,#ffd5d5,#9ec0fe);filter:blur(30px);border-radius:50%;opacity:0;z-index:-1}
+#s8{background:radial-gradient(80% 80% at 50% 45%,#16233a 0%,#0c0f19 70%)}
+#t8a{top:350px;font-size:180px;color:#fff;z-index:50}
+#t8b{top:530px;font-size:180px;color:#fff;z-index:50}
+#t8a .u,#t8b .u{text-shadow:0 8px 40px #0c0f19}
+/* "Attention" banknotes: US-dollar green on cream, printed in Selah's halftone */
+.bill{position:absolute;left:0;top:0;width:470px;height:200px;border-radius:8px;overflow:hidden;color:#2f5d46;
+  background:radial-gradient(#2f5d4622 1px,#0000 1.4px) 0 0/5px 5px,repeating-radial-gradient(circle at 30% 50%,#0000 0 6px,#2f5d4612 6px 7px),linear-gradient(120deg,#eef3e4,#dbe6cf 55%,#e8eedd);
+  box-shadow:0 20px 40px #0008;backface-visibility:visible}
+.bill .fr{position:absolute;inset:10px;border:3px double #2f5d46;border-radius:5px}
+.bill .k{position:absolute;font:800 34px/1 BricoC;letter-spacing:-.01em}
+.bill .k.tl{left:20px;top:16px}.bill .k.tr{right:20px;top:16px}.bill .k.bl{left:20px;bottom:14px}.bill .k.br{right:20px;bottom:14px}
+.bill .ov{position:absolute;left:50%;top:50%;width:132px;height:150px;margin:-75px 0 0 -66px;border-radius:50%;border:3px solid #2f5d46;display:grid;place-items:center;
+  background:repeating-radial-gradient(circle,#2f5d4618 0 2px,#0000 2px 5px),#e3ebd8}
+.bill .ov img{width:78px;opacity:.9}
+.bill .tp{position:absolute;left:0;right:0;top:22px;text-align:center;font:700 13px/1 Geist;letter-spacing:.32em}
+.bill .wd{position:absolute;left:0;right:0;bottom:16px;text-align:center;font:800 42px/1 BricoC;letter-spacing:.14em}
+.bill .sl{position:absolute;left:62px;top:62px;width:66px;height:66px;border-radius:50%;border:3px dotted #8a41c9;color:#8a41c9;display:grid;place-items:center;font:800 30px/1 BricoC}
+.bill .sn{position:absolute;right:60px;top:70px;font:600 14px/1 Geist;letter-spacing:.12em;color:#7a3d2f}
 
 /* 9 · posters */
 #s9{background:#101010}
@@ -129,8 +143,10 @@ canvas{position:absolute;inset:0}
 #s10 .glow{left:50%;bottom:-520px;width:2200px;height:1000px;translate:-50% 0;background:radial-gradient(closest-side,#8a41c9cc,#6b21a855 50%,#8a41c900)}
 #t10{top:250px;font-size:330px;color:#fff;line-height:.86}
 #sub10{top:575px;font:500 40px/1 Geist;color:var(--lilac2)}
-#url10{top:655px;font:600 34px/1 Geist;color:#ffffff99;letter-spacing:.01em}
-#cta10{left:960px;top:760px;height:110px;padding:0 64px;font-size:40px;border-radius:99px;background:var(--brand);color:#fff;border:0;box-shadow:0 7px 0 var(--ledge);position:absolute;display:flex;align-items:center;white-space:nowrap}
+/* CoWButton, primary: purple with a darker bottom ledge (cow-button.css), at film scale */
+#cta10{position:absolute;left:960px;top:700px;height:116px;padding:0 60px;display:flex;align-items:center;gap:22px;white-space:nowrap;border-radius:9999px;
+  background:#a855f7;color:#fff;font:600 44px/1 Geist;--ledge:12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.28),0 var(--ledge) 0 0 #7e22ce,0 30px 44px -20px rgba(126,34,206,.45)}
+#cta10 svg{width:46px;height:46px}
 #lock{left:0;right:0;top:960px;display:flex;justify-content:center;align-items:center;gap:16px}
 #lock .ph{width:60px;height:60px}
 #lock span{font:700 40px/1 Brico;color:#fff}
@@ -237,11 +253,11 @@ canvas{position:absolute;inset:0}
   <div id="who7"></div>
 </section>
 
-<!-- 8 · remembered -->
+<!-- 8 · "We paid attention, every Sunday." -->
 <section class="scene" id="s8">
-  <canvas id="cv8" width="1920" height="1080"></canvas>
+  <div id="bills"></div>
   <div class="abs c hd" id="t8a"></div>
-  <div class="abs c l2w"><span class="hd" id="t8b"><div class="abs" id="under"></div></span></div>
+  <div class="abs c hd" id="t8b"></div>
 </section>
 
 <!-- 9 · pass it on -->
@@ -258,8 +274,8 @@ canvas{position:absolute;inset:0}
   <div class="abs glow"></div>
   <div class="abs c hd" id="t10"></div>
   <div class="abs c" id="sub10">Your church’s year is ready to watch.</div>
-  <div class="abs c" id="url10">selah.cloudofworship.com</div>
-  <div id="cta10">Sign in to see your year</div>
+  <div id="cta10">selah.cloudofworship.com<svg viewBox="0 0 256 256" fill="#fff"><path d="M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm-24 104a8 8 0 0 1-16 0v-28.69l-50.34 50.35a8 8 0 0 1-11.32-11.32L156.69 96H128a8 8 0 0 1 0-16h48a8 8 0 0 1 8 8Z"/></svg></div>
+  <svg class="abs" id="cursor10" viewBox="0 0 32 32" style="width:72px;height:72px;left:0;top:0;z-index:20;filter:drop-shadow(0 8px 16px #0007)"><path d="M7 3.5 25 17.2l-8.4 1.3 4.6 8.9-3.4 1.7-4.6-8.9-6.2 5.8z" fill="#fff" stroke="#101828" stroke-width="1.8" stroke-linejoin="round"/></svg>
   <div class="abs" id="lock"><div class="ph"></div><span id="lockname">Cloud of Worship</span></div>
 </section>
 
@@ -280,7 +296,7 @@ const eOut = bez(.2, .7, .2, 1), eIO = bez(.65, 0, .25, 1), eIn = bez(.55, 0, 1,
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 const mix = (a, b, p) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], p))).join(",")})` }
-const style = (el, o) => { for (const k in o) el.style[k] = o[k] }
+const style = (el, o) => { for (const k in o) k.startsWith("--") ? el.style.setProperty(k, o[k]) : el.style[k] = o[k] }
 const blurF = b => b > .05 ? `blur(${b}px)` : "none"
 
 // ---------- text: "[part]" is highlighted ----------
@@ -340,7 +356,7 @@ setText($("t1"), "Somebody counted\n[every Sunday.]", "char")
 for (let i = 0; i < 16; i++) $("segs3").insertAdjacentHTML("beforeend", `<rect class="seg" x="${10 + i * 42.9}" y="10" width="37" height="40" fill="url(#ln3)" opacity=".1"/>`)
 setText($("yo1"), "A year of", "char"); setText($("yo2"), "Sundays", "char")
 setText($("qB"), "How many slides did your\nteam create this year?", "word")
-setText($("tC"), "Great Is Thy\nFaithfulness", "char")
+setText($("tC"), "Amazing\nGrace", "char")
 for (let i = 0; i < 10; i++) $("dbar").appendChild(document.createElement("i"))
 
 // stamp cloud: Selah's moment stamps and the year's titles, at different depths
@@ -375,9 +391,22 @@ const WHO = TEAM.map(([n, c, x, y, dx, dy]) => {
   $("who7").appendChild(el); return { el, x, y, dx, dy }
 })
 
-setText($("t8a"), "Every Sunday,", "word")
-const WORD8 = "remembered."
-const S8 = [...WORD8].map(ch => { const s = document.createElement("span"); s.className = "u"; s.textContent = ch; $("t8b").appendChild(s); return s })
+setText($("t8a"), "We paid [attention,]", "word")
+setText($("t8b"), "every Sunday.", "word")
+const BILLS = []
+{
+  const r = rng(52)
+  for (let i = 0; i < 18; i++) {
+    const el = document.createElement("div"); el.className = "bill"
+    el.innerHTML = `<div class="fr"></div><span class="k tl">52</span><span class="k tr">52</span><span class="k bl">52</span><span class="k br">52</span><div class="tp">EVERY SUNDAY · PAID IN FULL</div><div class="sl">S</div><div class="sn">S 2026 ${String(52 + i * 7).padStart(4, "0")} A</div><div class="ov"><img src="assets/cow-mark-ink.svg"></div><div class="wd">ATTENTION</div>`
+    $("bills").appendChild(el)
+    // depth: most fall behind the words; a few big, blurred ones pass in front
+    const d = i % 6 === 5 ? 1.35 + r() * .2 : .45 + r() * .6
+    const edge = r() < .5 ? -60 + r() * 140 : 1840 + r() * 140  // big front notes keep to the sides, clear of the words
+    BILLS.push({ el, d, x: d > 1.2 ? edge : 80 + r() * 1760, t0: 28.75 + (i < 6 ? r() * .25 : .3 + r() * 2.2), dur: 2.6 + r() * 1.4, ph: r() * 6.28, sw: d > 1.2 ? 25 : 40 + r() * 90, spin: (r() - .5) * 90, fl: 2.5 + r() * 2.5 })
+  }
+  BILLS.sort((a, b) => a.d - b.d).forEach((B, i) => B.el.style.zIndex = B.d > 1.2 ? 80 + i : i)
+}
 
 setText($("t9"), "How did your\n[church’s year] go?", "word")
 // Teaser cards: the numbers keep rolling, because the answer is behind the sign-in.
@@ -391,7 +420,7 @@ setText($("t10"), "Selah [’26]", "char")
 
 // ---------- canvases ----------
 const cx2 = id => $(id).getContext("2d")
-const C1 = cx2("cv1"), C4 = cx2("cv4"), C6 = cx2("cv6"), C8 = cx2("cv8"), C10 = cx2("cv10"), CG = cx2("grain")
+const C1 = cx2("cv1"), C4 = cx2("cv4"), C6 = cx2("cv6"), C10 = cx2("cv10"), CG = cx2("grain")
 
 // ordered-dither dot field, the halftone texture Selah's plates are printed in
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -460,7 +489,8 @@ function grain(t) {
 // ---------- seek ----------
 // BEAT.pulse is 1 on each beat of the music and decays to 0; render.mjs sets it per frame.
 window.BEAT = { pulse: 0, n: 0 }
-window.seek = function (t, beat) {
+window.seek = function (T, beat) {
+  let t = T
   if (beat) window.BEAT = beat
   const P = window.BEAT.pulse
   grain(t)
@@ -560,6 +590,24 @@ window.seek = function (t, beat) {
     style($("ripple"), { transform: `translate(${px + 10}px,${py + 10}px) scale(${.3 + rp})`, opacity: t > tap && t < tap + .5 ? (1 - rp) : 0 })
   }
 
+  // 6 · (plays straight after the song card: its own clock runs 4.1s ahead)
+  {
+  const t = T + 4.1
+  // 6 · the verse with light trails running to the star
+  if (show("s6", t)) {
+    fade("s6", t, .3, .25)
+    $("pl6").style.transform = `scale(${1.1 + (t - 21.65) * .03}) translateY(${(t - 21.65) * 6}px)`
+    drawStreaks(C6, t)
+    fadeIn($("k6"), t, 22.0, { dur: .6 })
+    reveal($("t6"), t, 22.2, { stagger: .075, dur: .85, blur: 18 })
+    fadeIn($("ref6"), t, 23.4, { dur: .6, rise: 10 })
+    if (t > 24.85) { out($("t6"), t, 24.85, { dur: .5 }); out($("ref6"), t, 24.85, { dur: .5 }); out($("k6").parentNode, t, 24.85, { dur: .5 }) }
+  }
+  }
+
+  // 5 · (plays after the verse: its own clock runs 3.6s behind the film's)
+  {
+  const t = T - 3.6
   // 5 · stamp cloud with depth of field, words stacking
   if (show("s5", t)) {
     fade("s5", t, .3, .4)
@@ -576,17 +624,8 @@ window.seek = function (t, beat) {
     ;[...$("words5").children].forEach((w, i) => { w.style.top = `${465 + i * 150 - up * 75}px`; w.style.zIndex = 300 })
     out($("words5"), t, 21.3, { dur: .5 })
   }
-
-  // 6 · the verse with light trails running to the star
-  if (show("s6", t)) {
-    fade("s6", t, .3, .25)
-    $("pl6").style.transform = `scale(${1.1 + (t - 21.65) * .03}) translateY(${(t - 21.65) * 6}px)`
-    drawStreaks(C6, t)
-    fadeIn($("k6"), t, 22.0, { dur: .6 })
-    reveal($("t6"), t, 22.2, { stagger: .075, dur: .85, blur: 18 })
-    fadeIn($("ref6"), t, 23.4, { dur: .6, rise: 10 })
-    if (t > 24.85) { out($("t6"), t, 24.85, { dur: .5 }); out($("ref6"), t, 24.85, { dur: .5 }); out($("k6").parentNode, t, 24.85, { dur: .5 }) }
   }
+
   { const f = Math.max(0, 1 - Math.abs(t - 25.3) / .45); style($("sweep"), { opacity: f * .8, transform: `scaleX(${.4 + f * .8}) scaleY(${.3 + f * .5})` }) }
 
   // 7 · thank you, media team: cursors fly in with names
@@ -602,22 +641,25 @@ window.seek = function (t, beat) {
     })
   }
 
-  // 8 · dot vortex, "Every Sunday, remembered."
+  // 8 · "We paid attention, every Sunday." with banknotes raining down
   if (show("s8", t)) {
     fade("s8", t, .3, .35)
-    drawVortex(C8, t, 1300 - (t - 28.75) * 50, 400 + (t - 28.75) * 22, eOut(prog(t, 28.75, 29.6)))
-    reveal($("t8a"), t, 28.95, { stagger: .09, dur: .8 })
-    const r = rng(Math.floor(t * 18) + 3), L = "abcdefghijklmnoprstuvwy"
-    $("t8b").style.letterSpacing = `${-.025 + (1 - eOut(prog(t, 29.25, 30.3))) * .45}em`
-    S8.forEach((s, i) => {
-      const settle = 29.6 + i * .055
-      s.textContent = t >= settle || WORD8[i] === "." ? WORD8[i] : L[Math.floor(r() * L.length)]
-      const p = eOut(prog(t, 29.2 + i * .02, settle + .2))
-      style(s, { opacity: p, filter: blurF((1 - p) * 10) })
-    })
-    const ug = eOut(prog(t, 30.3, 31.1))
-    $("under").style.opacity = ug * (.65 + .3 * P)
-    $("t8b").style.textShadow = `0 0 ${ug * 34}px rgba(229,203,255,${ug * .6})`
+    reveal($("t8a"), t, 28.95, { stagger: .16, dur: .8, rise: 40, bounce: true })
+    reveal($("t8b"), t, 29.75, { stagger: .14, dur: .8, rise: 30 })
+    // "attention," gets a little stamp of a bounce when the till rings
+    const ka = Math.max(0, 1 - Math.abs(t - 29.6) / .25)
+    $("t8a")._spans.slice(2).forEach(s => { s.style.transformOrigin = "0 70%"; s.style.transform += ` scale(${1 + ka * .08})` })
+    for (const B of BILLS) {
+      const k = (t - B.t0) / B.dur
+      if (k < 0 || k > 1) { B.el.style.display = "none"; continue }
+      B.el.style.display = "block"
+      const y = lerp(-260, 1240, k) , x = B.x + Math.sin(k * 5 + B.ph) * B.sw
+      const flip = Math.sin(t * B.fl + B.ph)
+      style(B.el, {
+        transform: `translate(${x - 235}px,${y - 100}px) scale(${B.d}) rotateZ(${B.spin * k + Math.sin(t * 1.3 + B.ph) * 18}deg) rotateX(${flip * 62}deg) rotateY(${Math.cos(t * 1.1 + B.ph) * 25}deg)`,
+        filter: `blur(${Math.abs(B.d - .8) * 7 + (B.d > 1.2 ? 6 : 0)}px) brightness(${.75 + .25 * Math.abs(flip)})`,
+      })
+    }
   }
 
   // 9 · posters fan in, "Send this to another church."
@@ -654,9 +696,12 @@ window.seek = function (t, beat) {
     dither(C10, t, { amp: .5, cy: 1150, col: "138,65,201" })
     reveal($("t10"), t, 35.75, { stagger: .055, dur: .9, blur: 20, rise: 50, bounce: true })
     fadeIn($("sub10"), t, 36.45, { dur: .7 })
-    fadeIn($("url10"), t, 36.75, { dur: .7 })
-    const c = eOut(prog(t, 37.0, 37.8)), cb = eBack(prog(t, 37.0, 37.8))
-    style($("cta10"), { opacity: c, transform: `translate(-50%,${(1 - cb) * 30}px)`, filter: blurF((1 - c) * 10) })
+    const c = eOut(prog(t, 36.8, 37.6)), cb = eBack(prog(t, 36.8, 37.6))
+    // a cursor comes in and presses it: the ledge sinks to 1px, like the real button
+    const press = Math.max(0, 1 - Math.abs(t - 38.7) / .12)
+    style($("cta10"), { opacity: c, transform: `translate(-50%,${(1 - cb) * 30 + press * 11}px)`, filter: blurF((1 - c) * 10), "--ledge": `${12 - press * 11}px` })
+    const ci = eOut(prog(t, 37.9, 38.6)), co = eIn(prog(t, 39.2, 39.8))
+    style($("cursor10"), { transform: `translate(${lerp(1500, 1090, ci) + co * 260}px,${lerp(1000, 735, ci) + co * 200 + press * 8}px) scale(${1 - press * .12})`, opacity: ci * (1 - co) })
     const lp = eOut(prog(t, 36.4, 37.1))
     style($("lockname"), { opacity: lp, filter: blurF((1 - lp) * 12), transform: `translateX(${(1 - lp) * -20}px)`, display: "inline-block" })
   }

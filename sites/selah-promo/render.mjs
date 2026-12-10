@@ -14,10 +14,10 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { dirname, join } from "node:path"
 
 const here = dirname(fileURLToPath(import.meta.url))
-const FPS = 30, END = 40
+const FPS = 30
 const only = process.argv[2] ? process.argv[2].split(",").map(Number) : null
 const out = join(here, only ? "stills" : "frames")
-const { anchors, beats, stop } = JSON.parse(await readFile(join(here, "music/timing.json"), "utf8"))
+const { anchors, beats, stop, end: END } = JSON.parse(await readFile(join(here, "music/timing.json"), "utf8"))
 
 // video time → stage time, piecewise linear through the anchors
 function stageTime(v) {
