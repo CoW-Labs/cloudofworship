@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>Selah ’26 · promo film stage</title>
 <!--
-  Selah '26 promo film. 1920x1080, 40s, 30fps.
+  Selah '26 promo film. 1920x1080 (or 1080x1920 for Reels with ?v), about 49s, 30fps.
   Deterministic: nothing animates on its own. render.mjs calls seek(t) once per frame.
   Preview in real time: open stage.html?play in Chrome (serve the folder, or allow file access).
   Art in assets/ is Selah's own: the halftone film plates and the CRT loader.
@@ -193,6 +193,42 @@ canvas{position:absolute;inset:0}
 #sweep{left:-20%;right:-20%;top:50%;height:380px;margin-top:-190px;background:linear-gradient(90deg,#9ec0fe00,#9ec0fe 18%,#e5cbff 40%,#f6d08e 55%,#defff3 70%,#ffd5d5 84%,#ffd5d500);filter:blur(64px);border-radius:50%;z-index:45;opacity:0;mix-blend-mode:screen}
 /* the CRT look every Selah screen has: fine scanlines and grain over the whole film */
 #scan{inset:0;z-index:58;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#00000014 2px 3px)}
+#crtbg{display:none}
+/* ---------- 9:16 for Reels: stage.html?v ---------- */
+html.v,html.v body{width:1080px;height:1920px}
+.v #t1{top:560px;font-size:205px;line-height:.86}
+.v #list2 .row{font-size:104px}
+.v #crtbg{display:block;inset:-80px;background-image:url(assets/selah-loader.webp);filter:blur(30px) brightness(.5) saturate(1.2)}
+.v #crt{-webkit-mask:linear-gradient(#0000,#000 10%,#000 90%,#0000)}
+.v #win{left:540px;top:960px;width:960px;height:1700px;margin:-850px 0 0 -480px}
+.v #winglow{left:540px;top:960px;width:1600px;height:2400px;margin:-1200px 0 0 -800px}
+.v #cA .shade{background:linear-gradient(0deg,#1a0d3aee 0%,#1a0d3a55 50%,#0000 72%)}
+.v #cA .who{left:330px;top:240px}
+.v #yearof{left:70px;top:1020px;font-size:205px}
+.v #cB .q{top:420px}
+.v #cB .q h2{font-size:100px}
+.v #cC .s{top:600px}
+.v #cC h2{font-size:220px}
+.v #cC p{padding:0 80px;line-height:1.35}
+.v #s6 .k{top:980px}
+.v #t6{top:1070px;font-size:118px}
+.v #ref6{top:1555px}
+.v #app7{left:40px;top:150px;width:1000px;height:1460px}
+.v #qa7{right:0;width:auto;height:360px;bottom:auto;border-right:0;border-bottom:1px solid #e5e1e9}
+.v #srch7,.v .qrow{width:960px}
+.v #sch7{left:0;right:0;width:auto;top:432px;height:600px;bottom:auto}
+.v #lv7{left:0;top:1032px;border-left:0;border-top:1px solid #e5e1e9}
+.v #scr7{width:560px;height:315px}
+.v #ppl7 h5{left:612px;top:64px}
+.v .pp7{left:612px;width:370px}
+.v #t8a{top:560px;font-size:190px;line-height:.86}
+.v #t8b{top:910px;font-size:165px}
+.v #t9{top:230px;font-size:150px}
+.v #sub9{top:690px;left:110px;right:110px}
+.v #t10{top:520px;font-size:250px}
+.v #sub10{top:790px}
+.v #cta10{left:540px;top:930px}
+.v #lock{top:1480px}
 #grain{z-index:60;opacity:.06;pointer-events:none}
 #vig{inset:0;z-index:57;pointer-events:none;background:radial-gradient(120% 120% at 50% 50%,#0000 60%,#0006)}
 </style>
@@ -215,6 +251,7 @@ canvas{position:absolute;inset:0}
 
 <!-- 3 · the CRT loader -->
 <section class="scene" id="s3">
+  <div class="plate" id="crtbg"></div>
   <div class="abs" id="crt">
     <img src="assets/selah-loader.webp">
     <svg viewBox="0 0 1952 1115">
@@ -286,7 +323,7 @@ canvas{position:absolute;inset:0}
 <section class="scene" id="s7">
   <div class="plate" id="pl7"></div>
   <div class="abs" id="app7">
-    <div class="top"><img src="assets/cow-mark-ink.svg">Cloud of Worship<div class="mid">Grace Chapel · Sunday Service, Dec 14</div>
+    <div class="top"><img src="assets/cow-mark-ink.svg">Cloud of Worship<div class="mid" id="mid7">Grace Chapel · Sunday Service, Dec 14</div>
       <div class="avs" id="avs7"></div><span class="on">4 online</span><span class="go">Go live</span></div>
     <div class="pane" id="qa7"><h4>Quick actions</h4><div id="srch7"></div><div id="qrows7"></div></div>
     <div class="pane" id="sch7"><h4>Schedule<span id="cnt7">7 slides</span></h4><div id="grid7"></div></div>
@@ -330,7 +367,11 @@ canvas{position:absolute;inset:0}
 <canvas class="abs" id="grain" width="960" height="540" style="width:1920px;height:1080px"></canvas>
 
 <script>
-const W = 1920, H = 1080, END = 41.8
+// ?v renders the 9:16 cut for Reels: same timeline and music, every scene laid out again for 1080 × 1920
+const V = new URLSearchParams(location.search).has("v")
+if (V) document.documentElement.classList.add("v")
+const W = V ? 1080 : 1920, H = V ? 1920 : 1080, END = 41.8
+const vh = (land, vert) => V ? vert : land
 const $ = id => document.getElementById(id)
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const prog = (t, a, b) => clamp((t - a) / (b - a))
@@ -395,11 +436,11 @@ function fade(id, t, inDur = .35, outDur = .35) {
 }
 
 // ---------- build ----------
-setText($("t1"), "Somebody counted\n[every Sunday.]", "char")
+setText($("t1"), vh("Somebody counted\n[every Sunday.]", "Somebody\ncounted\n[every\nSunday.]"), "char")
 ;["the slides you made", "the songs you sang", "the verses you read", "the team who showed up"].forEach(txt => { const d = document.createElement("div"); d.className = "row hd"; d.textContent = txt; $("list2").appendChild(d) })
 for (let i = 0; i < 16; i++) $("segs3").insertAdjacentHTML("beforeend", `<rect class="seg" x="${10 + i * 42.9}" y="10" width="37" height="40" fill="url(#ln3)" opacity=".1"/>`)
 setText($("yo1"), "A year of", "char"); setText($("yo2"), "Sundays", "char")
-setText($("qB"), "How many slides did your\nteam create this year?", "word")
+setText($("qB"), vh("How many slides did your\nteam create this year?", "How many slides\ndid your team\ncreate this year?"), "word")
 setText($("tC"), "Amazing\nGrace", "char")
 for (let i = 0; i < 10; i++) $("dbar").appendChild(document.createElement("i"))
 
@@ -419,26 +460,27 @@ const STAMPS = []
   ]
   // a 5 × 6 grid with the odd rows shifted, jittered; chips nearer the middle sit closer to the camera
   const spots = []
-  for (let row = 0; row < 6; row++) for (let col = 0; col < 5; col++) spots.push([175 + col * 372 + (row % 2 ? 110 : -20) + (r() - .5) * 60, 95 + row * 178 + (r() - .5) * 40])
+  if (V) for (let row = 0; row < 10; row++) for (let col = 0; col < 3; col++) spots.push([190 + col * 350 + (row % 2 ? 80 : -40) + (r() - .5) * 50, 110 + row * 188 + (r() - .5) * 40])
+  else for (let row = 0; row < 6; row++) for (let col = 0; col < 5; col++) spots.push([175 + col * 372 + (row % 2 ? 110 : -20) + (r() - .5) * 60, 95 + row * 178 + (r() - .5) * 40])
   const order = spots.map((_, i) => i).sort(() => r() - .5)
   items.forEach(([k, v, c], i) => {
     const el = document.createElement("div"); el.className = "stamp"; el.style.background = c
     el.innerHTML = k ? `${k} <b>${v}</b>` : `<b>${v}</b>`
     $("stamps").appendChild(el)
     const [x, y] = spots[order[i]]
-    const near = 1 - Math.min(1, Math.hypot((x - 960) / 960, (y - 540) / 540))
+    const near = 1 - Math.min(1, Math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2)))
     STAMPS.push({ el, x, y, d: .7 + near * .5 + r() * .25, tilt: (r() - .5) * 9, ph: r() * 6.28, sp: .5 + r(), at: 17.75 + i * .085 + r() * .05 })
   })
   STAMPS.sort((a, b) => a.d - b.d).forEach((S, i) => S.el.style.zIndex = i)
 }
 
-setText($("t6"), "Thy word is a lamp unto my feet,\nand a [light unto my path.]", "word")
+setText($("t6"), vh("Thy word is a lamp unto my feet,\nand a [light unto my path.]", "Thy word is a lamp\nunto my feet,\nand a [light unto\nmy path.]"), "word")
 // 7 · four people in one schedule, each doing their own thing
 const PPL7 = [["Lanre O.", "LO", "#9ec0fe"], ["Favour", "FA", "#e5cbff"], ["Tolu", "TO", "#defff3"], ["Inioluwa", "IN", "#f6d08e"]]
 PPL7.forEach(([n, ini, c]) => $("avs7").insertAdjacentHTML("beforeend", `<i style="background:${c}">${ini}</i>`))
 const QROWS7 = [["Song", "♪", "#e5cbff", "Search 4,200 songs"], ["Bible", "B", "#9ec0fe", "KJV · NIV · NKJV"], ["Hymn", "H", "#f6d08e", ""], ["Text", "T", "#defff3", ""], ["Media", "M", "#ffd5d5", ""], ["Countdown", "C", "#e5cbff", ""]]
 const RES7 = [["John 3:16", "KJV"], ["John 3:17", "KJV"], ["John 3:18", "KJV"]]
-QROWS7.forEach(([n, ic, c, sm], i) => $("qrows7").insertAdjacentHTML("beforeend", `<div class="qrow q7" style="top:${140 + i * 64}px"><span class="ic" style="background:${c}">${ic}</span>${n}<small>${sm}</small></div>`))
+QROWS7.slice(0, vh(6, 3)).forEach(([n, ic, c, sm], i) => $("qrows7").insertAdjacentHTML("beforeend", `<div class="qrow q7" style="top:${140 + i * 64}px"><span class="ic" style="background:${c}">${ic}</span>${n}<small>${sm}</small></div>`))
 RES7.forEach(([n, v], i) => $("qrows7").insertAdjacentHTML("beforeend", `<div class="qrow r7" style="top:${140 + i * 64}px"><span class="ic" style="background:#9ec0fe">B</span>${n}<small>${v}</small></div>`))
 const SL7 = [
   ["Welcome", "Text", "#defff3", "Welcome to\nGrace Chapel", 1],
@@ -450,41 +492,43 @@ const SL7 = [
   ["Countdown", "Countdown", "#f6d08e", "05:00", 1],
   ["John 3:16", "Bible", "#9ec0fe", "For God so loved the world", 4],
 ]
+if (V) $("mid7").textContent = "Sunday Service, Dec 14"
 const CARDS7 = SL7.map(([n, ty, c, tx, pl]) => {
   const el = document.createElement("div"); el.className = "sl7"
   el.innerHTML = `<div class="th" style="background-image:url(assets/${pl}.jpg)"><div class="tx">${tx}</div></div><div class="lb"><i style="background:${c}"></i>${n}<span>${ty}</span></div><div class="ring"></div><div class="tag"></div>`
   $("grid7").appendChild(el); return el
 })
-const slot7 = k => [30 + (k % 3) * 232, 70 + Math.floor(k / 3) * 172]   // pane-local
+const slot7 = k => [vh(30, 152) + (k % 3) * 232, 70 + Math.floor(k / 3) * 172]   // pane-local
 const LIVE7 = [[1, "Welcome to\nGrace Chapel"], [4, "For God so loved the world, that he gave his only begotten Son<small>JOHN 3:16 · KJV</small>"]]
 ;[$("ly7a"), $("ly7b")].forEach((l, i) => { l.style.backgroundImage = `url(assets/${LIVE7[i][0]}.jpg)`; l.innerHTML = `<div>${LIVE7[i][1]}</div>` })
 const DOING7 = [["Searching the Bible", "Added John 3:16"], ["Reordering slides", "Moved Announcements up"], ["Editing Goodness of God", "Editing Goodness of God"], ["Watching the live screen", "Put John 3:16 live"]]
-PPL7.forEach(([n, ini, c], i) => $("ppl7").insertAdjacentHTML("beforeend", `<div class="pp7" style="top:${384 + i * 72}px"><i style="background:${c}">${ini}</i><div>${n}<span class="dz"></span></div></div>`))
+PPL7.forEach(([n, ini, c], i) => $("ppl7").insertAdjacentHTML("beforeend", `<div class="pp7" style="top:${vh(384, 100) + i * 72}px"><i style="background:${c}">${ini}</i><div>${n}<span class="dz"></span></div></div>`))
 const CUR7 = PPL7.map(([n, ini, c]) => {
   $("curs7").insertAdjacentHTML("beforeend", `<div class="rip7" style="border-color:${c}"></div><div class="cur7"><svg viewBox="0 0 32 32"><path d="M5 3l20 10-9 2.5L12 25z" fill="${c}" stroke="#101828" stroke-width="1.6" stroke-linejoin="round"/></svg><b style="background:${c}">${n}</b></div>`)
   const cs = $("curs7").children; return { el: cs[cs.length - 1], rip: cs[cs.length - 2] }
 })
 
-setText($("t8a"), "We paid [attention,]", "word")
+setText($("t8a"), vh("We paid [attention,]", "We paid\n[attention,]"), "word")
 setText($("t8b"), "every Sunday.", "word")
 const BILLS = []
 {
   const r = rng(52)
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < vh(18, 24); i++) {
     const el = document.createElement("div"); el.className = "bill"
     el.innerHTML = `<div class="fr"></div><span class="k tl">52</span><span class="k tr">52</span><span class="k bl">52</span><span class="k br">52</span><div class="tp">EVERY SUNDAY · PAID IN FULL</div><div class="sl">S</div><div class="sn">S 2026 ${String(52 + i * 7).padStart(4, "0")} A</div><div class="ov"><img src="assets/cow-mark-ink.svg"></div><div class="wd">ATTENTION</div>`
     $("bills").appendChild(el)
     // depth: most fall behind the words; a few big, blurred ones pass in front
     const d = i % 6 === 5 ? 1.35 + r() * .2 : .45 + r() * .6
-    const edge = r() < .5 ? -60 + r() * 140 : 1840 + r() * 140  // big front notes keep to the sides, clear of the words
-    BILLS.push({ el, d, x: d > 1.2 ? edge : 80 + r() * 1760, t0: 28.75 + (i < 6 ? r() * .25 : .3 + r() * 2.2), dur: 2.6 + r() * 1.4, ph: r() * 6.28, sw: d > 1.2 ? 25 : 40 + r() * 90, spin: (r() - .5) * 90, fl: 2.5 + r() * 2.5 })
+    const edge = V ? (r() < .5 ? -170 + r() * 60 : W + 110 + r() * 60) : r() < .5 ? -60 + r() * 140 : 1840 + r() * 140  // big front notes keep to the sides, clear of the words
+    BILLS.push({ el, d, x: d > 1.2 ? edge : 80 + r() * (W - 160), t0: 28.75 + (i < 6 ? r() * .25 : .3 + r() * 2.2), dur: (2.6 + r() * 1.4) * vh(1, 1.45), ph: r() * 6.28, sw: d > 1.2 ? 25 : 40 + r() * 90, spin: (r() - .5) * 90, fl: 2.5 + r() * 2.5 })
   }
   BILLS.sort((a, b) => a.d - b.d).forEach((B, i) => B.el.style.zIndex = B.d > 1.2 ? 80 + i : i)
 }
 
-setText($("t9"), "How did your\n[church’s year] go?", "word")
+setText($("t9"), vh("How did your\n[church’s year] go?", "How did your\n[church’s year]\ngo?"), "word")
 // Teaser cards: the numbers keep rolling, because the answer is behind the sign-in.
-const POSTERS = [[3, "slides created", "assets/1.jpg", -14, -430, 790], [2, "days on screen", "assets/4.jpg", 0, 0, 760], [2, "songs added", "assets/3.jpg", 13, 430, 790]].map(([n, l, img, rot, dx, y], i) => {
+const POSTERS = (V ? [[3, "slides created", "assets/1.jpg", -9, -305, 1290], [2, "days on screen", "assets/4.jpg", 0, 0, 1240], [2, "songs added", "assets/3.jpg", 9, 305, 1290]]
+  : [[3, "slides created", "assets/1.jpg", -14, -430, 790], [2, "days on screen", "assets/4.jpg", 0, 0, 760], [2, "songs added", "assets/3.jpg", 13, 430, 790]]).map(([n, l, img, rot, dx, y], i) => {
   const el = document.createElement("div"); el.className = "poster"
   el.innerHTML = `<div class="img" style="background-image:url(${img})"></div><small>A year of Sundays</small><b>${"0".repeat(n)}</b><i>${l}</i><em>Your church · 2026</em>`
   $("posters").appendChild(el); return { el, rot, dx, y, i, digits: n, num: el.querySelector("b") }
@@ -493,12 +537,14 @@ const POSTERS = [[3, "slides created", "assets/1.jpg", -14, -430, 790], [2, "day
 setText($("t10"), "Selah [’26]", "char")
 
 // ---------- canvases ----------
+for (const id of ["cv1", "cv4", "cv6", "cv10"]) { document.getElementById(id).width = W; document.getElementById(id).height = H }
+{ const g = document.getElementById("grain"); g.width = W / 2; g.height = H / 2; g.style.width = W + "px"; g.style.height = H + "px" }
 const cx2 = id => $(id).getContext("2d")
 const C1 = cx2("cv1"), C4 = cx2("cv4"), C6 = cx2("cv6"), C10 = cx2("cv10"), CG = cx2("grain")
 
 // ordered-dither dot field, the halftone texture Selah's plates are printed in
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-function dither(c, t, { col = "169,155,255", amp = .5, cx = 960, cy = 1180, rx = 1300, ry = 700, gap = 12 } = {}) {
+function dither(c, t, { col = "169,155,255", amp = .5, cx = W / 2, cy = H + 100, rx = vh(1300, 1000), ry = vh(700, 1000), gap = 12 } = {}) {
   c.clearRect(0, 0, W, H)
   c.fillStyle = `rgb(${col})`
   for (let y = 0, j = 0; y < H; y += gap, j++) for (let x = 0, i = 0; x < W; x += gap, i++) {
@@ -517,12 +563,12 @@ const STREAKS = [
   { y: 330, a: 30, f: .0030, ph: .9, s: -.06, col: "#defff3", t0: 22.25, dur: 1.9 },
   { y: 420, a: 30, f: .0026, ph: 5.1, s: -.1, col: "#a855f7", t0: 22.4, dur: 2.1 },
 ]
-const sy = (S, x) => S.y + S.a * Math.sin(x * S.f + S.ph) + S.s * (x - 960)
+const sy = (S, x) => S.y + vh(0, 330) + S.a * Math.sin(x * S.f + S.ph) + S.s * (x - W / 2)
 function drawStreaks(c, t) {
   c.clearRect(0, 0, W, H); c.globalCompositeOperation = "lighter"
   for (const S of STREAKS) {
     const p = eIO(prog(t, S.t0, S.t0 + S.dur)); if (p <= 0 || p >= 1) continue
-    const hx = lerp(-300, 2300, p), tail = 1000
+    const hx = lerp(-300, W + 380, p), tail = vh(1000, 700)
     for (const [lw, al] of [[16, .07], [6, .22], [2.4, .95]]) {
       c.lineWidth = lw; c.lineCap = "round"
       const g = c.createLinearGradient(hx - tail, 0, hx, 0)
@@ -555,7 +601,7 @@ function drawVortex(c, t, cx, cy, alpha = 1) {
 }
 
 function grain(t) {
-  const img = CG.createImageData(960, 540), d = img.data, r = rng(Math.floor(t * 30) + 1)
+  const img = CG.createImageData(W / 2, H / 2), d = img.data, r = rng(Math.floor(t * 30) + 1)
   for (let i = 0; i < d.length; i += 4) { const v = r() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255 }
   CG.putImageData(img, 0, 0)
 }
@@ -588,7 +634,7 @@ window.seek = function (T, beat) {
     ;[...$("list2").children].forEach((row, i) => {
       const d = i - f, ad = Math.abs(d)
       style(row, {
-        top: `${450 + d * 190 + (1 - enter) * 280 - leave * 140}px`,
+        top: `${vh(450, 900) + d * vh(190, 130) + (1 - enter) * 280 - leave * 140}px`,
         opacity: clamp(1 - ad * .55) * enter * (ad < 2.2 ? 1 : 0),
         filter: `blur(${Math.min(20, ad * 12) + (1 - enter) * 10 + leave * 14}px)`,
         transform: `scale(${1 - Math.min(.14, ad * .08)})`,
@@ -603,7 +649,7 @@ window.seek = function (T, beat) {
     const base = .9836, dive = eIn(prog(t, 10.55, 11.4))
     const push = lerp(1.0, 1.16, eIO(prog(t, 6.85, 10.5)))
     const s = base * push * (1 + dive * 7)
-    $("crt").style.transform = `translate(${-16 + 960 - 972}px,${-8 + 540 - 560}px) scale(${s})`
+    $("crt").style.transform = `translate(${-16 + W / 2 - 972}px,${-8 + H / 2 - 560}px) scale(${s * vh(1, .9)})`
     $("crt").style.filter = blurF(dive * 10)
     ;[...document.querySelectorAll("#segs3 .seg")].forEach((sg, i) => sg.setAttribute("opacity", t > 7.3 + i * .11 ? 1 : .1))
     $("glow3").setAttribute("opacity", (.16 + .3 * P).toFixed(3))
@@ -617,10 +663,10 @@ window.seek = function (T, beat) {
   // 4 · the story in a window: opening → quiz → song
   if (show("s4", t)) {
     fade("s4", t, .12, .4)
-    dither(C4, t, { amp: .45, cy: 1100, col: "138,65,201" })
+    dither(C4, t, { amp: .45, cy: H + 20, col: "138,65,201" })
     // camera: fills the frame, pulls out to float, drifts, pushes into the song title, then leaves
     const pull = eIO(prog(t, 11.5, 12.8)), push = eIO(prog(t, 15.5, 17.1)), leave = eIn(prog(t, 17.25, 17.75))
-    const sc = lerp(1.215, .9, pull) + .015 * Math.sin(t * .8) + push * .14 + leave * .5
+    const sc = lerp(vh(1.215, 1.13), vh(.9, .93), pull) + .015 * Math.sin(t * .8) + push * .14 + leave * .5
     const ry = lerp(0, -4, pull) + lerp(0, 4, push)
     $("win").style.transform = `perspective(2400px) scale(${sc}) rotateY(${ry}deg) rotateX(${lerp(0, 2, pull) - push * 2}deg)`
     $("winglow").style.opacity = pull * (.75 + .25 * P)
@@ -657,7 +703,7 @@ window.seek = function (T, beat) {
     ;[...$("dbar").children].forEach((d, i) => d.className = i === ch ? "on" : "")
     // cursor: taps 186
     const cin = eOut(prog(t, 13.9, 14.55)), cout = eIn(prog(t, 15.0, 15.4))
-    const px = lerp(1180, 640, cin) + cout * 200, py = lerp(900, 590, cin) + cout * 300
+    const px = lerp(vh(1180, 760), vh(640, 300), cin) + cout * 200, py = lerp(vh(900, 1450), vh(590, 830), cin) + cout * 300
     const tap = 14.65, press = Math.max(0, 1 - Math.abs(t - tap) / .1)
     style($("cursor"), { transform: `translate(${px}px,${py}px) scale(${1 - press * .15})`, opacity: t < 15.4 ? cin : 0 })
     const rp = prog(t, tap, tap + .5)
@@ -689,10 +735,10 @@ window.seek = function (T, beat) {
     for (const S of STAMPS) {
       // each chip flies in from just in front of the lens, big and soft, and lands in focus with a little overshoot
       const k = prog(t, S.at, S.at + .75), e = eOut(k), b = eBack(k)
-      const dx = S.x - 960, dy = S.y - 540
+      const dx = S.x - W / 2, dy = S.y - H / 2
       const spread = 1 + (1 - e) * .55 + leave * .6 + lt * .015 * S.d
-      const x = 960 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 12 * S.d
-      const y = 540 + dy * spread - lt * 18 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 9
+      const x = W / 2 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 12 * S.d
+      const y = H / 2 + dy * spread - lt * 18 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 9
       const sc = S.d * lerp(2.6, 1, b) * (1 + P * .04)
       style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${sc}) rotate(${S.tilt * b + Math.sin(S.ph + t * .4) * 2}deg)`, filter: blurF(Math.abs(S.d - 1.05) * 9 + (1 - e) * 22 + leave * 10), opacity: clamp(k * 3) * (1 - leave), display: k > 0 ? "inline-flex" : "none" })
     }
@@ -706,14 +752,14 @@ window.seek = function (T, beat) {
     fade("s7", t, .3, .35)
     $("pl7").style.transform = `scale(${1.1 - (t - 25.25) * .02})`
     const wi = eOut(prog(t, 25.3, 26.0))
-    style($("app7"), { transform: `translateY(${(1 - wi) * 70}px) scale(${1 + .07 * wi + Math.max(0, t - 26) * .006})`, filter: blurF((1 - wi) * 14), opacity: clamp(wi * 1.6) })
+    style($("app7"), { transform: `translateY(${(1 - wi) * 70}px) scale(${vh(1, .96) + vh(.07, .03) * wi + Math.max(0, t - 26) * vh(.006, .004)})`, filter: blurF((1 - wi) * 14), opacity: clamp(wi * 1.6) })
     // a cursor's path: [time, x, y] stops in window coordinates, eased between
     const pathAt = (pts, tt) => {
       if (tt <= pts[0][0]) return pts[0].slice(1)
       for (let i = 1; i < pts.length; i++) if (tt <= pts[i][0]) { const [t0, x0, y0] = pts[i - 1], [t1, x1, y1] = pts[i], e = eIO((tt - t0) / (t1 - t0)); return [lerp(x0, x1, e), lerp(y0, y1, e)] }
       return pts[pts.length - 1].slice(1)
     }
-    const SX = 400, SY = 72                                             // the schedule pane's origin
+    const [SX, SY] = vh([400, 72], [0, 432])                             // the schedule pane's origin
     const cardC = k => { const [x, y] = slot7(k); return [SX + x + 106, SY + y + 60] }
     // Favour drags Announcements (slot 4) up to slot 1; the cards between make room
     const drag = eIO(prog(t, 26.85, 27.65)), lift = clamp((t - 26.7) / .15) * (1 - clamp((t - 27.7) / .2))
@@ -749,7 +795,12 @@ window.seek = function (T, beat) {
     // what each person is doing, in the side list
     document.querySelectorAll("#ppl7 .dz").forEach((d, i) => { const done = [27.85, 27.7, 99, 28.9][i]; d.textContent = DOING7[i][t > done ? 1 : 0] })
     // the cursors
-    const P7 = [
+    const P7 = V ? [
+      [[25.9, -60, 300], [26.35, 210, 165], [27.3, 210, 165], [27.55, 230, 222], [28.2, 700, 300], [30.4, 720, 320]],
+      [[25.9, 1100, 700], [26.5, ...cardC(4)], [26.85, ...cardC(4)], [27.65, ...cardC(1)], [28.3, ...cardC(8)], [30.4, ...cardC(8).map(v => v + 15)]],
+      [[25.9, 500, 1750], [26.55, ...cardC(5)], [30.4, ...cardC(5)]],
+      [[25.9, 1100, 1550], [26.6, 300, 1470], [28.3, 320, 1440], [28.75, ...cardC(7)], [30.4, ...cardC(7).map(v => v + 10)]],
+    ] : [
       [[25.9, -60, 700], [26.35, 210, 165], [27.3, 210, 165], [27.55, 230, 222], [28.2, 250, 420], [30.4, 260, 440]],          // Lanre
       [[25.9, 1700, 300], [26.5, ...cardC(4)], [26.85, ...cardC(4)], [27.65, ...cardC(1)], [28.3, 960, 700], [30.4, 940, 720]], // Favour
       [[25.9, 900, 920], [26.55, ...cardC(5)], [30.4, ...cardC(5)]],                                                          // Tolu
@@ -785,7 +836,7 @@ window.seek = function (T, beat) {
       const k = (t - B.t0) / B.dur
       if (k < 0 || k > 1) { B.el.style.display = "none"; continue }
       B.el.style.display = "block"
-      const y = lerp(-260, 1240, k) , x = B.x + Math.sin(k * 5 + B.ph) * B.sw
+      const y = lerp(-260, H + 160, k) , x = B.x + Math.sin(k * 5 + B.ph) * B.sw
       const flip = Math.sin(t * B.fl + B.ph)
       style(B.el, {
         transform: `translate(${x - 235}px,${y - 100}px) scale(${B.d}) rotateZ(${B.spin * k + Math.sin(t * 1.3 + B.ph) * 18}deg) rotateX(${flip * 62}deg) rotateY(${Math.cos(t * 1.1 + B.ph) * 25}deg)`,
@@ -802,11 +853,11 @@ window.seek = function (T, beat) {
     POSTERS.forEach(P => {
       const a = 32.55 + P.i * .12, p = eOut(prog(t, a, a + 1.0)), b = eBack(prog(t, a, a + 1.0))
       const drift = Math.sin(t * 1.1 + P.i) * 6
-      style(P.el, { transform: `translate(${960 - 170 + P.dx * b}px,${lerp(1200, P.y - 210, b) + drift}px) rotate(${P.rot * b}deg) scale(${.9 + .1 * p})`, opacity: clamp(p * 2), zIndex: P.i === 1 ? 3 : 1 })
+      style(P.el, { transform: `translate(${W / 2 - 170 + P.dx * b}px,${lerp(H + 120, P.y - 210, b) + drift}px) rotate(${P.rot * b}deg) scale(${.9 + .1 * p})`, opacity: clamp(p * 2), zIndex: P.i === 1 ? 3 : 1 })
     })
     // rolling digits, ticking on the beat
     POSTERS.forEach(Q => { const r = rng(window.BEAT.n * 7 + Q.i * 101 + Math.floor(t * 8)); Q.num.textContent = Array.from({ length: Q.digits }, () => Math.floor(r() * 10)).join(""); Q.num.style.filter = blurF(1.5 + P * 2) })
-    $("posters").style.transform = `scale(${1 + P * .015})`; $("posters").style.transformOrigin = "960px 760px"
+    $("posters").style.transform = `scale(${1 + P * .015})`; $("posters").style.transformOrigin = vh("960px 760px", "540px 1250px")
   }
 
   // morph: the cloud mark swells out of the dark and settles into the lockup
@@ -817,7 +868,7 @@ window.seek = function (T, beat) {
       const grow = eOut(prog(t, 35.1, 35.6)), settle = eIO(prog(t, 35.6, 36.6))
       const tx = window._lockX ?? 820, ty = window._lockY ?? 990
       const s = lerp(lerp(1, 9, grow), 1, settle)
-      const x = lerp(960, tx, settle), y = lerp(540, ty, settle)
+      const x = lerp(W / 2, tx, settle), y = lerp(H / 2, ty, settle)
       style(m, { transform: `translate(${x - 30}px,${y - 30}px) scale(${s})`, opacity: Math.min(1, grow * 1.4), filter: blurF((1 - settle) * lerp(26, 4, grow)) + ` drop-shadow(0 0 ${12 * (1 - settle) + 6}px #c084fc)` })
     }
   }
@@ -825,7 +876,7 @@ window.seek = function (T, beat) {
   // 10 · end card
   if (show("s10", t)) {
     fade("s10", t, .45, .01)
-    dither(C10, t, { amp: .5, cy: 1150, col: "138,65,201" })
+    dither(C10, t, { amp: .5, cy: H + 70, col: "138,65,201" })
     reveal($("t10"), t, 35.75, { stagger: .055, dur: .9, blur: 20, rise: 50, bounce: true })
     fadeIn($("sub10"), t, 36.45, { dur: .7 })
     const c = eOut(prog(t, 36.8, 37.6)), cb = eBack(prog(t, 36.8, 37.6))
@@ -833,7 +884,7 @@ window.seek = function (T, beat) {
     const press = Math.max(0, 1 - Math.abs(t - 38.7) / .12)
     style($("cta10"), { opacity: c, transform: `translate(-50%,${(1 - cb) * 30 + press * 11}px)`, filter: blurF((1 - c) * 10), "--ledge": `${12 - press * 11}px` })
     const ci = eOut(prog(t, 37.9, 38.6)), co = eIn(prog(t, 39.2, 39.8))
-    style($("cursor10"), { transform: `translate(${lerp(1500, 1090, ci) + co * 260}px,${lerp(1000, 735, ci) + co * 200 + press * 8}px) scale(${1 - press * .12})`, opacity: ci * (1 - co) })
+    style($("cursor10"), { transform: `translate(${lerp(vh(1500, 900), vh(1090, 670), ci) + co * 260}px,${lerp(vh(1000, 1500), vh(735, 965), ci) + co * 200 + press * 8}px) scale(${1 - press * .12})`, opacity: ci * (1 - co) })
     const lp = eOut(prog(t, 36.4, 37.1))
     style($("lockname"), { opacity: lp, filter: blurF((1 - lp) * 12), transform: `translateX(${(1 - lp) * -20}px)`, display: "inline-block" })
   }
