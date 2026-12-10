@@ -135,6 +135,25 @@ impl ActiveCapture for WindowsCapture {
 }
 
 pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiErrorInfo> {
+  let webview = context
+    .app
+    .get_webview_window(context.source.window_label())
+    .ok_or_else(|| {
+      NdiErrorInfo::new(
+        NdiErrorCode::LiveWindowMissing,
+        "Open the selected output window before starting NDI.",
+        true,
+      )
+    })?;
+  start_window_capture(context, &webview)
+}
+
+/// Captures one of this app's own windows: a display window, or the hidden
+/// window the in-app NDI renderer draws into.
+pub fn start_window_capture(
+  context: CaptureContext,
+  webview: &tauri::WebviewWindow,
+) -> Result<CaptureStarted, NdiErrorInfo> {
   let supported = GraphicsCaptureApi::is_supported().map_err(|error| {
     NdiErrorInfo::new(
       NdiErrorCode::CaptureStartFailed,
@@ -153,16 +172,6 @@ pub fn start_capture(context: CaptureContext) -> Result<CaptureStarted, NdiError
     );
   }
 
-  let webview = context
-    .app
-    .get_webview_window(context.source.window_label())
-    .ok_or_else(|| {
-      NdiErrorInfo::new(
-        NdiErrorCode::LiveWindowMissing,
-        "Open the selected output window before starting NDI.",
-        true,
-      )
-    })?;
   let hwnd = webview.hwnd().map_err(|error| {
     NdiErrorInfo::new(
       NdiErrorCode::LiveWindowMissing,
@@ -236,7 +245,8 @@ pub fn open_capture_settings() -> Result<(), NdiErrorInfo> {
 }
 
 // Capture retains one GPU snapshot. Scaling, colour conversion and CPU readback
-// are admitted by the worker at the tier's frame rate, including on Windows
+// are admitted by the worker at the tier's frame rate (1 fps while no NDI
+// receiver is connected), including on Windows
 // without MinUpdateInterval. A new callback replaces this snapshot, so the last
 // static frame is never discarded. The frame goes out as NV12, which the GPU
 // produces while scaling: 3/8 the bytes of BGRA to read back and copy, and
@@ -325,6 +335,14 @@ impl Drop for D3dFrameReader {
   }
 }
 
+/// With no NDI receiver connected, a changed picture is still copied, but
+/// at most this often: enough to keep the latest frame ready for whoever
+/// connects next, without reading a moving background or video at full rate
+/// for nobody. Full rate returns within about a second of a receiver joining.
+const IDLE_INTERVAL: Duration = Duration::from_secs(1);
+/// How often a waiting worker looks again, so a receiver joining is noticed.
+const RECHECK: Duration = Duration::from_millis(100);
+
 fn run_readback(
   shared: &(Mutex<ReadbackState>, Condvar),
   flags: &CaptureFlags,
@@ -333,7 +351,7 @@ fn run_readback(
 ) -> Result<(), NdiErrorInfo> {
   let (lock, changed) = shared;
   let interval = Duration::from_secs_f64(1.0 / flags.quality.fps as f64);
-  let mut next_capture = Instant::now();
+  let mut last_capture: Option<Instant> = None;
   let mut state = lock.lock().unwrap_or_else(|p| p.into_inner());
   loop {
     if state.shutdown || flags.stop.load(Ordering::Acquire) {
@@ -351,19 +369,23 @@ fn run_readback(
     {}
 
     let now = Instant::now();
-    if state.dirty && now >= next_capture && state.converter.can_submit() {
+    // The first frame always goes at once: starting NDI waits for it.
+    let idle = last_capture.is_some() && flags.status.connection_count() == 0;
+    let gap = if idle { IDLE_INTERVAL } else { interval };
+    let due = last_capture.map_or(now, |at| at + gap);
+    if state.dirty && now >= due && state.converter.can_submit() {
       state.converter.blit().map_err(scaling_error)?;
       state.converter.submit_readback();
       state.dirty = false;
-      next_capture = now + interval;
+      last_capture = Some(now);
     }
 
     let delay = if state.converter.has_pending() {
       Duration::from_millis(1)
     } else if state.dirty {
-      next_capture.saturating_duration_since(Instant::now())
+      due.saturating_duration_since(Instant::now()).min(RECHECK)
     } else {
-      Duration::from_millis(100)
+      RECHECK
     };
     // Wait releases the mutex. Capture can replace its GPU snapshot while
     // readback is pending, without ever waiting for Map to finish on the GPU.

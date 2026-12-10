@@ -116,7 +116,31 @@ export const useNdiSceneBridge = () => {
       live,nextContent,
     ],schedule,{deep:true})
   }, { immediate: true })
-  const stopWatch = () => { stopActiveWatch(); stopSceneWatch?.() }
+  // Windows records a YouTube or Vimeo slide's sound for NDI through the
+  // app's own audio (see ndi/app_audio.rs). If that recording can't start
+  // (Windows older than 10 2004, say), tell the operator once per slide.
+  const windowsInApp = isTauri && import.meta.client && /Windows/.test(navigator.userAgent)
+  let warnedEmbedId: string | null = null
+  const stopEmbedWatch = windowsInApp ? watch(
+    [live, () => [outputs[0]!, outputs[2]!].some(({status}) => status.value.phase === "broadcasting" && status.value.embedAudioFailed)],
+    ([payload, failed]) => {
+      if (!active.value || !failed) return
+      const members = isPairPayload(payload) ? payload : payload ? [payload] : []
+      const embed = members.find(slide => ["youtube","vimeo"].includes((slide?.data as any)?.type))
+      if (!embed || embed.id === warnedEmbedId) return
+      warnedEmbedId = embed.id
+      nuxt.runWithContext(() => {
+        useToast().add({
+          icon: "i-ph-speaker-slash",
+          title: "This video is silent on NDI",
+          description: "Windows couldn't record its sound for NDI.",
+          color: "amber",
+        })
+        usePosthogCapture("NDI_EMBED_AUDIO_FAILED", { embedType: (embed.data as any).type })
+      })
+    },
+  ) : () => {}
+  const stopWatch = () => { stopActiveWatch(); stopSceneWatch?.(); stopEmbedWatch() }
   const cleanup = isTauri && import.meta.client ? useBroadcastMessage(async data => {
     if (!active.value) return
     try {

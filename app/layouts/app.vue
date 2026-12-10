@@ -91,7 +91,7 @@ import type {
   Countdown,
 } from "~/types"
 import { useOnline } from "@vueuse/core"
-import { appWideActions, backgroundTypes } from "~/utils/constants"
+import { appWideActions, backgroundTypes, WEBVIEW2_WINDOW_OPTIONS } from "~/utils/constants"
 import { isRetryableMediaDownloadError } from "~/utils/mediaDownloadErrors"
 import { safeDBOperation } from "~/composables/useIndexedDB"
 import { invalidateHymnCache } from "~/composables/useHymn"
@@ -1554,6 +1554,7 @@ async function openTauriLiveWindow() {
     // Create new window on the target monitor
     const liveWindow = new WebviewWindow("live-output", {
       url: "/live",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Live Output",
       alwaysOnTop: false,
       decorations: !isFullscreen, // Show decorations only when not fullscreen
@@ -1877,6 +1878,7 @@ async function openTauriStageWindow() {
 
     const stageWindow = new WebviewWindow("stage-display", {
       url: "/stage",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Stage Display",
       alwaysOnTop: false,
       resizable: true,
@@ -2009,6 +2011,7 @@ async function openTauriSlidesWindow(targetId: string): Promise<boolean> {
   const scale = monitor.scaleFactor || 1
   const slidesWindow = new WebviewWindow("slides-output", {
     url: SLIDES_OUTPUT_PATH,
+    ...WEBVIEW2_WINDOW_OPTIONS,
     title: "Cloud of Worship - Slides Display",
     alwaysOnTop: false,
     resizable: true,

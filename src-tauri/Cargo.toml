@@ -47,6 +47,12 @@ objc2 = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-capture = "=2.0.1"
+# The in-app NDI renderer mutes its own WebView2 page. Same versions wry uses,
+# so the controller it hands out is the type these name.
+webview2-com = "0.38"
+windows-core-061 = { package = "windows-core", version = "0.61" }
+# For `#[implement]` (the audio activation callback), which names this crate.
+windows-core = "0.62"
 windows = { version = "0.62.2", features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct3D",
@@ -54,6 +60,12 @@ windows = { version = "0.62.2", features = [
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
   "Win32_System_Com",
+  # NDI: recording the app's own sound for YouTube/Vimeo slides (ndi/app_audio.rs).
+  "Win32_Media_Audio",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_System_Threading",
+  "Win32_Security",
 ] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

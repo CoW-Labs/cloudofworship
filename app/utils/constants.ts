@@ -1136,3 +1136,22 @@ export const churchesArr = [
   "Calvary Chapel",
   "Vineyard Churches",
 ]
+
+/**
+ * WebView2 flags (Windows desktop) for every window the app opens. They must
+ * match the main window's (`additionalBrowserArgs` in tauri.conf.json) and
+ * the Rust `WEBVIEW2_BROWSER_ARGS`: a window with different flags gets its
+ * own browser process and fails to open, and the in-app NDI renderer relies
+ * on all windows sharing one process so a camera is opened only once.
+ */
+export const WEBVIEW2_BROWSER_ARGS =
+  "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required"
+
+/**
+ * Spread into every `new WebviewWindow(...)`. Tauri's window config takes
+ * `additionalBrowserArgs`, but the JS options type leaves it out, so it goes
+ * in through a spread rather than as a literal property.
+ */
+export const WEBVIEW2_WINDOW_OPTIONS: object = {
+  additionalBrowserArgs: WEBVIEW2_BROWSER_ARGS,
+}

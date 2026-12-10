@@ -171,6 +171,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
 | `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
 | `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage`, `errorDetail` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters; `errorDetail` (only when the offscreen renderer process died) is its exit code and last stderr lines, cut to 600 characters | ✅ Added |
+| `NDI_EMBED_AUDIO_FAILED` | `embedType` | Windows in-app NDI: a YouTube or Vimeo slide went live on Live or Slides, but Windows could not record the app's sound for it, so the operator was told it is silent on NDI (once per slide); `embedType` is `youtube` or `vimeo` | ✅ Added |
 
 ---
 

@@ -22,7 +22,8 @@
         "fullscreen": false,
         "center": true,
         "label": "main",
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
@@ -86,8 +87,20 @@
               ]
             }
           ]
-        }
-      ]
+        },
+      {
+        "identifier": "ndi-renderer-capability",
+        "description": "Hidden NDI output windows on Windows (src-tauri/src/ndi/inapp.rs): scene events and read-only core APIs, nothing that writes files or opens windows.",
+        "windows": [
+          "ndi-live",
+          "ndi-stage",
+          "ndi-slides"
+        ],
+        "permissions": [
+          "core:default"
+        ]
+      }
+    ]
     },
     "withGlobalTauri": true
   },

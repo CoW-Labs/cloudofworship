@@ -14,6 +14,9 @@ const triple=process.env.TAURI_ENV_TARGET_TRIPLE || execFileSync('rustc',['-vV']
 const platform=triple?.includes('apple-darwin')?'darwin':triple?.includes('windows')?'win32':null
 const arch=triple?.startsWith('aarch64')?'arm64':'x64'
 if(!platform){console.log('[ndi] Offscreen NDI currently supports macOS and Windows.');process.exit(0)}
+// Windows draws NDI in hidden windows of the app itself (src-tauri/src/ndi/inapp.rs),
+// so it needs no Electron runtime and no second copy of the frontend.
+if(platform==='win32'){console.log('[ndi] Windows renders NDI inside the app; no Electron runtime needed.');process.exit(0)}
 const runtime=join(root,'runtime')
 const marker=join(runtime,'.cow-runtime')
 const identity=`${version}-${platform}-${arch}`
