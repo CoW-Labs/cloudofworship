@@ -8,7 +8,12 @@
       paddingRight: 'env(safe-area-inset-right)',
     }"
   >
-    <Navbar :app-version="appVersion" :online="isAppOnline" />
+    <!-- Hidden, not unmounted, while a mobile tab takes the whole screen:
+         the navbar registers its listeners once when it mounts. `contents`
+         keeps the wrapper out of the layout when it is showing. -->
+    <div v-show="!mobileChromeHidden" class="contents">
+      <Navbar :app-version="appVersion" :online="isAppOnline" />
+    </div>
     <SubscriptionExpiryBanner />
     <!-- The page fills whatever the navbar and banner leave behind, so nothing
          below them is ever pushed off the bottom of the window. -->
@@ -38,6 +43,11 @@
       <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
+      <LazyPillarPanel
+        v-if="pillarEnabled"
+        :open-source="pillarOpenSource"
+        @open-request-handled="pillarOpenSource = null"
+      />
     </ClientOnly>
   </div>
   <Transition name="fade-sm">
@@ -189,6 +199,11 @@ let pendingStreamGoLive = false
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
 const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
+// The panel's code only downloads for churches the flag is on for.
+const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
+// Set by the mobile route while Quick Actions is open, so it can have the whole
+// screen. Nothing else sets it.
+const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
 let tauriLiveWindowCloseListenerBound = false
 
 const { currentState } = storeToRefs(appStore)
@@ -506,6 +521,16 @@ const fetchHymns = async () => {
 
 // LISTEN TO EVENTS
 const emitter = useNuxtApp().$emitter as Emitter<any>
+
+// Keep the request in the layout while the panel's chunk is loading.
+const pillarOpenSource = ref<string | null>(null)
+const requestPillarOpen = (source = "event") => {
+  if (pillarEnabled.value && currentState.value.activeSchedule?._id) {
+    pillarOpenSource.value = source
+  }
+}
+emitter.on(appWideActions.openPillar, requestPillarOpen)
+onScopeDispose(() => emitter.off(appWideActions.openPillar, requestPillarOpen))
 
 emitter.on("app-loading", (loading) => {
   fullScreenLoading.value = loading

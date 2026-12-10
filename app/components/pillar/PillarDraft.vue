@@ -1,0 +1,219 @@
+<template>
+  <section class="pillar-draft overflow-hidden rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] dark:bg-[var(--ds-night-card)]" :class="{ 'is-applied': applied }">
+    <div class="flex items-center gap-2 px-3.5 py-3">
+      <UIcon
+        :key="applied ? 'applied' : 'draft'"
+        :name="applied ? 'i-ph-check-circle' : 'i-ph-calendar-blank'"
+        class="pillar-draft-icon size-[18px] shrink-0 text-[var(--ds-brand-text)]"
+        aria-hidden="true"
+      />
+      <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ applied ? "Added to schedule" : disabled ? "Adding to schedule" : "Not added yet" }}</h3>
+      <span class="shrink-0 rounded-full bg-[var(--ds-surface)] px-2 py-0.5 text-xs font-medium text-[var(--ds-ink-muted)]">
+        {{ preview.items.length }} {{ preview.items.length === 1 ? "change" : "changes" }}
+      </span>
+    </div>
+
+    <div v-if="(active || applied) && preview.items.length" class="space-y-2 px-3 pb-3">
+      <div
+        v-for="(item, itemIndex) in preview.items"
+        :key="item.opId"
+        class="pillar-draft-item min-w-0 overflow-hidden rounded-[var(--ds-radius-tile)] bg-[var(--ds-surface)] [overflow-wrap:anywhere]"
+        :style="{ '--i': Math.min(itemIndex, 8) }"
+      >
+        <ActionCard
+          :action="songAction(item)"
+          :icon-override="iconFor(item)"
+          :expanded="!collapsed.includes(item.opId)"
+          compact
+          show-subtext
+          @select="toggleItem(item.opId)"
+        >
+          <template #actions>
+            <UIcon name="i-ph-caret-down" class="pillar-caret size-4 text-gray-500" :class="{ 'rotate-180': !collapsed.includes(item.opId) }" aria-hidden="true" />
+          </template>
+        </ActionCard>
+        <div v-if="!collapsed.includes(item.opId)" class="pillar-draft-body px-3 pb-3 pt-2">
+          <template v-if="item.kind === 'newSong'">
+            <p class="text-xs text-[var(--ds-ink-muted)]">
+              {{ item.visibility === "global" ? "Shared globally" : "Only your church" }}
+            </p>
+            <PillarSlides :item="item">
+              <details class="mt-2">
+                <summary class="cursor-pointer text-xs text-[var(--ds-ink-muted)]">Show lyrics</summary>
+                <p class="mt-1 whitespace-pre-wrap text-xs">{{ item.lyrics }}</p>
+              </details>
+            </PillarSlides>
+          </template>
+          <ol v-else-if="item.kind === 'setlist'" class="list-decimal space-y-0.5 pl-5 text-sm [overflow-wrap:anywhere]">
+            <li v-for="(song, index) in item.songs" :key="index">
+              {{ song.title }}
+              <span class="text-xs text-[var(--ds-ink-muted)]">
+                · {{ song.artist || "Unknown artist" }}<template v-if="song.isNew"> · new</template>
+              </span>
+            </li>
+          </ol>
+          <template v-else-if="item.kind === 'replaceSong'">
+            <p class="text-sm">
+              <span class="text-[var(--ds-ink-muted)] line-through">{{ item.from.title }}</span>
+              <UIcon name="i-ph-arrow-right" class="mx-1 size-3.5 align-middle" aria-hidden="true" />
+              {{ item.song.title }}
+              <span class="text-xs text-[var(--ds-ink-muted)]">· {{ item.song.artist || "Unknown artist" }}</span>
+            </p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place in the schedule.</p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
+            <div v-if="localPassages[item.slide.ref]" class="space-y-1 text-xs">
+              <p v-for="verse in localPassages[item.slide.ref]!.verses.slice(0, OPENING_VERSES)" :key="verse.verse">
+                <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
+              </p>
+              <p class="text-[var(--ds-ink-muted)]">
+                <template v-if="localPassages[item.slide.ref]!.verses.length > OPENING_VERSES">
+                  and {{ localPassages[item.slide.ref]!.verses.length - OPENING_VERSES }} more.
+                </template>
+                {{ localPassages[item.slide.ref]!.version }}
+              </p>
+            </div>
+            <div v-else-if="item.slide.passage" class="space-y-1 text-xs">
+              <p v-for="verse in item.slide.passage.verses" :key="verse.verse">
+                <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
+              </p>
+              <p class="text-[var(--ds-ink-muted)]">
+                <template v-if="item.slide.passage.more">and {{ item.slide.passage.more }} more {{ item.slide.passage.more === 1 ? "verse" : "verses" }}. </template>
+                Shown here in {{ item.slide.passage.version }}; the slide uses your Bible version.
+              </p>
+            </div>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'text'">
+            <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
+            <p v-if="item.slide.body" class="whitespace-pre-wrap text-xs">
+              <template v-for="(part, index) in unclearParts(item.slide.body)" :key="index">
+                <mark v-if="part.unclear" class="rounded bg-amber-100 px-0.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" title="Pillar couldn't read this word. Fix it in the schedule.">{{ part.text }}</mark>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'hymn'">
+            <p class="text-sm">Hymn {{ item.slide.number }} from your hymnal</p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'">
+            <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes).slice(3) }}</span></p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'interlude'">
+            <p class="text-sm font-semibold">{{ item.slide.heading }}</p>
+            <p v-if="item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
+          </template>
+          <template v-else-if="item.kind === 'addSong'">
+            <PillarSlides :item="item">
+              <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--ds-ink-muted)]">{{ item.song.lyrics }}</p>
+              <p v-if="item.song.partial" class="text-xs text-[var(--ds-ink-muted)]">The full song goes into the schedule.</p>
+            </PillarSlides>
+          </template>
+        </div>
+      </div>
+    </div>
+    <!-- Changes go in on their own; this only shows when adding them failed. -->
+    <div v-if="active && !applied && !disabled && preview.items.length" class="flex justify-end px-3 pb-4">
+      <CowButton size="md" icon="i-ph-arrow-clockwise" label="Try again" @click="$emit('apply')" />
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { ref, watch } from "vue"
+import { readLocalPassage } from "~/composables/useScripture"
+import type { QuickAction } from "~/types"
+import { countdownTime, describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
+import { getIconBySlideType } from "~/utils/slideTypeIcon"
+import ActionCard from "~/components/utils/ActionCard.vue"
+import PillarSlides from "./PillarSlides.vue"
+
+const props = defineProps<{ preview: PillarPreview; active: boolean; applied?: boolean; disabled: boolean }>()
+defineEmits<{ apply: [] }>()
+
+const collapsed = ref<string[]>([])
+
+// Scripture is previewed in the church's own Bible version when this device
+// has it downloaded, so the preview matches the slide Apply makes. Otherwise
+// it falls back to the server's KJV opening verses.
+const OPENING_VERSES = 2
+const localPassages = ref<Record<string, { version: string; verses: { verse: number; text: string }[] }>>({})
+watch(
+  () => props.preview.items,
+  async (items) => {
+    for (const item of items) {
+      if (item.kind !== "slide" || item.slide.kind !== "scripture" || item.slide.ref in localPassages.value) continue
+      const passage = await readLocalPassage(item.slide.ref)
+      if (passage) localPassages.value = { ...localPassages.value, [item.slide.ref]: passage }
+    }
+  },
+  { immediate: true }
+)
+const toggleItem = (id: string) => {
+  collapsed.value = collapsed.value.includes(id)
+    ? collapsed.value.filter((item) => item !== id)
+    : [...collapsed.value, id]
+}
+// The same line icons the slide chip shows, so a card matches the slide it makes.
+const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn }
+const iconFor = (item: PillarPreviewItem) => {
+  if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
+  if (item.kind !== "slide") return getIconBySlideType(slideTypes.song) ?? undefined
+  return getIconBySlideType(SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
+}
+const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
+const songAction = (item: PillarPreviewItem): QuickAction => ({
+  icon: item.kind === "slide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
+  action: "",
+  ...describePreviewItem(item),
+})
+
+/** Splits text so each [unclear] word from a photo of notes can be highlighted. */
+const unclearParts = (text: string) =>
+  text.split(/(\[unclear\])/).filter(Boolean).map((part) => ({ text: part, unclear: part === "[unclear]" }))
+</script>
+
+<style scoped>
+/* Motion: opacity and transform only, on the design system's quick-out ease,
+   and none of it under reduced motion. Each card plays once, when it mounts. */
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-draft-item { animation: pillar-draft-rise 260ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(60ms + var(--i) * 45ms); }
+  .pillar-draft-body { animation: pillar-draft-fade 200ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-caret { transition: transform 200ms cubic-bezier(.2, .7, .2, 1); }
+
+  /* Applied: the check pops in and a brand ring glows once around the card. */
+  .is-applied .pillar-draft-icon { animation: pillar-draft-pop 320ms cubic-bezier(.2, .7, .2, 1) both; }
+  .pillar-draft.is-applied::after { animation: pillar-draft-glow 900ms cubic-bezier(.2, .7, .2, 1) both; }
+}
+
+.pillar-draft { position: relative; }
+.pillar-draft::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--ds-brand);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes pillar-draft-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pillar-draft-fade {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pillar-draft-pop {
+  0% { opacity: 0; transform: scale(0.4) rotate(-12deg); }
+  70% { opacity: 1; transform: scale(1.15) rotate(0); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pillar-draft-glow {
+  0%, 100% { opacity: 0; }
+  30% { opacity: 0.8; }
+}
+</style>

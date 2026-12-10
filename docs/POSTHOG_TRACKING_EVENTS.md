@@ -47,7 +47,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `NEW_TEXT_SLIDE_CREATED` | - | Plain text slide created | ✅ Exists |
-| `NEW_BIBLE_SLIDE_CREATED` | - | Bible verse slide created | ✅ Exists |
+| `NEW_BIBLE_SLIDE_CREATED` | `source` (`pillar` when Pillar's Apply made it, absent otherwise) | Bible verse slide created | ✅ Exists |
 | `NEW_HYMN_SLIDE_CREATED` | - | Hymn slide created | ✅ Exists |
 | `NEW_SONG_SLIDE_CREATED` | - | Song slide created | ✅ Exists |
 | `NEW_MEDIA_SLIDE_CREATED` | `mediaType` | Media slide created (image/video) | ✅ Exists |
@@ -272,6 +272,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
 | `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
+| `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
 
@@ -285,6 +286,24 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `TRANSCRIPTION_BIBLE_REFERENCE_CLICKED` | `reference`, `chapterOnly`, `inferred` | User clicks an inline Bible reference in the transcript. `chapterOnly` is true when only a chapter was said ("Joshua chapter 14", "in Philippians 2"), which opens verse 1. `inferred` is true when the verse was placed from context (a bare "verse 26", or "Isaiah 35," joined to a following "4 to 6") rather than said outright | ✅ Added |
 | `TRANSCRIPTION_SCRIPTURE_SUGGESTION_CLICKED` | `reference`, `displayLabel` | User clicks a scripture in the Scriptures tab | ✅ Added |
 | `TRANSCRIPTION_MIC_SETTINGS_OPENED` | `isTranscribing` | User opens Audio/Video Settings from the transcript panel's More menu (operator window only) | ✅ Added |
+
+---
+
+## 🏛️ Pillar (AI schedule assistant)
+| Event Name | Properties | Description | Status |
+|------------|-----------|-------------|---------|
+| `PILLAR_PANEL_OPENED` | `resumedChat` | User opens the Pillar panel. `resumedChat` is true when a conversation was already there | ✅ Added |
+| `PILLAR_NEW_CHAT_STARTED` | - | User starts a new chat with the New chat button | ✅ Added |
+| `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
+| `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
+| `PILLAR_QUESTION_ANSWERED` | `questions` | User answers Pillar's follow-up question | ✅ Added |
+| `PILLAR_REPLY_FAILED` | `reason` | A reply failed, was interrupted or couldn't be reached | ✅ Added |
+| `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
+| `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
+| `PILLAR_APPLY_COMPLETED` | `slides`, `saved` | The slides are in the schedule. `saved` is false while they are still uploading | ✅ Added |
+| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
+| `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
+| `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
 
 ---
 

@@ -1,6 +1,11 @@
 <template>
+  <!-- The floating action bar sits over the page rather than under it, so the
+       content runs to the bottom of the screen and `--mobile-bar-space` is the
+       runway each scroller leaves at its end, so the last row can scroll clear
+       of the bar. The transcribing chip stacks above the bar, so it adds to it. -->
   <div
-    class="mobile-operator flex h-full min-h-0 flex-col gap-2 overflow-hidden px-2 pt-2"
+    class="mobile-operator relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-2"
+    :class="{ 'mobile-operator--transcribing': showTranscribingBar }"
   >
     <!-- CONTENT AREA — the grid and the tabs share it, one at a time.
          The tabs render inside it rather than over the whole viewport, so the
@@ -105,9 +110,9 @@
          phone. This is both the indicator and the way back into it. -->
     <Transition name="fade-sm">
       <button
-        v-if="isTranscribing && activeTab !== 'transcribe'"
+        v-if="showTranscribingBar"
         type="button"
-        class="transcribing-bar shrink-0 flex items-center justify-center gap-2 min-h-[36px] px-3 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium"
+        class="transcribing-bar absolute inset-x-2 z-40 flex items-center justify-center gap-2 px-3 rounded-xl bg-red-50 dark:bg-[#2a1a1f] shadow-md text-red-600 dark:text-red-400 text-xs font-medium"
         @click="activeTab = 'transcribe'"
       >
         <span class="relative flex h-2 w-2 shrink-0">
@@ -160,6 +165,19 @@ useHead({
 // the grid now that the tabs have no close button of their own.
 type MobileTab = "quick-actions" | "schedules" | "live" | "transcribe"
 const activeTab = ref<MobileTab | null>(null)
+// Quick Actions takes the whole screen, so the app navbar steps aside for it.
+// The layout owns the navbar and reads this flag.
+const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
+watch(
+  activeTab,
+  (tab) => {
+    mobileChromeHidden.value = tab === "quick-actions"
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  mobileChromeHidden.value = false
+})
 const toggleTab = (tab: MobileTab) => {
   activeTab.value = activeTab.value === tab ? null : tab
 }
@@ -186,6 +204,9 @@ const emitter = useNuxtApp().$emitter as Emitter<any>
 const route = useRoute()
 const transcribeOpened = ref(false)
 const isTranscribing = ref(false)
+const showTranscribingBar = computed(
+  () => isTranscribing.value && activeTab.value !== "transcribe"
+)
 const openTranscribe = () => {
   transcribeOpened.value = true
   activeTab.value = "transcribe"
@@ -282,3 +303,34 @@ watch(
 // Settings, upgrade prompts and the shortcuts modal are owned by the `app`
 // layout, which this route shares, so there is nothing to mount here.
 </script>
+
+<style scoped>
+.mobile-operator {
+  --mobile-bar-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  --mobile-bar-height: 3.75rem;
+  --mobile-bar-top: calc(var(--mobile-bar-bottom) + var(--mobile-bar-height));
+  --transcribing-bar-bottom: calc(var(--mobile-bar-top) + 0.75rem);
+  --transcribing-bar-height: 2.25rem;
+  --mobile-bar-space: calc(var(--mobile-bar-top) + 1rem);
+}
+
+.mobile-operator--transcribing {
+  --mobile-bar-space: calc(var(--transcribing-bar-bottom) + var(--transcribing-bar-height) + 1rem);
+}
+
+.transcribing-bar {
+  bottom: var(--transcribing-bar-bottom);
+  min-height: var(--transcribing-bar-height);
+}
+
+/* The runway under each tab's scroller. The scrollers keep running to the
+   bottom of the screen, so rows slide under the bar; the padding is what lets
+   the last one stop above it. Sub-pages of Quick Actions are scrollers
+   themselves (`fade-in-right`), so they get it too. */
+.mobile-operator :deep(.slides-ctn),
+.mobile-operator :deep(.actions-ctn),
+.mobile-operator :deep(.transcript-content),
+.mobile-operator :deep(.fade-in-right) {
+  padding-bottom: var(--mobile-bar-space);
+}
+</style>

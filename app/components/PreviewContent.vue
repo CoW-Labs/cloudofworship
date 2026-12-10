@@ -215,6 +215,9 @@ import useSlideUploadProgress, {
 } from "~/composables/useSlideUploadProgress"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
+import type { PillarAddSlidesRequest } from "~/composables/usePillar"
+import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { defaultInterludeData } from "~/utils/interlude/slide"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -882,9 +885,28 @@ const duplicatePreviewSlide = (slide: Slide) => {
     return
   }
 
+  insertSlideAt(newSlide, at)
+  uploadOfflineSlides()
+}
+
+// Puts a new slide at `at` in the schedule's order (0 is the start), moves the
+// slides after it down one place and renumbers them on the server. Used by
+// duplicate and by Pillar. A slide at or past the end is simply appended.
+const insertSlideAt = (newSlide: Slide, at: number) => {
+  const scheduleSlides = [...slides.value]
+  if (at >= scheduleSlides.length) {
+    // Last in the order, so it needs its own index: a copy would otherwise keep
+    // its source's and sort back beside it on the next refresh.
+    newSlide.index = scheduleSlides.length
+    makeSlideActive(newSlide, { goLive: false, newlyCreated: true })
+    return
+  }
+
   newSlide.index = at
-  const anchorId = scheduleSlides[at - 1]!.id
-  const position = appStore.activeSlides.findIndex((s) => s.id === anchorId) + 1
+  const position =
+    at > 0
+      ? appStore.activeSlides.findIndex((s) => s.id === scheduleSlides[at - 1]!.id) + 1
+      : appStore.activeSlides.findIndex((s) => s.id === scheduleSlides[0]!.id)
   const ordered = [
     ...scheduleSlides.slice(0, at),
     newSlide,
@@ -896,7 +918,6 @@ const duplicatePreviewSlide = (slide: Slide) => {
   makeSlideActive(newSlide, { goLive: false, newlyCreated: true, position })
   appStore.replaceScheduleActiveSlides(ordered)
   if (renumbered.length && online.value) batchUpdateSlides(renumbered)
-  uploadOfflineSlides()
 }
 
 const duplicatePreviewSlideAsOverlay = (slide: Slide) => {
@@ -1971,6 +1992,98 @@ emitter.on("new-song", async (data: Song) => {
         addSongAsSeparateSlide(song)
       }
     }
+  }
+})
+
+// Pillar's Apply: the server has claimed and created the songs; the slides are
+// built here with the app's own builders (a setlist the way a template's is)
+// and saved like a song added by hand, under the ids Apply reserved, so a
+// repeated Apply finds them already there.
+/** Builds a slide Pillar describes (not a song) with the app's own builders, like a schedule template does. */
+const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
+  switch (spec.kind) {
+    case "text": {
+      const slide = createTextSlide()
+      slide.layout = slideLayoutTypes.full_text
+      slide.contents = ["", textSlideHtml(spec)]
+      slide.name = slideTitle(spec)
+      return slide
+    }
+    case "scripture": {
+      // The church's own Bible version; Pillar only chose the reference.
+      const scripture = await useScripture(spec.ref)
+      if (!scripture) {
+        const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
+        throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
+      }
+      return createBibleSlide(scripture, { source: "pillar" })
+    }
+    case "hymn": {
+      // From this device's copy of the hymnal, as Display Hymns adds it.
+      const hymn = await useHymn(spec.number)
+      if (!hymn) throw new PillarApplyError(`Couldn't add hymn ${spec.number}, “${spec.title}”. The hymnal may still be downloading. Select Try again in a moment.`, "hymn_unavailable")
+      return createHymnSlide(hymn)
+    }
+    case "countdown": {
+      const time = countdownTime(spec.minutes)
+      // A countdown's label goes into the slide's HTML as it is, so escape it.
+      return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
+    }
+    case "interlude":
+      return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
+  }
+}
+
+const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
+  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
+  if ("song" in toAdd) {
+    const resolved = await useSong({ ...toAdd.song })
+    return createSongSlide(resolved || toAdd.song, "pillar")
+  }
+  const [first, ...rest] = toAdd.songs
+  let setlist = await createSongSetlistSlide(first)
+  for (const song of rest) setlist = (await appendSongToSetlist(setlist, song, { position: "end" })) ?? setlist
+  return setlist
+}
+
+/**
+ * Puts a different song on a song slide that's already in the schedule. The
+ * slide keeps its id, place, background and name (if someone renamed it);
+ * the song, its words and its auto-name change. Saved like any other edit.
+ */
+const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
+  const existing = slides.value.find((slide) => slide.id === slideId)
+  if (!existing) throw new Error("A song slide Pillar was asked to swap is no longer in the schedule.")
+  if (existing.songId === (song._id || song.id)) return
+  const resolved = await useSong({ ...song })
+  const built = createSongSlide(resolved || song, "pillar")
+  onUpdateInactiveSlide({
+    ...existing,
+    songId: built.songId,
+    data: built.data,
+    contents: built.contents,
+    title: built.title,
+    name: existing.customName ? existing.name : built.name,
+    slideStyle: { ...existing.slideStyle, fontSize: built.slideStyle?.fontSize },
+  })
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], done }: PillarAddSlidesRequest) => {
+  try {
+    for (const swap of swaps) await swapPillarSong(swap)
+    for (const item of toAdd) {
+      const { slideId, position } = item
+      if (slides.value.some((slide) => slide.id === slideId)) continue
+      const newSlide = await buildPillarSlide(item)
+      newSlide.id = slideId
+      insertSlideAt(newSlide, insertionIndex(slides.value, position))
+      if (savesToLibrary(newSlide)) saveSlide(newSlide)
+      broadcastSlideCreated(newSlide)
+    }
+    await uploadOfflineSlides()
+    done()
+  } catch (error) {
+    done(error)
   }
 })
 

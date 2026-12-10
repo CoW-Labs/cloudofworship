@@ -117,34 +117,41 @@ export default function useSongSetlist() {
   }
 
   /**
-   * Adds a song to a setlist. By default the song lands at the top of the list
-   * and becomes the active song, so the newest addition is what the operator
-   * sees. Pass `position: "end"` to keep an existing order intact (e.g. when
-   * seeding a setlist from a schedule template).
+   * Adds songs and renders the active song once. An append preserves the
+   * current selection, as when building a setlist from a draft.
    */
-  const appendSongToSetlist = async (
+  const appendSongsToSetlist = async (
     slide: Slide,
-    song: Song,
+    additions: readonly Song[],
     options?: { position?: "start" | "end" }
   ): Promise<Slide | null> => {
-    const item = await createSetlistItem(song, resolveLinesPerSlide(slide))
-    if (!item) return null
+    if (!additions.length) return slide
+    const linesPerSlide = resolveLinesPerSlide(slide)
+    const items: SongSetlistItem[] = []
+    for (const song of additions) {
+      const item = await createSetlistItem(song, linesPerSlide)
+      if (!item) return null
+      items.push(item)
+    }
 
     const data = getSetlistData(slide)
     const addToEnd = options?.position === "end"
-    const songs = addToEnd ? [...data.songs, item] : [item, ...data.songs]
+    const songs = addToEnd ? [...data.songs, ...items] : [...items, ...data.songs]
     const activeSongIndex = addToEnd
       ? Math.min(Math.max(data.activeSongIndex || 0, 0), songs.length - 1)
       : 0
 
-    return await refreshSongSetlistSlide(
-      {
-        ...slide,
-        data: { songs, activeSongIndex },
-      },
+    return refreshSongSetlistSlide(
+      { ...slide, data: { songs, activeSongIndex } },
       { activeSongIndex, verseIndex: addToEnd ? undefined : 0 }
     )
   }
+
+  const appendSongToSetlist = (
+    slide: Slide,
+    song: Song,
+    options?: { position?: "start" | "end" }
+  ) => appendSongsToSetlist(slide, [song], options)
 
   const removeSongFromSetlist = async (
     slide: Slide,
@@ -261,6 +268,7 @@ export default function useSongSetlist() {
     createSetlistItem,
     refreshSongSetlistSlide,
     appendSongToSetlist,
+    appendSongsToSetlist,
     removeSongFromSetlist,
     reorderSetlistSongs,
     navigateSongSetlist,

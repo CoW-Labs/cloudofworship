@@ -1,0 +1,91 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:"BricoC";src:url(assets/BricolageGrotesque48ptCondensed-ExtraBold.woff2);font-weight:800}
+@font-face{font-family:Brico;src:url(assets/BricolageGrotesque-latin.woff2);font-weight:200 800}
+@font-face{font-family:Geist;src:url(assets/Geist-latin.woff2);font-weight:100 900}
+:root{--night:#0c0f19;--p200:#e9d5ff;--brand:#8a41c9;--ledge:#6b17a9}
+*{box-sizing:border-box;margin:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);font-family:Geist,sans-serif;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+.cond{font-family:BricoC,sans-serif;font-weight:800;line-height:.84;letter-spacing:-.01em}
+.glow{left:50%;top:50%;width:2000px;height:1400px;translate:-50% -50%;background:radial-gradient(closest-side,#7445ab55,#7445ab18 55%,transparent)}
+.cap{left:0;right:0;top:44px;text-align:center;font-size:96px;line-height:1;color:#fff;white-space:nowrap}
+.cap em{font-style:normal;color:var(--p200)}
+#win{left:180px;top:170px;width:1560px;height:880px;border-radius:18px;overflow:hidden;background:#1b1f2e;box-shadow:0 0 0 1.5px #3a4055,0 50px 140px #000b,0 0 160px #8a41c977}
+.bar{height:44px;display:flex;align-items:center;padding:0 16px;gap:8px;background:#1b1f2e}
+.dot{width:13px;height:13px;border-radius:50%}
+.url{margin:0 auto;transform:translateX(-30px);width:520px;height:28px;border-radius:8px;background:#0c0f19;color:#9ba3b2;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+#view{position:relative;width:1560px;height:836px;overflow:hidden;background:#101010}
+#view img{position:absolute;inset:0;width:1560px;height:836px;display:block}
+.sub{left:150px;right:150px;text-align:center;color:var(--p200);font:400 46px/1.3 Geist}
+.cta{left:50%;height:100px;padding:0 68px;border-radius:99px;background:var(--brand);color:#f8f9fb;font:650 38px/100px Geist;box-shadow:0 6px 0 var(--ledge);white-space:nowrap}
+.brand{left:0;right:0;display:flex;justify-content:center;align-items:center;gap:15px;color:#fff;font:700 46px/1 Brico}
+.brand img{width:60px;height:auto;display:block}
+#end .l1{font-size:250px;color:#fff;display:block;text-align:center;line-height:.86}
+#end .l1 em{font-style:normal;color:var(--p200)}
+</style>
+<div class="abs" style="inset:0"><div class="abs glow" id="glow"></div>
+  <div id="intro">
+    <div class="abs cond cue" id="i1" style="left:0;right:0;top:250px;text-align:center;font-size:470px;color:#fff">Selah <span style="color:var(--p200)">’26.</span></div>
+    <div class="abs sub cue" id="i2" style="top:790px">Your church’s year in Cloud of Worship.</div>
+  </div>
+  <div id="caps">
+    <div class="abs cap cond cue" id="c1">Your slide deck could <em>fill a hymnal.</em></div>
+    <div class="abs cap cond cue" id="c2">37 songs added <em>to your library.</em></div>
+    <div class="abs cap cond cue" id="c3">Your projector barely <em>got a Sunday off.</em></div>
+    <div class="abs cap cond cue" id="c4">The Word stayed <em>front and centre.</em></div>
+  </div>
+  <div id="win" class="abs">
+    <div class="bar"><i class="dot" style="background:#ff5f57"></i><i class="dot" style="background:#febc2e"></i><i class="dot" style="background:#28c840"></i>
+      <div class="url"><svg width="12" height="14" viewBox="0 0 12 14" fill="#9ba3b2"><path d="M3 5V4a3 3 0 016 0v1h1v8H2V5h1zm1.5 0h3V4a1.5 1.5 0 00-3 0v1z"/></svg>app.cloudofworship.com/selah</div></div>
+    <div id="view"><img id="s0"><img id="s1"><img id="s2"><img id="s3"><img id="s4"><img id="s5"></div>
+  </div>
+  <div id="end">
+    <div class="abs cond" style="left:0;right:0;top:230px"><span class="l1 cue" id="e1">Send this to<br><em>another church.</em></span></div>
+    <div class="abs sub cue" id="e2" style="top:700px">Know a worship or media team who’d love this? Send them your year.</div>
+    <div class="abs cta cue" id="cta" style="top:850px">See your year</div>
+    <div class="abs brand cue" id="brand" style="top:985px"><img src="assets/cow-mark-white.svg"><span>Cloud of Worship</span></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id)
+const FPS=30
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
+const prog=(t,a,b)=>clamp((t-a)/(b-a))
+function bez(x1,y1,x2,y2){return x=>{if(x<=0)return 0;if(x>=1)return 1;let t=x;for(let i=0;i<8;i++){const cx=3*(1-t)**2*t*x1+3*(1-t)*t*t*x2+t**3-x;const d=3*(1-t)**2*x1+6*(1-t)*t*(x2-x1)+3*t*t*(1-x2);if(Math.abs(d)<1e-6)break;t-=cx/d}return 3*(1-t)**2*t*y1+3*(1-t)*t*t*y2+t**3}}
+const eSel=bez(.18,.76,.24,1), eInOut=bez(.45,0,.12,1)
+function cue(el,t,a,b,{rise=40,dur=.98}={}){const pin=eSel(prog(t,a,a+dur));let op=pin,y=(1-pin)*rise,bl=(1-pin)*12;if(b!=null){const o=eInOut(prog(t,b,b+.55));op*=1-o;y-=o*50;bl+=o*14}el.style.opacity=op;el.style.transform=`translateY(${y}px)`;el.style.filter=bl>.05?`blur(${bl}px)`:"none"}
+// [folder, frames, start, rate, wipe]
+const L=[["start",54,2.3,1.4,"none"],["opening",15,4.0,0,"fade"],["made",198,4.9,2.4,"wipe"],["songs",126,7.0,1.8,"wipe"],["live",198,8.9,2.4,"wipe"],["scripture",126,10.7,2.3,"wipe"]]
+async function setImg(el,src){if(el.getAttribute("src")===src)return;el.src=src;try{await el.decode()}catch{}}
+window.seek=async function(t){
+  $("glow").style.opacity=.75+.25*Math.sin(t*.9)
+  $("intro").style.display=t<2.6?"block":"none"
+  cue($("i1"),t,.2,1.7,{rise:60,dur:1.1});cue($("i2"),t,.8,1.7,{rise:24})
+  const rin=eInOut(prog(t,1.5,2.4)), rout=eInOut(prog(t,12.3,13.1))
+  $("win").style.display=(t<1.45||t>13.2)?"none":"block"
+  $("win").style.transform=`translateY(${(1-rin)*1100+rout*1200}px) scale(${.94+.06*rin})`
+  cue($("c1"),t,5.1,6.8,{rise:40});cue($("c2"),t,7.2,8.8,{rise:40});cue($("c3"),t,9.1,10.6,{rise:40});cue($("c4"),t,10.9,12.2,{rise:40})
+  for(let i=0;i<L.length;i++){
+    const [name,n,S,rate,mode]=L[i],el=$("s"+i)
+    let a=1,clip="none"
+    if(mode==="fade")a=eInOut(prog(t,S,S+.35))
+    if(mode==="wipe")clip=`inset(0 ${(1-eInOut(prog(t,S,S+.8)))*100}% 0 0)`
+    el.style.display=(t>=S)?"block":"none"
+    el.style.zIndex=i;el.style.opacity=a;el.style.clipPath=clip
+    // the start sequence is gone once the opening has fully faded in
+    if(name==="start"&&t>4.5)el.style.display="none"
+    const hold=name==="start"?.6:0
+    const f=clamp(Math.floor(Math.max(0,t-S-hold)*FPS*(rate||1)),0,n-1)
+    await setImg(el,`cap/${name}/${f}.jpg`)
+  }
+  const endOn=t>=12.5
+  $("end").style.display=endOn?"block":"none"
+  if(endOn){
+    cue($("e1"),t,12.7,null,{rise:50});cue($("e2"),t,13.2,null,{rise:24})
+    cue($("cta"),t,13.6,null,{rise:24});$("cta").style.transform=`translate(-50%,${(1-eSel(prog(t,13.6,14.6)))*24}px)`
+    cue($("brand"),t,14.0,null,{rise:16})
+  }
+}
+</script>

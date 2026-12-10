@@ -1,6 +1,7 @@
 import { useAppStore } from '~/store/app'
 import type { BibleVerse, Scripture } from '~/types'
 import { safeDBGet } from './useIndexedDB'
+import { versesForRef } from '~/utils/pillar'
 
 // ── Module-level index cache ────────────────────────────────────────────────
 // Built once per Bible version per session. Avoids re-scanning 31k+ verses on
@@ -236,10 +237,15 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
       return null
     }
 
-    // ── 3. Slice and join ────────────────────────────────────────────────
-    const scripture = data
-      .slice(startIndex, startIndex + verses.length)
-      .map((v) => v.scripture)
+    // ── 3. Look up each verse and join ───────────────────────────────────
+    // By number, not as a run of rows from the first one: a version that
+    // leaves a verse out (NIV has no Matthew 17:21) would otherwise pull in
+    // the verse after the range, or one from the next chapter.
+    const scripture = verses
+      .map((verse) => verseMap.get(`${book}:${chapter}:${verse}`))
+      .filter((position): position is number => position !== undefined)
+      .map((position) => data[position]?.scripture)
+      .filter(Boolean)
       .join(' ')
 
     if (!scripture?.trim()) {
@@ -273,6 +279,30 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
   }
 
   return null
+}
+
+/**
+ * A passage from a Bible version this device has downloaded, without any
+ * toasts: for previews (Pillar's), where a missing version or verse just
+ * means showing something else. Null when it isn't there.
+ */
+export const readLocalPassage = async (
+  ref: string,
+  version: string = ''
+): Promise<{ version: string; verses: { verse: number; text: string }[] } | null> => {
+  const appStore = useAppStore()
+  const resolved = version || appStore.currentState.settings.defaultBibleVersion || 'KJV'
+  try {
+    const index = await getVersionIndex(resolved, useIndexedDB())
+    if (!index) return null
+    const verses = versesForRef(ref, (key) => {
+      const at = index.verseMap.get(key)
+      return at === undefined ? undefined : index.data[at]?.scripture
+    })
+    return verses ? { version: resolved, verses } : null
+  } catch {
+    return null
+  }
 }
 
 export default useScripture
