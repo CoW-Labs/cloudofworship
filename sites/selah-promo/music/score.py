@@ -78,8 +78,8 @@ TT = TS + 0.85                                # the click
 TM = TT + 0.32                                # answer turns mint, "correct"
 SC = TT + 1.05                                # song card; the hymn
 D = SC + 11.0                                 # the drop
-vB = lambda i: D + bt(i) - B[92]               # second groove section, beats 92..115
-J = vB(116)                                   # cut into the ending
+vB = lambda i: D + bt(i) - B[92]               # second groove section, beats 92..119
+J = vB(120)                                   # cut into the ending: 120 and 184 are both phrase downbeats, 64 beats apart
 vC = lambda i: J + B[i] - B[184]              # ending, beats 184..191
 STOPv = J + STOP - B[184]                # the dead stop
 END = round(STOPv + 4.6, 3)
@@ -92,8 +92,8 @@ anchors = [
     (17.6, SC + 5.0),                         # song card → verse
     (21.25, D),                               # verse → stamp cloud, on the drop
     (21.6, vB(93)), (23.64, vB(97.5)), (25.3, vB(100)),
-    (28.85, vB(108)), (29.6, vB(110)),        # "attention" lands with the till
-    (32.15, vC(184)), (35.1, vC(190)), (35.75, STOPv), (40.0, END),
+    (30.65, vB(112)), (31.4, vB(114)),        # the team in one schedule; "attention" lands with the till
+    (33.95, vC(184)), (36.9, vC(190)), (37.55, STOPv), (41.8, END),
 ]
 def video(t):
     for (s0, v0), (s1, v1) in zip(anchors, anchors[1:]):
@@ -159,13 +159,17 @@ put(out, D - (B[92] - B[84]), 0, fin=.3, fout=.004)
 put(S["revcymbal"], at_peak("revcymbal", D, 1.42), -3)
 
 # Groove, part two (the drop), then the ending
-put(clip("groove", B[92], B[116]), D, 0, fin=.004, fout=.004)
-put(clip("groove", B[184], STOP), J, 0, fin=.004, fout=.01)
+XF = 0.03                                     # equal-power crossfade across the splice
+xin, xout = np.sqrt(np.linspace(0, 1, sec(XF))), np.sqrt(np.linspace(1, 0, sec(XF)))
+a = clip("groove", B[92], B[120] + XF / 2); a[:, -sec(XF):] *= xout
+b = clip("groove", B[184] - XF / 2, STOP); b[:, :sec(XF)] *= xin
+put(a, D, 0, fin=.004); put(b, J - XF / 2, 0, fout=.01)
+put(S["whoosh"], at_peak("whoosh", J, 0.6), -12)          # air under the cut into the teaser
 
 # "We paid attention": note counter, paper, the till
-put(clip("counter", 0, 2.2), video(28.9), -9, fout=.6)
-put(clip("flutter", 0, 3.2), video(28.9), -14, fin=.2, fout=1.2)
-put(S["kaching"], at_peak("kaching", video(29.6), 0.55), -4, fout=1.0)
+put(clip("counter", 0, 2.2), video(30.7), -9, fout=.6)
+put(clip("flutter", 0, 3.2), video(30.7), -14, fin=.2, fout=1.2)
+put(S["kaching"], at_peak("kaching", video(31.4), 0.55), -4, fout=1.0)
 
 # After the stop: a short ring, the hymn's last chord, and the button's click
 ring = clip("groove", STOP - 0.5, STOP)
@@ -175,7 +179,7 @@ wet = np.zeros_like(ring)
 for di, gi in zip(d, g): wet[:, di:] += ring[:, :-di] * gi
 put(wet[:, sec(.5):], STOPv, -6, fout=2.4)
 put(clip("hymn", 54.45, 60.5), STOPv + 0.3, 8.5, fin=.08, fout=2.0)
-put(S["click"], video(38.7) - 0.06, -5)
+put(S["click"], video(40.5) - 0.06, -5)
 
 # ---------- master: trim, loudness to about -14 LUFS, peaks under -1 dBTP ----------
 mix = mix[:, :sec(END)]
@@ -184,7 +188,7 @@ subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-af", "loudnorm=
                 "-ar", str(SR), "-c:a", "pcm_s16le", str(here / "bed.wav")], check=True)
 tmp.unlink()
 
-beats = [TICK0 + k * BP for k in range(8)] + [vA(i) for i in range(22)] + [vB(i) for i in range(92, 116)] + [vC(i) for i in range(184, len(B))]
+beats = [TICK0 + k * BP for k in range(8)] + [vA(i) for i in range(22)] + [vB(i) for i in range(92, 120)] + [vC(i) for i in range(184, len(B))]
 json.dump({"anchors": [[round(a, 4), round(b, 4)] for a, b in anchors], "beats": [round(b, 4) for b in beats if b <= STOPv + .01],
            "stop": round(STOPv, 4), "end": END}, open(here / "timing.json", "w"), indent=1)
 print(f"groove in {G0:.2f}s · tape stop {TS:.2f}s · hymn {SC:.2f}s · drop {D:.2f}s · stop {STOPv:.2f}s · end {END:.2f}s")

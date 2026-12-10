@@ -90,7 +90,6 @@ canvas{position:absolute;inset:0}
 /* 5 · stamp cloud */
 #s5 .plate{background-image:url(assets/4.jpg);filter:blur(18px) brightness(.55) saturate(1.2);inset:-60px}
 #s5 .shade{background:radial-gradient(60% 60% at 50% 50%,#0c0f1955,#0c0f19cc)}
-#words5 .w{position:absolute;left:0;right:0;text-align:center;font-size:150px;color:#fff;white-space:nowrap}
 
 /* 6 · verse + streaks */
 #s6 .plate{background-image:url(assets/4.jpg);filter:brightness(.75)}
@@ -99,13 +98,52 @@ canvas{position:absolute;inset:0}
 #t6{top:610px;font-size:136px;color:#fff;line-height:.95}
 #ref6{top:900px;font:600 32px/1 Geist;color:var(--lilac);letter-spacing:.02em}
 
-/* 7 · team */
-#s7 .plate{background-image:url(assets/5.jpg);filter:grayscale(1) brightness(.7)}
-#t7{top:300px;font-size:230px;color:#fff;line-height:.86}
-#sub7{top:720px;font:500 34px/1.35 Geist;color:#ffffffd0}
-.who7{position:absolute;left:0;top:0;z-index:5}
-.who7 svg{display:block;width:34px;height:34px}
-.who7 span{display:block;margin:-2px 0 0 28px;padding:10px 20px;border-radius:99px;font:700 25px/1 Geist;color:var(--ink);white-space:nowrap}
+/* 7 · everyone in Cloud of Worship at once */
+#s7 .plate{background-image:url(assets/5.jpg);filter:grayscale(1) brightness(.45) blur(6px);inset:-40px}
+#app7{left:140px;top:110px;width:1640px;height:860px;border-radius:26px;background:#fff;overflow:hidden;box-shadow:0 0 0 1px #ffffff30,0 60px 140px #000c,0 0 160px #8a41c955;color:#1a1f2e;font-family:Geist}
+#app7 .top{position:absolute;left:0;right:0;top:0;height:72px;border-bottom:1px solid #e5e1e9;display:flex;align-items:center;padding:0 26px;gap:14px;font:600 21px/1 Geist}
+#app7 .top img{width:34px}
+#app7 .top .mid{position:absolute;left:0;right:0;text-align:center;font:500 20px/1 Geist;color:#4b5263;pointer-events:none}
+#app7 .avs{margin-left:auto;display:flex}
+#app7 .avs i{width:40px;height:40px;border-radius:50%;border:3px solid #fff;margin-left:-10px;display:grid;place-items:center;font:700 15px/1 Geist;font-style:normal;color:#1a1f2e}
+#app7 .on{font:500 17px/1 Geist;color:#4b5263;margin:0 8px 0 12px}
+#app7 .go{height:46px;padding:0 22px;border-radius:99px;background:#a855f7;color:#fff;display:flex;align-items:center;gap:9px;font:600 18px/1 Geist;box-shadow:inset 0 1px 0 #ffffff47,0 4px 0 #7e22ce}
+#app7 .pane{position:absolute;top:72px;bottom:0}
+#app7 .pane h4{position:absolute;left:24px;top:24px;font:600 19px/1 Geist;color:#1a1f2e}
+#app7 .pane h4 span{color:#8a8f9c;font-weight:500;margin-left:8px}
+#qa7{left:0;width:400px;background:#fbf7ff;border-right:1px solid #e5e1e9}
+#srch7{position:absolute;left:20px;top:64px;width:360px;height:56px;border-radius:14px;background:#fff;border:1.5px solid #e5e1e9;display:flex;align-items:center;gap:12px;padding:0 16px;font:500 20px/1 Geist;color:#1a1f2e}
+#srch7 .ph{color:#9ba3b2}
+#srch7 .car{width:2px;height:24px;background:#8a41c9}
+.qrow{position:absolute;left:20px;width:360px;height:58px;border-radius:14px;display:flex;align-items:center;gap:14px;padding:0 14px;font:500 20px/1 Geist}
+.qrow .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font:800 17px/1 Geist;color:#1a1f2e}
+.qrow small{margin-left:auto;font:500 15px/1 Geist;color:#8a8f9c}
+#sch7{left:400px;width:740px}
+.sl7{position:absolute;left:0;top:0;width:212px}
+.sl7 .th{height:119px;border-radius:12px;background-size:cover;background-position:center;position:relative;overflow:hidden;box-shadow:0 0 0 1px #0000001a}
+.sl7 .th:before{content:"";position:absolute;inset:0;background:#0c0f19a8}
+.sl7 .tx{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:10px;color:#fff;font:700 15px/1.2 Geist;white-space:pre-line}
+.sl7 .lb{margin-top:9px;display:flex;align-items:center;gap:8px;font:600 15px/1 Geist;white-space:nowrap}
+.sl7 .lb i{width:10px;height:10px;border-radius:3px}
+.sl7 .lb span{color:#8a8f9c;font-weight:500}
+.sl7 .ring{position:absolute;left:-5px;top:-5px;width:222px;height:129px;border-radius:16px;border:4px solid;opacity:0}
+.sl7 .tag{position:absolute;right:-6px;top:-16px;padding:6px 11px;border-radius:99px;font:700 13px/1 Geist;color:#1a1f2e;opacity:0;white-space:nowrap}
+#lv7{left:1140px;right:0;border-left:1px solid #e5e1e9}
+#lv7 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:#ef4444;margin-right:9px;vertical-align:1px}
+#scr7{position:absolute;left:24px;top:64px;width:452px;height:254px;border-radius:14px;overflow:hidden;background:#000;box-shadow:0 0 0 1px #0000001a}
+#scr7 .ly{position:absolute;inset:0;background-size:cover;background-position:center}
+#scr7 .ly:before{content:"";position:absolute;inset:0;background:#0c0f19a0}
+#scr7 .ly div{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:#fff;font:700 25px/1.25 Geist;white-space:pre-line}
+#scr7 .ly div small{display:block;font:600 16px/1 Geist;color:#e5cbff;margin-top:12px}
+#lvb7{position:absolute;left:38px;top:78px;padding:6px 12px;border-radius:99px;background:#ef4444;color:#fff;font:700 13px/1 Geist;letter-spacing:.06em;z-index:2}
+#ppl7 h5{position:absolute;left:24px;top:350px;font:600 17px/1 Geist;color:#4b5263}
+.pp7{position:absolute;left:24px;width:452px;height:62px;display:flex;align-items:center;gap:14px;font:600 18px/1 Geist}
+.pp7 i{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 15px/1 Geist;font-style:normal;flex:none}
+.pp7 span{display:block;font:500 15px/1 Geist;color:#6b7280;margin-top:6px}
+.cur7{position:absolute;left:0;top:0;z-index:20}
+.cur7 svg{display:block;width:30px;height:30px;filter:drop-shadow(0 3px 5px #0004)}
+.cur7 b{display:block;margin:-4px 0 0 24px;padding:7px 13px;border-radius:99px;font:700 16px/1 Geist;color:#1a1f2e;white-space:nowrap;box-shadow:0 4px 10px #0002}
+.rip7{position:absolute;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;border:3px solid;opacity:0;z-index:19}
 
 /* 8 · vortex */
 #s8{background:radial-gradient(80% 80% at 50% 45%,#16233a 0%,#0c0f19 70%)}
@@ -233,7 +271,6 @@ canvas{position:absolute;inset:0}
 <section class="scene" id="s5">
   <div class="plate"></div><div class="shade"></div>
   <div id="stamps"></div>
-  <div class="abs" id="words5" style="inset:0"></div>
 </section>
 
 <!-- 6 · the verse -->
@@ -248,9 +285,16 @@ canvas{position:absolute;inset:0}
 <!-- 7 · the team -->
 <section class="scene" id="s7">
   <div class="plate" id="pl7"></div>
-  <div class="abs c hd" id="t7"></div>
-  <div class="abs c" id="sub7">For getting there early and having the next slide ready.</div>
-  <div id="who7"></div>
+  <div class="abs" id="app7">
+    <div class="top"><img src="assets/cow-mark-ink.svg">Cloud of Worship<div class="mid">Grace Chapel · Sunday Service, Dec 14</div>
+      <div class="avs" id="avs7"></div><span class="on">4 online</span><span class="go">Go live</span></div>
+    <div class="pane" id="qa7"><h4>Quick actions</h4><div id="srch7"></div><div id="qrows7"></div></div>
+    <div class="pane" id="sch7"><h4>Schedule<span id="cnt7">7 slides</span></h4><div id="grid7"></div></div>
+    <div class="pane" id="lv7"><h4><span class="dot" style="margin-left:0"></span>Live output</h4>
+      <div id="scr7"><div class="ly" id="ly7a"></div><div class="ly" id="ly7b"></div></div><div id="lvb7">LIVE</div>
+      <div id="ppl7"><h5>On this schedule</h5></div></div>
+    <div id="curs7"></div>
+  </div>
 </section>
 
 <!-- 8 · "We paid attention, every Sunday." -->
@@ -286,7 +330,7 @@ canvas{position:absolute;inset:0}
 <canvas class="abs" id="grain" width="960" height="540" style="width:1920px;height:1080px"></canvas>
 
 <script>
-const W = 1920, H = 1080, END = 40
+const W = 1920, H = 1080, END = 41.8
 const $ = id => document.getElementById(id)
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const prog = (t, a, b) => clamp((t - a) / (b - a))
@@ -341,7 +385,7 @@ function fadeIn(el, t, a, { dur = .7, rise = 18, blur = 10 } = {}) {
 }
 
 // ---------- scene windows [in, out] ----------
-const SC = { s1: [0, 3.4], s2: [3.2, 7.05], s3: [6.85, 11.45], s4: [11.3, 17.75], s5: [17.55, 21.85], s6: [21.65, 25.45], s7: [25.25, 28.95], s8: [28.75, 32.25], s9: [32.05, 35.55], s10: [35.35, END + .1] }
+const SC = { s1: [0, 3.4], s2: [3.2, 7.05], s3: [6.85, 11.45], s4: [11.3, 17.75], s5: [17.55, 21.85], s6: [21.65, 25.45], s7: [25.25, 30.75], s8: [28.75, 32.6], s9: [32.05, 35.55], s10: [35.35, END + .1] }
 const show = (id, t) => { const [a, b] = SC[id]; const on = t >= a && t < b; $(id).style.display = on ? "block" : "none"; return on }
 function fade(id, t, inDur = .35, outDur = .35) {
   const [a, b] = SC[id], el = $(id)
@@ -369,26 +413,56 @@ const STAMPS = []
     ["Longest streak", "8 weeks", "#f6d08e"], ["", "Psalm 119:105", "#defff3"], ["Schedules", "24", "#ffd5d5"], ["Countdowns", "18", "#9ec0fe"],
     ["", "Build My Life", "#f6d08e"], ["Days on screen", "42", "#e5cbff"], ["Songs added", "37", "#defff3"], ["", "John 3:16", "#ffd5d5"],
     ["Slides created", "186", "#9ec0fe"], ["", "Yet Not I", "#e5cbff"], ["Scripture changes", "31", "#f6d08e"], ["", "Isaiah 40:31", "#defff3"],
+    ["", "Amazing Grace", "#ffd5d5"], ["Team members", "6", "#9ec0fe"], ["", "Way Maker", "#f6d08e"], ["Hymns sung", "14", "#e5cbff"],
+    ["", "Romans 8:28", "#defff3"], ["Alerts sent", "9", "#ffd5d5"], ["Media uploaded", "52", "#9ec0fe"], ["", "Firm Foundation", "#f6d08e"],
+    ["Livestreams", "11", "#e5cbff"], ["", "Psalm 23", "#defff3"],
   ]
-  const spots = [[330, 150], [1560, 140], [180, 420], [1720, 450], [330, 900], [1600, 930], [880, 110], [1080, 990], [400, 300], [1530, 320], [360, 790], [1570, 800], [120, 640], [1810, 690], [760, 960], [1250, 120], [80, 230], [1860, 250]]
+  // a 5 × 6 grid with the odd rows shifted, jittered; chips nearer the middle sit closer to the camera
+  const spots = []
+  for (let row = 0; row < 6; row++) for (let col = 0; col < 5; col++) spots.push([175 + col * 372 + (row % 2 ? 110 : -20) + (r() - .5) * 60, 95 + row * 178 + (r() - .5) * 40])
+  const order = spots.map((_, i) => i).sort(() => r() - .5)
   items.forEach(([k, v, c], i) => {
     const el = document.createElement("div"); el.className = "stamp"; el.style.background = c
     el.innerHTML = k ? `${k} <b>${v}</b>` : `<b>${v}</b>`
     $("stamps").appendChild(el)
-    const [x, y] = spots[i % spots.length]
-    STAMPS.push({ el, x, y, d: .6 + r() * .8, tilt: (r() - .5) * 8, ph: r() * 6.28, sp: .5 + r() })
+    const [x, y] = spots[order[i]]
+    const near = 1 - Math.min(1, Math.hypot((x - 960) / 960, (y - 540) / 540))
+    STAMPS.push({ el, x, y, d: .7 + near * .5 + r() * .25, tilt: (r() - .5) * 9, ph: r() * 6.28, sp: .5 + r(), at: 17.75 + i * .085 + r() * .05 })
   })
   STAMPS.sort((a, b) => a.d - b.d).forEach((S, i) => S.el.style.zIndex = i)
 }
-;["every slide", "every song", "every verse", "every Sunday"].forEach((w, i) => { const d = document.createElement("div"); d.className = "w hd"; $("words5").appendChild(d); setText(d, i === 3 ? "[every Sunday]" : w, "word") })
 
 setText($("t6"), "Thy word is a lamp unto my feet,\nand a [light unto my path.]", "word")
-setText($("t7"), "Thank you,\n[media team.]", "char")
-const TEAM = [["Lanre O.", "#9ec0fe", 380, 360, -700, -200], ["Favour", "#e5cbff", 1470, 330, 700, -260], ["Inioluwa", "#f6d08e", 330, 850, -650, 260], ["Tolu", "#defff3", 1500, 860, 700, 240]]
-const WHO = TEAM.map(([n, c, x, y, dx, dy]) => {
-  const el = document.createElement("div"); el.className = "who7"
-  el.innerHTML = `<svg viewBox="0 0 32 32"><path d="M5 3l20 10-9 2.5L12 25z" fill="${c}" stroke="#101828" stroke-width="1.6" stroke-linejoin="round"/></svg><span style="background:${c}">${n}</span>`
-  $("who7").appendChild(el); return { el, x, y, dx, dy }
+// 7 · four people in one schedule, each doing their own thing
+const PPL7 = [["Lanre O.", "LO", "#9ec0fe"], ["Favour", "FA", "#e5cbff"], ["Tolu", "TO", "#defff3"], ["Inioluwa", "IN", "#f6d08e"]]
+PPL7.forEach(([n, ini, c]) => $("avs7").insertAdjacentHTML("beforeend", `<i style="background:${c}">${ini}</i>`))
+const QROWS7 = [["Song", "♪", "#e5cbff", "Search 4,200 songs"], ["Bible", "B", "#9ec0fe", "KJV · NIV · NKJV"], ["Hymn", "H", "#f6d08e", ""], ["Text", "T", "#defff3", ""], ["Media", "M", "#ffd5d5", ""], ["Countdown", "C", "#e5cbff", ""]]
+const RES7 = [["John 3:16", "KJV"], ["John 3:17", "KJV"], ["John 3:18", "KJV"]]
+QROWS7.forEach(([n, ic, c, sm], i) => $("qrows7").insertAdjacentHTML("beforeend", `<div class="qrow q7" style="top:${140 + i * 64}px"><span class="ic" style="background:${c}">${ic}</span>${n}<small>${sm}</small></div>`))
+RES7.forEach(([n, v], i) => $("qrows7").insertAdjacentHTML("beforeend", `<div class="qrow r7" style="top:${140 + i * 64}px"><span class="ic" style="background:#9ec0fe">B</span>${n}<small>${v}</small></div>`))
+const SL7 = [
+  ["Welcome", "Text", "#defff3", "Welcome to\nGrace Chapel", 1],
+  ["Way Maker", "Song", "#e5cbff", "Way maker, miracle worker", 3],
+  ["Amazing Grace", "Song", "#e5cbff", "Amazing grace,\nhow sweet the sound", 2],
+  ["Psalm 119:105", "Bible", "#9ec0fe", "Thy word is a lamp\nunto my feet", 4],
+  ["Announcements", "Text", "#defff3", "Youth night\nFriday, 6pm", 5],
+  ["Goodness of God", "Song", "#e5cbff", "I love You, Lord", 3],
+  ["Countdown", "Countdown", "#f6d08e", "05:00", 1],
+  ["John 3:16", "Bible", "#9ec0fe", "For God so loved the world", 4],
+]
+const CARDS7 = SL7.map(([n, ty, c, tx, pl]) => {
+  const el = document.createElement("div"); el.className = "sl7"
+  el.innerHTML = `<div class="th" style="background-image:url(assets/${pl}.jpg)"><div class="tx">${tx}</div></div><div class="lb"><i style="background:${c}"></i>${n}<span>${ty}</span></div><div class="ring"></div><div class="tag"></div>`
+  $("grid7").appendChild(el); return el
+})
+const slot7 = k => [30 + (k % 3) * 232, 70 + Math.floor(k / 3) * 172]   // pane-local
+const LIVE7 = [[1, "Welcome to\nGrace Chapel"], [4, "For God so loved the world, that he gave his only begotten Son<small>JOHN 3:16 · KJV</small>"]]
+;[$("ly7a"), $("ly7b")].forEach((l, i) => { l.style.backgroundImage = `url(assets/${LIVE7[i][0]}.jpg)`; l.innerHTML = `<div>${LIVE7[i][1]}</div>` })
+const DOING7 = [["Searching the Bible", "Added John 3:16"], ["Reordering slides", "Moved Announcements up"], ["Editing Goodness of God", "Editing Goodness of God"], ["Watching the live screen", "Put John 3:16 live"]]
+PPL7.forEach(([n, ini, c], i) => $("ppl7").insertAdjacentHTML("beforeend", `<div class="pp7" style="top:${384 + i * 72}px"><i style="background:${c}">${ini}</i><div>${n}<span class="dz"></span></div></div>`))
+const CUR7 = PPL7.map(([n, ini, c]) => {
+  $("curs7").insertAdjacentHTML("beforeend", `<div class="rip7" style="border-color:${c}"></div><div class="cur7"><svg viewBox="0 0 32 32"><path d="M5 3l20 10-9 2.5L12 25z" fill="${c}" stroke="#101828" stroke-width="1.6" stroke-linejoin="round"/></svg><b style="background:${c}">${n}</b></div>`)
+  const cs = $("curs7").children; return { el: cs[cs.length - 1], rip: cs[cs.length - 2] }
 })
 
 setText($("t8a"), "We paid [attention,]", "word")
@@ -611,39 +685,97 @@ window.seek = function (T, beat) {
   // 5 · stamp cloud with depth of field, words stacking
   if (show("s5", t)) {
     fade("s5", t, .3, .4)
-    const enter = eOut(prog(t, 17.55, 18.6)), leave = eIn(prog(t, 21.35, 21.85)), lt = t - 17.55
+    const leave = eIn(prog(t, 21.35, 21.85)), lt = t - 17.55
     for (const S of STAMPS) {
+      // each chip flies in from just in front of the lens, big and soft, and lands in focus with a little overshoot
+      const k = prog(t, S.at, S.at + .75), e = eOut(k), b = eBack(k)
       const dx = S.x - 960, dy = S.y - 540
-      const spread = 1 + (1 - enter) * .7 + leave * .6 + lt * .02 * S.d
-      const x = 960 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 14 * S.d
-      const y = 540 + dy * spread - lt * 24 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 10
-      style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${S.d * (1 + P * .04)}) rotate(${S.tilt + Math.sin(S.ph + t * .4) * 2}deg)`, filter: `blur(${Math.abs(S.d - 1.05) * 10 + (1 - enter) * 8}px)`, opacity: enter * (1 - leave) })
+      const spread = 1 + (1 - e) * .55 + leave * .6 + lt * .015 * S.d
+      const x = 960 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 12 * S.d
+      const y = 540 + dy * spread - lt * 18 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 9
+      const sc = S.d * lerp(2.6, 1, b) * (1 + P * .04)
+      style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${sc}) rotate(${S.tilt * b + Math.sin(S.ph + t * .4) * 2}deg)`, filter: blurF(Math.abs(S.d - 1.05) * 9 + (1 - e) * 22 + leave * 10), opacity: clamp(k * 3) * (1 - leave), display: k > 0 ? "inline-flex" : "none" })
     }
-    let up = 0
-    ;[...$("words5").children].forEach((w, i) => { const st = 18.0 + i * .68; reveal(w, t, st, { stagger: .05, dur: .7, blur: 18, rise: 30 }); if (i) up += eIO(prog(t, st, st + .55)) })
-    ;[...$("words5").children].forEach((w, i) => { w.style.top = `${465 + i * 150 - up * 75}px`; w.style.zIndex = 300 })
-    out($("words5"), t, 21.3, { dur: .5 })
   }
   }
 
   { const f = Math.max(0, 1 - Math.abs(t - 25.3) / .45); style($("sweep"), { opacity: f * .8, transform: `scaleX(${.4 + f * .8}) scaleY(${.3 + f * .5})` }) }
 
-  // 7 · thank you, media team: cursors fly in with names
+  // 7 · four people in one schedule at once, each doing something different
   if (show("s7", t)) {
     fade("s7", t, .3, .35)
-    $("pl7").style.transform = `scale(${1.12 - (t - 25.25) * .025}) rotate(${(t - 25.25) * -.6}deg)`
-    reveal($("t7"), t, 25.45, { stagger: .032, dur: .8, rise: 50, bounce: true })
-    fadeIn($("sub7"), t, 26.4, { dur: .6 })
-    WHO.forEach((w, i) => {
-      const a = 26.0 + i * .18, p = eOut(prog(t, a, a + 1.0))
-      const wob = Math.sin(t * 1.7 + i * 2) * 10 * clamp((t - a - 1) * 2)
-      style(w.el, { transform: `translate(${w.x + (1 - p) * w.dx}px,${w.y + (1 - p) * w.dy + wob}px)`, opacity: clamp(p * 1.5), filter: blurF((1 - p) * 12) })
+    $("pl7").style.transform = `scale(${1.1 - (t - 25.25) * .02})`
+    const wi = eOut(prog(t, 25.3, 26.0))
+    style($("app7"), { transform: `translateY(${(1 - wi) * 70}px) scale(${1 + .07 * wi + Math.max(0, t - 26) * .006})`, filter: blurF((1 - wi) * 14), opacity: clamp(wi * 1.6) })
+    // a cursor's path: [time, x, y] stops in window coordinates, eased between
+    const pathAt = (pts, tt) => {
+      if (tt <= pts[0][0]) return pts[0].slice(1)
+      for (let i = 1; i < pts.length; i++) if (tt <= pts[i][0]) { const [t0, x0, y0] = pts[i - 1], [t1, x1, y1] = pts[i], e = eIO((tt - t0) / (t1 - t0)); return [lerp(x0, x1, e), lerp(y0, y1, e)] }
+      return pts[pts.length - 1].slice(1)
+    }
+    const SX = 400, SY = 72                                             // the schedule pane's origin
+    const cardC = k => { const [x, y] = slot7(k); return [SX + x + 106, SY + y + 60] }
+    // Favour drags Announcements (slot 4) up to slot 1; the cards between make room
+    const drag = eIO(prog(t, 26.85, 27.65)), lift = clamp((t - 26.7) / .15) * (1 - clamp((t - 27.7) / .2))
+    const order = [0, 4, 1, 2, 3, 5, 6, 7]
+    const added = eBack(prog(t, 27.85, 28.4))
+    CARDS7.forEach((el, i) => {
+      let [x, y] = slot7(i)
+      if (i >= 1 && i <= 4) { const [nx, ny] = slot7(order.indexOf(i)); x = lerp(x, nx, drag); y = lerp(y, ny, drag) }
+      let sc = 1, z = 1, op = 1, sh = "none"
+      if (i === 4) { sc = 1 + lift * .07; z = 5; if (lift > .01) sh = `drop-shadow(0 ${18 * lift}px ${22 * lift}px #0003)` }
+      if (i === 7) { x = lerp(-360, x, added); y = lerp(0, y, added); op = clamp(prog(t, 27.85, 28.05)); sc = lerp(.6, 1, added) }
+      style(el, { transform: `translate(${x}px,${y}px) scale(${sc})`, zIndex: z, opacity: op, filter: sh })
+    })
+    $("cnt7").textContent = t > 27.95 ? "8 slides" : "7 slides"
+    // Lanre searches the Bible and adds John 3:16
+    const typed = "John 3:16".slice(0, Math.floor(clamp((t - 26.55) / .7) * 9.99))
+    $("srch7").innerHTML = (typed ? typed : `<span class="ph">Search songs, verses, actions</span>`) + (t > 26.45 && t < 27.8 && Math.floor(t * 3) % 2 ? `<span class="car"></span>` : "")
+    const res = eOut(prog(t, 27.2, 27.45))
+    document.querySelectorAll("#qrows7 .q7").forEach(r => style(r, { opacity: 1 - res, transform: `translateY(${res * -8}px)` }))
+    document.querySelectorAll("#qrows7 .r7").forEach((r, i) => style(r, { opacity: clamp(res * 2 - i * .3), transform: `translateY(${(1 - res) * 10}px)`, background: i === 0 && t > 27.55 ? "#e9d5ff" : "transparent" }))
+    // Tolu takes the lock on Goodness of God and types its next line
+    const lock = clamp((t - 26.75) / .2)
+    const tc = CARDS7[5]; tc.querySelector(".ring").style.cssText = `opacity:${lock};border-color:#7ee2b8`
+    const tg = tc.querySelector(".tag"); tg.textContent = "Tolu is editing"; style(tg, { opacity: lock, background: "#defff3" })
+    const line2 = "Oh, Your mercy never fails me".slice(0, Math.floor(clamp((t - 27.05) / 1.3) * 28.99))
+    tc.querySelector(".tx").innerHTML = `I love You, Lord${t > 27.0 ? `<br>${line2}${t < 29.6 && Math.floor(t * 3) % 2 ? "|" : ""}` : ""}`
+    // Inioluwa puts the new verse live
+    const golive = clamp((t - 28.85) / .3)
+    const jc = CARDS7[7]; jc.querySelector(".ring").style.cssText = `opacity:${golive};border-color:#ef4444`
+    const jt = jc.querySelector(".tag"); jt.textContent = "LIVE"; style(jt, { opacity: golive, background: "#ef4444", color: "#fff" })
+    $("ly7b").style.opacity = eIO(prog(t, 28.85, 29.15))
+    $("lvb7").style.transform = `scale(${1 + Math.max(0, 1 - Math.abs(t - 29.0) / .2) * .25})`
+    // what each person is doing, in the side list
+    document.querySelectorAll("#ppl7 .dz").forEach((d, i) => { const done = [27.85, 27.7, 99, 28.9][i]; d.textContent = DOING7[i][t > done ? 1 : 0] })
+    // the cursors
+    const P7 = [
+      [[25.9, -60, 700], [26.35, 210, 165], [27.3, 210, 165], [27.55, 230, 222], [28.2, 250, 420], [30.4, 260, 440]],          // Lanre
+      [[25.9, 1700, 300], [26.5, ...cardC(4)], [26.85, ...cardC(4)], [27.65, ...cardC(1)], [28.3, 960, 700], [30.4, 940, 720]], // Favour
+      [[25.9, 900, 920], [26.55, ...cardC(5)], [30.4, ...cardC(5)]],                                                          // Tolu
+      [[25.9, 1700, 820], [26.6, 1340, 520], [28.3, 1300, 480], [28.75, ...cardC(7)], [30.4, ...cardC(7).map(v => v + 10)]],    // Inioluwa
+    ]
+    const CLICK7 = [[26.4, 27.75], [26.85], [26.7], [28.8]]
+    CUR7.forEach((C, i) => {
+      let [x, y] = pathAt(P7[i], t)
+      if (i === 2) { const sit = clamp((t - 26.85) / .3); x += sit * 40 + Math.sin(t * 9) * 2 * sit; y += sit * 34 }   // Tolu moves aside to type
+      const ci = eOut(prog(t, 25.9, 26.3))
+      const press = CLICK7[i].reduce((m, c) => Math.max(m, 1 - Math.abs(t - c) / .1), 0)
+      style(C.el, { transform: `translate(${x}px,${y}px) scale(${1 - press * .15})`, opacity: ci })
+      const rc = CLICK7[i].find(c => t >= c && t < c + .45)
+      if (rc !== undefined) { const k = (t - rc) / .45; const [rx, ry] = pathAt(P7[i], rc); style(C.rip, { left: `${rx + 6}px`, top: `${ry + 6}px`, opacity: 1 - k, transform: `scale(${.4 + k * 1.2})` }) } else C.rip.style.opacity = 0
     })
   }
 
+
+  {
+  // everything after the collaboration scene runs 1.8s later than it was written
+  const t = T - 1.8
   // 8 · "We paid attention, every Sunday." with banknotes raining down
   if (show("s8", t)) {
-    fade("s8", t, .3, .35)
+    fade("s8", t, .3, .6)
+    const push = eIn(prog(t, 31.9, 32.6))
+    $("s8").style.transform = `scale(${1 + push * .18})`
     reveal($("t8a"), t, 28.95, { stagger: .16, dur: .8, rise: 40, bounce: true })
     reveal($("t8b"), t, 29.75, { stagger: .14, dur: .8, rise: 30 })
     // "attention," gets a little stamp of a bounce when the till rings
@@ -705,6 +837,7 @@ window.seek = function (T, beat) {
     const lp = eOut(prog(t, 36.4, 37.1))
     style($("lockname"), { opacity: lp, filter: blurF((1 - lp) * 12), transform: `translateX(${(1 - lp) * -20}px)`, display: "inline-block" })
   }
+}
 }
 
 function measure() {
