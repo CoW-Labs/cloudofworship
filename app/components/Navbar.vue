@@ -272,7 +272,8 @@
              wears a badge here; that is the only place it is announced. -->
         <div
           v-if="presenceUsers.length > 0"
-          class="online-users-ctn relative z-30 -mr-5 flex items-center gap-1"
+          class="online-users-ctn relative z-30 flex items-center gap-1"
+          :class="{ '-mr-5': !showPillar }"
         >
           <!-- Each face sits on top of the one to its left, the same way the
                account avatar sits on top of the last face, so the whole row
@@ -363,6 +364,27 @@
           </span>
         </div>
 
+        <!-- PILLAR — a teammate, not a tool. It sits beside the account avatar
+             and is drawn as an avatar of its own: the mascot on a lilac face
+             inside a violet ring, with a small spark. The ring is what marks it
+             as the assistant rather than a person. -->
+        <CowTooltip
+          v-if="showPillar"
+          text="Pillar, your planning partner"
+          placement="bottom"
+        >
+          <button
+            type="button"
+            class="pillar-partner block h-8 w-8 shrink-0 rounded-full"
+            aria-haspopup="dialog"
+            aria-label="Open Pillar, your planning partner"
+            @click="openPillar"
+            @mouseenter="glanceAtPillar"
+          >
+            <PillarAvatar :src="pillarMascot" spark class="size-full" />
+          </button>
+        </CowTooltip>
+
         <!-- ACCOUNT PROFILE + MENU -->
         <!-- z-50, not z-30: the popover's panel is positioned inside this
              wrapper's stacking context, so the wrapper is what has to clear the
@@ -418,6 +440,8 @@ import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import { shortcutIds } from "~/utils/shortcuts"
+import { appWideActions } from "~/utils/constants"
+import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 
 const route = useRoute()
 const settingsModalOpen = ref(false)
@@ -695,6 +719,34 @@ const emitter = (useNuxtApp().$emitter || appStore.currentState.emitter) as
   | Emitter<any>
   | undefined
 
+// Pillar lives beside the account avatar. The panel itself (mounted in the app
+// layout) owns the flag check and the chat; this only asks it to open. The
+// phone route has its own slot for Pillar in the action bar.
+const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
+const showPillar = computed(
+  () =>
+    pillarEnabled.value &&
+    !!currentState.value?.activeSchedule?._id &&
+    route.path !== "/mobile"
+)
+const openPillar = () => emitter?.emit(appWideActions.openPillar, "navbar")
+
+// Pillar looks around when you point at it, then settles again. The mascot
+// file picks its animation from the URL fragment; a fresh query string restarts
+// it. Pointing again while it is still looking does nothing, so it never
+// restarts mid-glance. Reduced motion is honoured by the file itself.
+const PILLAR_MASCOT = "/images/pillar-mascot.svg"
+const GLANCE_MS = 2800
+const pillarMascot = ref(PILLAR_MASCOT)
+let glanceCount = 0
+let glancing = false
+const glanceAtPillar = () => {
+  if (glancing) return
+  glancing = true
+  pillarMascot.value = `${PILLAR_MASCOT}?glance=${++glanceCount}#glance`
+  setTimeout(() => (glancing = false), GLANCE_MS)
+}
+
 emitter?.on("close-modal", () => {
   settingsModalOpen.value = false
   settingsPage.value = ""
@@ -737,13 +789,22 @@ emitter?.on("sign-out", () => {
 })
 </script>
 
+<style src="../../design-system/tokens.css"></style>
 <style scoped>
-/* The presence row tucks behind the account button at rest — that overlap is
-   what the -mr-5 buys. But the face you are pointing at, or whose card is open,
-   must not be the one that is half-covered, so hovering the row or opening a
-   card lifts the whole row above the account button for as long as it lasts.
-   It has to be the row rather than the single avatar: the account button is the
-   row's sibling, so a z-index raised on an avatar inside it never clears. */
+.pillar-partner:focus-visible {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pillar-partner { transition: transform 120ms; }
+  .pillar-partner:hover { transform: translateY(-1px); }
+  .pillar-partner:active { transform: translateY(1px); }
+}
+
+/* When Pillar is hidden, the presence row tucks behind the account button.
+   Lift the row on hover or while a card is open. A z-index on an individual
+   avatar only applies within the row. */
 .online-users-ctn:hover,
 .online-users-ctn:has([data-headlessui-state~="open"]) {
   z-index: 40;

@@ -1,6 +1,16 @@
 mod capture;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+// The offscreen renderer: the Electron helper on macOS, the app's own hidden
+// WebView2 windows on Windows (see inapp.rs for why).
+#[cfg(target_os = "macos")]
 mod offscreen;
+#[cfg(target_os = "windows")]
+mod inapp;
+#[cfg(target_os = "windows")]
+mod app_audio;
+#[cfg(target_os = "macos")]
+type Renderer = offscreen::RendererHost;
+#[cfg(target_os = "windows")]
+type Renderer = inapp::InAppHost;
 mod pipeline;
 mod quality;
 mod status;
@@ -45,7 +55,7 @@ struct BridgeInner {
   /// than the offscreen renderer, so closing that window stops it.
   window_mode: AtomicBool,
   #[cfg(any(target_os = "macos", target_os = "windows"))]
-  renderer: offscreen::RendererHost,
+  renderer: Renderer,
 }
 
 struct NdiSession {
@@ -56,7 +66,7 @@ struct NdiSession {
 }
 
 impl OutputBridge {
-  pub fn new(app: AppHandle, source: NdiSource, #[cfg(any(target_os = "macos", target_os = "windows"))] renderer: offscreen::RendererHost) -> Self {
+  pub fn new(app: AppHandle, source: NdiSource, #[cfg(any(target_os = "macos", target_os = "windows"))] renderer: Renderer) -> Self {
     Self {
       inner: Arc::new(BridgeInner {
         status: StatusSink::new(app.clone(), source),
@@ -297,19 +307,20 @@ fn update_permission_from_error(status: &StatusSink, error: &NdiErrorInfo) {
 }
 
 /// Sessions never share a frame mailbox, sender, stop flag or operation lock.
-/// They do share one offscreen renderer process, so each extra output costs a
-/// Chromium window rather than a whole Chromium.
+/// On macOS they share one offscreen renderer process, so each extra output
+/// costs a Chromium window rather than a whole Chromium. On Windows each is a
+/// hidden window of this app.
 #[derive(Clone)]
 pub struct NdiBridge {
   outputs: [OutputBridge; 3],
   #[cfg(any(target_os = "macos", target_os = "windows"))]
-  renderer: offscreen::RendererHost,
+  renderer: Renderer,
 }
 
 impl NdiBridge {
   pub fn new(app: AppHandle) -> Self {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let renderer = offscreen::RendererHost::default();
+    let renderer = Renderer::default();
     Self {
       outputs: NdiSource::ALL.map(|source| OutputBridge::new(app.clone(), source, #[cfg(any(target_os = "macos", target_os = "windows"))] renderer.clone())),
       #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -346,6 +357,73 @@ pub fn ndi_update_scene(window: tauri::WebviewWindow, state: State<'_, NdiBridge
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   let _ = (state, scene);
   Ok(())
+}
+
+/// The scene for a renderer window that has just started listening.
+#[tauri::command]
+pub fn ndi_scene_snapshot(window: tauri::WebviewWindow, state: State<'_, NdiBridge>) -> Option<serde_json::Value> {
+  #[cfg(target_os = "windows")]
+  return state.renderer.scene_for(window.label());
+  #[cfg(not(target_os = "windows"))]
+  {
+    let _ = (window, state);
+    None
+  }
+}
+
+/// Media playback reported by a renderer window, passed to the operator.
+#[tauri::command]
+pub fn ndi_playback(window: tauri::WebviewWindow, state: State<'_, NdiBridge>, payload: serde_json::Value) {
+  #[cfg(target_os = "windows")]
+  state.renderer.playback(window.label(), payload);
+  #[cfg(not(target_os = "windows"))]
+  let _ = (window, state, payload);
+}
+
+/// One block of a renderer window's sound: planar Float32 PCM in the body,
+/// its shape in headers, so no sample passes through JSON.
+#[tauri::command]
+pub fn ndi_audio(window: tauri::WebviewWindow, state: State<'_, NdiBridge>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+  #[cfg(target_os = "windows")]
+  {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+      return Err("Expected raw PCM".into());
+    };
+    let header = |name: &str| -> Result<u64, String> {
+      request
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+        .ok_or_else(|| format!("Missing {name}"))
+    };
+    let channels = header("x-cow-channels")? as usize;
+    let samples = header("x-cow-samples")? as usize;
+    let rate = header("x-cow-rate")? as u32;
+    return state.renderer.audio(window.label(), channels, samples, rate, bytes);
+  }
+  #[cfg(not(target_os = "windows"))]
+  {
+    let _ = (window, state, request);
+    Err("In-app NDI audio is only used on Windows.".into())
+  }
+}
+
+#[tauri::command]
+pub fn ndi_audio_error(window: tauri::WebviewWindow, state: State<'_, NdiBridge>, message: String) {
+  #[cfg(target_os = "windows")]
+  state.renderer.audio_error(window.label(), &message);
+  #[cfg(not(target_os = "windows"))]
+  let _ = (window, state, message);
+}
+
+/// A renderer window says whether a YouTube or Vimeo slide is live in it.
+#[tauri::command]
+pub fn ndi_embed_live(window: tauri::WebviewWindow, state: State<'_, NdiBridge>, live: bool) {
+  #[cfg(target_os = "windows")]
+  state.renderer.embed_live(window.label(), live);
+  #[cfg(not(target_os = "windows"))]
+  let _ = (window, state, live);
 }
 
 #[tauri::command]
@@ -409,8 +487,9 @@ pub struct NdiTierInfo {
 /// offered where there are enough CPU threads.
 fn tier_support(tier: &NdiQuality, offscreen: bool) -> (bool, Option<String>) {
   // Window capture scales and converts to NV12 on the GPU, so it offers
-  // every tier, as before.
-  if !offscreen {
+  // every tier, as before. On Windows the offscreen outputs are captured
+  // windows of this app too, so they take the same path.
+  if !offscreen || cfg!(target_os = "windows") {
     return (true, None);
   }
   let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);

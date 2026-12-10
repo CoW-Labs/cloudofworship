@@ -59,6 +59,10 @@
         <QuestionIcon class="h-5 w-5 shrink-0" />
         Shortcut &amp; Hotkeys
       </button>
+      <button :class="rowStyles" @click="useGlobalEmit('open-walkthrough')">
+        <PlayIcon class="h-5 w-5 shrink-0" />
+        Walkthrough
+      </button>
       <a
         href="https://chat.whatsapp.com/DeQX11igCSU6YaOoTqY7GY"
         target="_blank"

@@ -225,7 +225,7 @@ export default function useSlideCreation() {
 
   const createBibleSlide = (
     scripture: Scripture,
-    options?: { fromWholeBibleSearch: boolean }
+    options?: { fromWholeBibleSearch?: boolean; source?: "pillar" }
   ): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.bible
@@ -247,7 +247,7 @@ export default function useSlideCreation() {
       theme: appStore.currentState.settings.slideStyles.theme || "default",
     }
     tempSlide.contents = useSlideContent(tempSlide, scripture)
-    usePosthogCapture("NEW_BIBLE_SLIDE_CREATED")
+    usePosthogCapture("NEW_BIBLE_SLIDE_CREATED", options?.source ? { source: options.source } : undefined)
     return tempSlide
   }
 
@@ -287,7 +287,29 @@ export default function useSlideCreation() {
     return tempSlide
   }
 
-  const createSongSlide = (song: Song): Slide => {
+  const createSongSlide = (song: Song, source?: "pillar"): Slide => {
+    const slide = buildSongSlide(song)
+    usePosthogCapture("NEW_SONG_SLIDE_CREATED", source ? { source } : undefined)
+    return slide
+  }
+
+  /**
+   * One slide per page of a song, as createSongSlide would show them, for
+   * previews (Pillar). Builds only: nothing is saved, added to the schedule or
+   * counted as a created slide. `song` must already be split into verses
+   * (useSong).
+   */
+  const buildSongSlidePages = (song: Song): Slide[] => {
+    const base = buildSongSlide(song)
+    return (song.verses ?? []).map((verse, i) => ({
+      ...base,
+      id: `${base.id}-page-${i}`,
+      contents: useSlideContent(base, song, verse?.trim() ?? ""),
+    }))
+  }
+
+  /** Builds a song slide without recording it as created. */
+  function buildSongSlide(song: Song): Slide {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.bible
     tempSlide.type = slideTypes.song
@@ -315,7 +337,6 @@ export default function useSlideCreation() {
       ? slideLayoutTypes.bible
       : slideLayoutTypes.full_text
     tempSlide.name = useSlideName(tempSlide)
-    usePosthogCapture("NEW_SONG_SLIDE_CREATED")
     return tempSlide
   }
 
@@ -1302,6 +1323,7 @@ export default function useSlideCreation() {
     createBibleSlide,
     createHymnSlide,
     createSongSlide,
+    buildSongSlidePages,
     createSongSetlistSlide,
     createMediaSlide,
     createMultipleMediaSlides,

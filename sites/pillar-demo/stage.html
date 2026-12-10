@@ -1,0 +1,266 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+@font-face{font-family:"BricoC";src:url(assets/BricolageGrotesque48ptCondensed-ExtraBold.woff2);font-weight:800}
+@font-face{font-family:"BricoC";src:url(assets/BricolageGrotesque48ptCondensed-Bold.woff2);font-weight:700}
+@font-face{font-family:Brico;src:url(assets/BricolageGrotesque-latin.woff2);font-weight:200 800}
+@font-face{font-family:Geist;src:url(assets/Geist-latin.woff2);font-weight:100 900}
+:root{--night:#0c0f19;--p200:#e9d5ff;--p300:#d8b4fe;--p400:#c084fc;--brand:#8a41c9;--ledge:#6b17a9;--soft:#f3e8ff;--ink:#1a1f2e;--muted:#4b5263;--line:#e5e1e9;--wash:#fbf7ff;--sky:#e2f0ff;--butter:#fdefd4}
+*{box-sizing:border-box;margin:0}
+html,body{width:1080px;height:1920px;overflow:hidden;background:var(--night);font-family:Geist,sans-serif;-webkit-font-smoothing:antialiased;user-select:none}
+#stage{position:absolute;inset:0;overflow:hidden;background:var(--night)}
+.glow{position:absolute;left:50%;top:38%;width:1500px;height:1500px;translate:-50% -50%;background:radial-gradient(closest-side,#7445ab55,#7445ab18 55%,transparent);}
+.abs{position:absolute}
+.cond{font-family:BricoC,sans-serif;font-weight:800;line-height:.84;letter-spacing:-.01em}
+svg.i{width:1em;height:1em;fill:currentColor;display:block}
+/* hero */
+#heroText{left:0;right:0;text-align:center}
+#heroText .l1{font-size:330px;color:#fff;display:block}
+#heroText .l2{font-size:330px;color:var(--p200);display:block}
+/* captions */
+.cap{left:0;right:0;top:80px;text-align:center;font-size:118px;line-height:.9;color:#fff;white-space:nowrap}
+.cap em{font-style:normal;color:var(--p200)}
+/* phone */
+#phoneWrap{left:157px;top:290px;width:766px;height:1540px}
+#phone{width:414px;height:832px;transform:scale(1.85);transform-origin:top left;border-radius:46px;background:#fff;border:7px solid #232838;box-shadow:0 0 0 2px #3a4055,0 50px 120px #000a,0 0 140px #8a41c966;overflow:hidden;position:relative;color:var(--ink);font-size:14px}
+#phone .notch{position:absolute;left:50%;top:9px;width:96px;height:26px;translate:-50% 0;border-radius:20px;background:#0c0f19;z-index:5}
+.status{height:44px;padding:14px 26px 0;display:flex;justify-content:space-between;font-weight:600;font-size:13px}
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:8px 14px 10px 18px;border-bottom:1px solid var(--line)}
+.av{display:grid;place-items:center;border-radius:50%;background:var(--soft);flex:none}
+.av img{display:block}
+.hdr h2{font-size:16px;font-weight:600;line-height:1.1}
+.hdr small{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center}
+.q{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--muted);font-size:18px}
+#feed{position:absolute;left:0;right:0;top:100px;bottom:92px;padding:18px;overflow:hidden}
+.row{display:flex;gap:10px;align-items:flex-start;margin-bottom:16px;will-change:transform}
+.me{justify-content:flex-end}
+.bubble{max-width:88%;background:#f5f5f5;padding:10px 14px;border-radius:16px 16px 6px 16px;font-size:14px;line-height:1.5}
+.pill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 6px;border-radius:99px;background:#f5f5f5;font-size:12px;color:var(--muted)}
+.tile{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:#7e22ce;font-size:14px;flex:none}
+.typing{display:inline-flex;gap:4px;align-items:center;height:36px;padding:0 16px;border-radius:99px;background:#f5f5f5}
+.typing b{width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.who{font-size:12px;font-weight:600}
+.card{background:var(--wash);border:1px solid var(--line);border-radius:16px;padding:10px;width:100%}
+.item{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:#fff;border:1px solid var(--line);margin-top:8px}
+.item:first-of-type{margin-top:0}
+.thumb{width:62px;height:35px;border-radius:6px;flex:none;display:grid;place-items:center;color:#fff;font:800 11px/1 BricoC;letter-spacing:.02em;text-align:center;padding:2px}
+.item .t{font-weight:600;font-size:13px;line-height:1.2}
+.item .s{font-size:11px;color:var(--muted);margin-top:2px}
+.done{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;font-weight:600;color:#15803d}
+.foot{position:absolute;left:0;right:0;bottom:0;height:92px;padding:12px 14px 0;border-top:1px solid var(--line);background:#fff}
+.comp{height:48px;border:1px solid var(--line);border-radius:99px;display:flex;align-items:center;padding:0 6px 0 16px;gap:8px;font-size:14px;background:#fff}
+.comp .txt{flex:1;white-space:nowrap;overflow:hidden}
+.comp .ph{color:#9ba3b2}
+.send{width:36px;height:36px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:17px}
+.caret{display:inline-block;width:1.5px;height:16px;background:var(--brand);vertical-align:-3px;margin-left:1px}
+/* end */
+#end .l1{font-size:230px;color:#fff;display:block}
+#end .l1 em{font-style:normal;color:var(--p200)}
+.cta{left:50%;translate:-50% 0;height:86px;padding:0 54px;border-radius:99px;background:var(--brand);color:#f8f9fb;font:650 32px/86px Geist;box-shadow:0 6px 0 var(--ledge);white-space:nowrap}
+.brand{left:0;right:0;display:flex;justify-content:center;align-items:center;gap:15px;color:#fff;font:700 44px/1 Brico}
+.brand img{width:60px;height:auto;display:block}
+.sub{left:200px;right:200px;text-align:center;color:var(--p200);font:400 40px/1.35 Geist}
+.l-sub{left:140px;right:140px;text-align:center;color:var(--p200);font:400 44px/1.35 Geist}
+</style>
+<div id="stage">
+  <div class="glow" id="glow"></div>
+
+  <!-- intro -->
+  <div id="intro">
+    <img id="mHero" class="abs" width="620" height="620" style="left:230px;top:300px">
+    <div id="heroText" class="abs cond" style="top:900px"><span class="l1 cue">Meet</span><span class="l2 cue">Pillar.</span></div>
+    <div class="abs sub cue" id="isub" style="top:1660px">A Pillar of cloud to guide the way, and a little help with your service.</div>
+  </div>
+
+  <!-- captions -->
+  <div id="caps">
+    <div class="abs cap cond cue" id="c1">Say what <em>Sunday needs.</em></div>
+    <div class="abs cap cond cue" id="c2" style="font-size:104px;top:55px">Pillar builds the schedule<br><em>and the slides.</em></div>
+    
+  </div>
+
+  <!-- phone -->
+  <div id="phoneWrap" class="abs"><div id="phone">
+    <div class="notch"></div>
+    <div class="status"><span>9:41</span><span>5G</span></div>
+    <div class="hdr">
+      <div style="display:flex;gap:10px;align-items:center">
+        <span class="av" style="width:40px;height:40px"><img id="mHead" width="33" height="33"></span>
+        <div><h2>Pillar</h2><small>Sunday Service <span data-i="caret-down" style="font-size:11px"></span></small></div>
+      </div>
+      <div style="display:flex"><span class="q" data-i="plus"></span><span class="q" data-i="x"></span></div>
+    </div>
+    <div id="feed">
+      <div id="welcome" style="position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:0 18px 40px">
+        <div id="wmasc" style="text-align:center"><div style="width:156px;height:145px;border-radius:50%;background:radial-gradient(ellipse,var(--soft),transparent 71%);display:grid;place-items:center;margin:0 auto"><img id="mWel" width="130" height="130"></div>
+        <h3 class="cond" style="font-size:46px;line-height:.98;color:var(--ink);margin-top:6px;font-weight:700">What are we<br>planning?</h3></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:22px">
+          <span class="chip" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 6px;border-radius:99px;background:var(--wash);border:1px solid var(--line);font-weight:600;font-size:13px"><span class="tile" style="width:32px;height:32px;background:var(--sky);color:var(--ink);font-size:18px" data-i="music-notes-fill"></span>Add a song</span>
+          <span class="chip" style="display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 14px 0 6px;border-radius:99px;background:var(--wash);border:1px solid var(--line);font-weight:600;font-size:13px"><span class="tile" style="width:32px;height:32px;background:var(--butter);color:var(--ink);font-size:18px" data-i="list-checks"></span>Build a service</span>
+        </div>
+      </div>
+      <div class="row me" id="rMe"><div class="bubble">Add Psalm 23 and “Amazing Grace” after the offering</div></div>
+      <div class="row" id="rTyping"><span class="av" style="width:32px;height:32px"><img id="mTyp" width="27" height="27"></span><div style="padding-top:2px"><div class="typing" id="typingDots"><b></b><b></b><b></b></div></div></div>
+      <div class="row" id="rAct"><span class="av" id="actAv" style="width:32px;height:32px"><img id="mAct" width="27" height="27"></span>
+        <div style="padding-top:0"><div class="pill"><span class="tile" id="actTile"></span><span id="actText">Searching songs</span></div></div></div>
+      <div class="row" id="rCard"><span class="av" style="width:32px;height:32px"><img id="mMsg" width="27" height="27"></span>
+        <div style="flex:1;min-width:0;padding-top:2px"><p class="who">Pillar</p>
+          <p style="margin:4px 0 10px;line-height:1.5" id="reply">Done. Both are in Sunday Service.</p>
+          <div class="card">
+                        <div class="item" id="it0"><div class="thumb" style="background:linear-gradient(135deg,#0c0f19,#528bfe)">PSALM<br>23</div><div><p class="t">Psalm 23</p><p class="s">Scripture · after Offering</p></div></div>
+            <div class="item" id="it1"><div class="thumb" style="background:linear-gradient(135deg,#3b0764,#e9a23b)">AMAZING<br>GRACE</div><div><p class="t">Amazing Grace</p><p class="s">Hymn · 4 slides</p></div></div>
+            <div class="done" id="done"><span data-i="check-circle-fill" style="font-size:16px"></span>Added to your schedule</div>
+          </div></div></div>
+    </div>
+    <div class="foot"><div class="comp"><div class="txt" id="compTxt"></div><span class="send" id="send" data-i="paper-plane-tilt-fill"></span></div></div>
+  </div></div>
+
+  <!-- end -->
+  <div id="end">
+    <img id="mEnd" class="abs" width="520" height="520" style="left:280px;top:130px">
+    <div class="abs cond" style="left:0;right:0;top:700px;text-align:center"><span class="l1 cue" id="e1">Meet <em>Pillar.</em></span></div>
+    <div class="abs l-sub cue" id="e2" style="top:960px">Say what Sunday needs. Pillar builds the schedule and the slides.</div>
+    <div class="abs cta cue" id="cta" style="top:1260px">Get started for free</div>
+    <div class="abs brand cue" id="brand" style="top:1700px"><img src="assets/cow-mark-white.svg"><span>Cloud of Worship</span></div>
+  </div>
+</div>
+<script src="icons.js"></script>
+<script>
+document.querySelectorAll("[data-i]").forEach(e=>e.innerHTML=`<svg class="i" viewBox="0 0 256 256">${ICONS[e.dataset.i]}</svg>`)
+const $=id=>document.getElementById(id)
+const FPS=30
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
+const prog=(t,a,b)=>clamp((t-a)/(b-a))
+// cubic-bezier solver
+function bez(x1,y1,x2,y2){return x=>{if(x<=0)return 0;if(x>=1)return 1;let t=x;for(let i=0;i<8;i++){const cx=3*(1-t)**2*t*x1+3*(1-t)*t*t*x2+t**3-x;const d=3*(1-t)**2*x1+6*(1-t)*t*(x2-x1)+3*t*t*(1-x2);if(Math.abs(d)<1e-6)break;t-=cx/d}return 3*(1-t)**2*t*y1+3*(1-t)*t*t*y2+t**3}}
+const eSel=bez(.18,.76,.24,1)   // selah focus-in
+const eUi=bez(.2,.7,.2,1)       // app ui
+const eInOut=bez(.45,0,.12,1)   // selah scene wipe
+const eBack=bez(.3,1.5,.5,1)
+// focus-in cue: enter at a, exit at b (optional)
+function cue(el,t,a,b,{rise=40,dur=.98}={}){
+  const pin=eSel(prog(t,a,a+dur));
+  let op=pin,y=(1-pin)*rise,bl=(1-pin)*12;
+  if(b!=null){const po=prog(t,b,b+.55);const o=eInOut(po);op*=1-o;y-=o*50;bl+=o*14}
+  el.style.opacity=op;el.style.transform=`translateY(${y}px)`;el.style.filter=bl>.05?`blur(${bl}px)`:"none"
+}
+// mascot frames
+const LEN={greeting:60,idle:120,thinking:90,celebrate:60}
+function mframe(state,local,loop){const n=LEN[state];let f=Math.floor(local*FPS);f=loop?((f%n)+n)%n:clamp(f,0,n-1);return `mascot/${state}/${f}.png`}
+async function setImg(el,src){if(el.getAttribute("src")===src)return;el.src=src;try{await el.decode()}catch{}}
+// phone target for hero flight
+let tgt=null
+function measure(){const r=$("mHead").getBoundingClientRect();tgt={x:r.left+r.width/2,y:r.top+r.height/2}}
+const typed="Add Psalm 23 and “Amazing Grace” after the offering"
+const acts=[["magnifying-glass","Searching songs",6.1],["book-open","Looking up the passage",7.2],["list-checks","Adding to your schedule",8.3]]
+const DUR=15
+
+window.seek=async function(t){
+  if(!tgt){ $("phoneWrap").style.transform="none"; measure() }
+  // background glow drifts
+  $("glow").style.translate=`-50% calc(-50% + ${Math.sin(t*.5)*30}px)`
+  $("glow").style.opacity=.75+.25*Math.sin(t*.9)
+
+  // ---------- intro (0 to 3.2) ----------
+  const introOn=t<3.6
+  $("intro").style.display=introOn?"block":"none"
+  if(introOn){
+    const hero=$("mHero")
+    const lift=eInOut(prog(t,2.55,3.45))
+    const scale=1-lift*(1-70/620)
+    const cx=540+(tgt.x-540)*lift, cy=610+(tgt.y-610)*lift
+    hero.style.width=hero.style.height=620+"px"
+    hero.style.transform=`translate(${cx-540}px,${cy-610}px) scale(${scale})`
+    const hin=eSel(prog(t,0,.9))
+    hero.style.opacity=hin*(1-prog(t,3.35,3.5))
+    if(lift<.01)hero.style.filter=`blur(${(1-hin)*12}px)`;else hero.style.filter="none"
+    const state=t<2?"greeting":"idle"
+    await setImg(hero,mframe(state,state==="greeting"?t:t-2,true))
+    const ls=document.querySelectorAll("#heroText .cue")
+    cue(ls[0],t,.25,2.45);cue(ls[1],t,.5,2.55)
+    cue($("isub"),t,1.0,2.4,{rise:20})
+  }
+
+  // ---------- phone ----------
+  const pin=eInOut(prog(t,2.55,3.55)), pout=eInOut(prog(t,12.35,13.15))
+  const py=(1-pin)*1700+pout*1800
+  $("phoneWrap").style.transform=`translateY(${py}px)`
+  $("phoneWrap").style.display=(t<2.5||t>13.3)?"none":"block"
+
+  // captions
+  cue($("c1"),t,3.5,9.2,{rise:50});cue($("c2"),t,9.5,12.2,{rise:50})
+
+  // header avatar always idle
+  await setImg($("mHead"),mframe("idle",t,true))
+  // composer typing 3.7 to 5.0
+  const n=Math.round(eUi(prog(t,4.0,5.2))*typed.length)
+  const sent=t>=5.3
+  const txt=$("compTxt")
+  if(sent){txt.innerHTML=`<span class="ph">Ask Pillar</span>`}
+  else if(n===0&&t<4.0){txt.innerHTML=`<span class="ph">Ask Pillar</span>`}
+  else txt.innerHTML=typed.slice(0,n)+`<i class="caret" style="opacity:${Math.floor(t*3)%2?0:1}"></i>`
+  const sp=prog(t,5.2,5.4);$("send").style.transform=`scale(${1-.12*Math.sin(sp*Math.PI)})`
+  // my bubble
+  const bt=prog(t,5.35,5.75)
+  $("rMe").style.display=t>=5.35?"flex":"none"
+  $("rMe").style.opacity=eUi(prog(t,5.35,5.55))
+  $("rMe").style.transform=`translateY(${(1-eBack(bt))*34}px) scale(${.92+.08*eBack(bt)})`
+  $("rMe").style.transformOrigin="bottom right"
+  // typing dots
+  const showTyp=t>=5.85&&t<6.2
+  $("rTyping").style.display=showTyp?"flex":"none"
+  if(showTyp){const p=eBack(prog(t,5.85,6.1));$("rTyping").style.opacity=prog(t,5.85,5.95);$("rTyping").style.transform=`scale(${.9+.1*p})`;$("rTyping").style.transformOrigin="bottom left"
+    document.querySelectorAll("#typingDots b").forEach((b,i)=>{const w=Math.sin((t*2*Math.PI/1.2)-i*.7);b.style.opacity=.45+.55*(w+1)/2;b.style.transform=`translateY(${-3*Math.max(0,w)}px)`})
+    await setImg($("mTyp"),mframe("thinking",t-5.85,true))}
+  // activity pill 6.1 to 9.1 (collapses to "View activity")
+  const actOn=t>=6.1
+  $("rAct").style.display=actOn?"flex":"none"
+  $("rAct").style.opacity=eUi(prog(t,6.1,6.35))
+  let a=acts[0];for(const x of acts)if(t>=x[2])a=x
+  const local=prog(t,a[2],a[2]+.3)
+  $("actTile").innerHTML=`<svg class="i" viewBox="0 0 256 256" style="transform:scale(${.6+.4*eUi(local)}) rotate(${(1-eUi(local))*-20}deg)">${ICONS[a[0]]}</svg>`
+  await setImg($("mAct"),mframe("thinking",t,true));$("actAv").style.visibility=t<9.0?"visible":"hidden"
+  const run=t<9.0
+  $("actText").textContent=run?a[1]:"View activity"
+  $("actText").style.opacity=run?.3+.7*eUi(local):1
+  $("actTile").style.transform=run?`scale(${1-.1*(Math.sin(t*4.5)+1)/2})`:"none"
+  // pillar avatar next to the card: thinking then celebrate
+  const cardOn=t>=9.0
+  $("rCard").style.display=cardOn?"flex":"none"
+  if(cardOn){
+    $("rCard").style.opacity=eUi(prog(t,9.0,9.3))
+    $("rCard").style.transform=`translateY(${(1-eUi(prog(t,9.0,9.4)))*14}px)`
+    $("reply").style.opacity=eUi(prog(t,9.1,9.45))
+    ;[0,1].forEach(i=>{const p=eBack(prog(t,9.45+i*.3,9.8+i*.3));const el=$("it"+i);el.style.opacity=clamp(p*2);el.style.transform=`translateY(${(1-p)*16}px) scale(${.94+.06*p})`})
+    const dp=eBack(prog(t,10.55,10.95));$("done").style.opacity=clamp(dp*2);$("done").style.transform=`translateY(${(1-dp)*8}px)`
+    const cel=t>=9.5
+    await setImg($("mMsg"),cel?mframe("celebrate",t-9.5,false)&&(t-9.5<2?mframe("celebrate",t-9.5,false):mframe("idle",t-11.5,true)):mframe("thinking",t,true))
+  }
+  // feed scroll: keep the latest in view once the card is tall
+  // welcome screen: mascot greets, chips rise, then it clears when the message is sent
+  const wOn=t<5.7
+  $("welcome").style.display=wOn?"flex":"none"
+  if(wOn){
+    const wo=eInOut(prog(t,5.3,5.65))
+    $("welcome").style.opacity=1-wo
+    $("welcome").style.transform=`translateY(${-wo*20}px)`
+    const wi=eSel(prog(t,3.0,3.8));$("wmasc").style.opacity=wi;$("wmasc").style.transform=`translateY(${(1-wi)*24}px)`
+    $("wmasc").style.filter=`blur(${(1-wi)*10}px)`
+    await setImg($("mWel"),t-3.0<2?mframe("greeting",Math.max(0,t-3.0),false):mframe("idle",t-5.3,true))
+    document.querySelectorAll(".chip").forEach((c,i)=>{const p=eSel(prog(t,3.4+i*.12,4.2+i*.12));c.style.opacity=p;c.style.transform=`translateY(${(1-p)*18}px)`})
+  }
+
+  // ---------- end (12.7 to 15) ----------
+  const endOn=t>=12.6
+  $("end").style.display=endOn?"block":"none"
+  if(endOn){
+    const hero=$("mEnd")
+    const hin=eSel(prog(t,12.8,13.8))
+    hero.style.opacity=hin;hero.style.filter=`blur(${(1-hin)*12}px)`;hero.style.transform=`translateY(${(1-hin)*50}px)`
+    await setImg(hero,t-12.8<2?mframe("celebrate",Math.max(0,t-12.8),false):mframe("idle",t-14.8,true))
+    cue($("e1"),t,13.2,null);cue($("e2"),t,13.5,null,{rise:24})
+    cue($("cta"),t,13.9,null,{rise:24});$("cta").style.transform=`translateY(${(1-eSel(prog(t,13.9,14.88)))*24}px)`
+    cue($("brand"),t,14.2,null,{rise:16})
+  }
+}
+</script>

@@ -8,7 +8,12 @@
       paddingRight: 'env(safe-area-inset-right)',
     }"
   >
-    <Navbar :app-version="appVersion" :online="isAppOnline" />
+    <!-- Hidden, not unmounted, while a mobile tab takes the whole screen:
+         the navbar registers its listeners once when it mounts. `contents`
+         keeps the wrapper out of the layout when it is showing. -->
+    <div v-show="!mobileChromeHidden" class="contents">
+      <Navbar :app-version="appVersion" :online="isAppOnline" />
+    </div>
     <SubscriptionExpiryBanner />
     <!-- The page fills whatever the navbar and banner leave behind, so nothing
          below them is ever pushed off the bottom of the window. -->
@@ -38,6 +43,11 @@
       <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
+      <LazyPillarPanel
+        v-if="pillarEnabled"
+        :open-source="pillarOpenSource"
+        @open-request-handled="pillarOpenSource = null"
+      />
     </ClientOnly>
   </div>
   <Transition name="fade-sm">
@@ -91,7 +101,7 @@ import type {
   Countdown,
 } from "~/types"
 import { useOnline } from "@vueuse/core"
-import { appWideActions, backgroundTypes } from "~/utils/constants"
+import { appWideActions, backgroundTypes, WEBVIEW2_WINDOW_OPTIONS } from "~/utils/constants"
 import { isRetryableMediaDownloadError } from "~/utils/mediaDownloadErrors"
 import { safeDBOperation } from "~/composables/useIndexedDB"
 import { invalidateHymnCache } from "~/composables/useHymn"
@@ -159,6 +169,15 @@ const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
 const { hasAccessToFeature } = useSubscription()
+// Invites a free church typed in at signup go out once it can invite.
+const { sendHeldInvitesIfAllowed } = useHeldInvites()
+watch(
+  () => hasAccessToFeature(appWideActions.openInviteModal),
+  (canInvite) => {
+    if (canInvite) sendHeldInvitesIfAllowed()
+  },
+  { immediate: true }
+)
 const { enabled: ndiOnlySetting } = useNdiOnlyMode()
 // Stage, Slides and NDI-only Go Live are behind `ndi-offscreen-outputs`.
 // Off, NDI is Live only and captures the open live window, as it always did.
@@ -180,6 +199,11 @@ let pendingStreamGoLive = false
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
 const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
+// The panel's code only downloads for churches the flag is on for.
+const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
+// Set by the mobile route while Quick Actions is open, so it can have the whole
+// screen. Nothing else sets it.
+const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
 let tauriLiveWindowCloseListenerBound = false
 
 const { currentState } = storeToRefs(appStore)
@@ -497,6 +521,16 @@ const fetchHymns = async () => {
 
 // LISTEN TO EVENTS
 const emitter = useNuxtApp().$emitter as Emitter<any>
+
+// Keep the request in the layout while the panel's chunk is loading.
+const pillarOpenSource = ref<string | null>(null)
+const requestPillarOpen = (source = "event") => {
+  if (pillarEnabled.value && currentState.value.activeSchedule?._id) {
+    pillarOpenSource.value = source
+  }
+}
+emitter.on(appWideActions.openPillar, requestPillarOpen)
+onScopeDispose(() => emitter.off(appWideActions.openPillar, requestPillarOpen))
 
 emitter.on("app-loading", (loading) => {
   fullScreenLoading.value = loading
@@ -1545,6 +1579,7 @@ async function openTauriLiveWindow() {
     // Create new window on the target monitor
     const liveWindow = new WebviewWindow("live-output", {
       url: "/live",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Live Output",
       alwaysOnTop: false,
       decorations: !isFullscreen, // Show decorations only when not fullscreen
@@ -1868,6 +1903,7 @@ async function openTauriStageWindow() {
 
     const stageWindow = new WebviewWindow("stage-display", {
       url: "/stage",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Stage Display",
       alwaysOnTop: false,
       resizable: true,
@@ -2000,6 +2036,7 @@ async function openTauriSlidesWindow(targetId: string): Promise<boolean> {
   const scale = monitor.scaleFactor || 1
   const slidesWindow = new WebviewWindow("slides-output", {
     url: SLIDES_OUTPUT_PATH,
+    ...WEBVIEW2_WINDOW_OPTIONS,
     title: "Cloud of Worship - Slides Display",
     alwaysOnTop: false,
     resizable: true,

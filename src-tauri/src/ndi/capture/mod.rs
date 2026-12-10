@@ -36,4 +36,4 @@ pub use macos::{open_capture_settings, start_capture};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub use unsupported::{open_capture_settings, start_capture};
 #[cfg(target_os = "windows")]
-pub use windows::{open_capture_settings, start_capture};
+pub use windows::{open_capture_settings, start_capture, start_window_capture};

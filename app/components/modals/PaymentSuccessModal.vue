@@ -235,7 +235,7 @@ const handleInvite = () => {
   }, 300)
 }
 
-// Just close: this modal also mounts on /mobile-upgrade and /stage-upgrade,
+// Just close: this modal also mounts on /mobile and /stage-upgrade,
 // where jumping to the operator window would lose the page they're on.
 const handleContinue = () => {
   close("continue")

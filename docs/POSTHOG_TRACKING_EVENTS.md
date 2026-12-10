@@ -47,7 +47,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `NEW_TEXT_SLIDE_CREATED` | - | Plain text slide created | ✅ Exists |
-| `NEW_BIBLE_SLIDE_CREATED` | - | Bible verse slide created | ✅ Exists |
+| `NEW_BIBLE_SLIDE_CREATED` | `source` (`pillar` when Pillar's Apply made it, absent otherwise) | Bible verse slide created | ✅ Exists |
 | `NEW_HYMN_SLIDE_CREATED` | - | Hymn slide created | ✅ Exists |
 | `NEW_SONG_SLIDE_CREATED` | - | Song slide created | ✅ Exists |
 | `NEW_MEDIA_SLIDE_CREATED` | `mediaType` | Media slide created (image/video) | ✅ Exists |
@@ -117,6 +117,14 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_UPLOAD_FAILED` | `slideType`, `count`, `reason` | Some files could not upload, so the slide stays on this device. `reason`: `offline`, `quota`, `disabled`, `upload-error`, `save-failed` | ✅ Added |
 | `PENDING_SLIDE_RECEIVED` | `slideType` | A teammate's slide arrived while its files were still uploading | ✅ Added |
 | `SLIDE_UPLOAD_RETRIED` | `slideType`, `outcome` | Retry tapped on a slide that stayed behind. `outcome`: `completed`, `failed`, `quota`, `no-files` | ✅ Added |
+| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser` | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_FIRST_RUN_SHOWN` | - | First-Sunday card shown to a new phone signup, once per device | ✅ Added |
+| `MOBILE_FIRST_RUN_STEP_COMPLETED` | `step` (`schedule`, `song`, `scripture`) | A first-run step done: service named, or a song / scripture slide added from the panel it opened | ✅ Added |
+| `MOBILE_FIRST_RUN_SKIPPED` | `step`, `closed` (true when the card was closed rather than one step skipped) | A first-run step skipped, or the card closed before the end | ✅ Added |
+| `MOBILE_FIRST_RUN_COMPLETED` | `slideCount` | Reached the "Sunday's ready" handoff screen | ✅ Added |
+| `LAPTOP_HANDOFF_SENT` | `method` (`email`, `copy`) | Phone sent its schedule to the laptop: emailed to the user's own address or link copied | ✅ Added |
+| `LAPTOP_HANDOFF_FAILED` | `method`, `status` | The handoff email could not be sent. `status` 404: schedule not saved yet; 429: already sent three times today for that schedule | ✅ Added |
+| `LAPTOP_HANDOFF_OPENED` | `deviceType` (`computer`, `phone`) | A handoff link (`/?schedule=…&handoff=1`) was opened, once per page load | ✅ Added |
 
 ---
 
@@ -171,6 +179,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
 | `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
 | `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage`, `errorDetail` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters; `errorDetail` (only when the offscreen renderer process died) is its exit code and last stderr lines, cut to 600 characters | ✅ Added |
+| `NDI_EMBED_AUDIO_FAILED` | `embedType` | Windows in-app NDI: a YouTube or Vimeo slide went live on Live or Slides, but Windows could not record the app's sound for it, so the operator was told it is silent on NDI (once per slide); `embedType` is `youtube` or `vimeo` | ✅ Added |
 
 ---
 
@@ -180,6 +189,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `UPGRADE_MODAL_OPENED` | `source`, `feature` | Upgrade modal displayed | ✅ Exists |
 | `UPGRADE_MODAL_OPENED_AFTER_VERIFICATION` | `source` | Upgrade prompt post-verification | ✅ Exists |
 | `UPGRADE_PROMPT_SHOWN` | `feature`, `location`, `currentCount`, `limit` | Feature limit hit | ✅ Exists |
+| `TEAMS_FEATURE_PREVIEWED` | `feature`, `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
 | `UPGRADE_INITIATED` | `plan` | User clicks upgrade button | ✅ Exists |
 | `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
 | `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
@@ -187,7 +197,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
 | `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
-| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature | ✅ Exists |
+| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |
 | `SUBSCRIPTION_RENEWED` | `plan` | Auto-renewal successful | ⚠️ Missing |
 
@@ -262,6 +272,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
 | `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
+| `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
 
@@ -275,6 +286,24 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `TRANSCRIPTION_BIBLE_REFERENCE_CLICKED` | `reference`, `chapterOnly`, `inferred` | User clicks an inline Bible reference in the transcript. `chapterOnly` is true when only a chapter was said ("Joshua chapter 14", "in Philippians 2"), which opens verse 1. `inferred` is true when the verse was placed from context (a bare "verse 26", or "Isaiah 35," joined to a following "4 to 6") rather than said outright | ✅ Added |
 | `TRANSCRIPTION_SCRIPTURE_SUGGESTION_CLICKED` | `reference`, `displayLabel` | User clicks a scripture in the Scriptures tab | ✅ Added |
 | `TRANSCRIPTION_MIC_SETTINGS_OPENED` | `isTranscribing` | User opens Audio/Video Settings from the transcript panel's More menu (operator window only) | ✅ Added |
+
+---
+
+## 🏛️ Pillar (AI schedule assistant)
+| Event Name | Properties | Description | Status |
+|------------|-----------|-------------|---------|
+| `PILLAR_PANEL_OPENED` | `resumedChat` | User opens the Pillar panel. `resumedChat` is true when a conversation was already there | ✅ Added |
+| `PILLAR_NEW_CHAT_STARTED` | - | User starts a new chat with the New chat button | ✅ Added |
+| `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
+| `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
+| `PILLAR_QUESTION_ANSWERED` | `questions` | User answers Pillar's follow-up question | ✅ Added |
+| `PILLAR_REPLY_FAILED` | `reason` | A reply failed, was interrupted or couldn't be reached | ✅ Added |
+| `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
+| `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
+| `PILLAR_APPLY_COMPLETED` | `slides`, `saved` | The slides are in the schedule. `saved` is false while they are still uploading | ✅ Added |
+| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
+| `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
+| `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
 
 ---
 

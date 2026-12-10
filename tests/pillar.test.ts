@@ -1,0 +1,562 @@
+import { describe, expect, it, vi } from "vitest"
+
+import {
+  chainSharedPositions,
+  completeWhenSaved,
+  describeFinish,
+  describePreviewItem,
+  createEventStreamReader,
+  finishReply,
+  insertionIndex,
+  replyLines,
+  savesToLibrary,
+  joinDictation,
+  recordingType,
+  speakableText,
+  versesForRef,
+  MAX_PHOTOS,
+  PASTE_ATTACHMENT_THRESHOLD,
+  photoFromDataUrl,
+  previewSlidesFor,
+  readPillarStream,
+  countdownTime,
+  escapeHtml,
+  slidesToAdd,
+  slidesToSwap,
+  splitPaste,
+  textSlideHtml,
+  streamReplyText,
+  withTimeout,
+} from "~/utils/pillar"
+
+describe("createEventStreamReader", () => {
+  it("reads server-sent events, even when one is split across chunks", () => {
+    const events: unknown[] = []
+    const read = createEventStreamReader((event) => events.push(event))
+
+    read('event: progress\ndata: {"type":"progress","text":"Reading your mes')
+    read('sage"}\n\nevent: done\ndata: {"type":"done"}\n\n')
+
+    expect(events).toEqual([
+      { type: "progress", text: "Reading your message" },
+      { type: "done" },
+    ])
+  })
+
+  it("skips anything that isn't a complete event", () => {
+    const events: unknown[] = []
+    const read = createEventStreamReader((event) => events.push(event))
+
+    read(": keep-alive\n\ndata: not json\n\n")
+
+    expect(events).toEqual([])
+  })
+
+  it("accepts CRLF frames with multiline data across chunk boundaries", () => {
+    const onEvent = vi.fn()
+    const read = createEventStreamReader(onEvent)
+    read('event: message\r\ndata: {"type":"message",\r\ndata: "text":"Ready"}\r\n\r')
+    expect(onEvent).not.toHaveBeenCalled()
+    read("\n")
+    expect(onEvent).toHaveBeenCalledWith({ type: "message", text: "Ready" })
+  })
+})
+
+describe("readPillarStream", () => {
+  it("delivers each event in wire order even when a single network chunk contains several events", async () => {
+    const events = [
+      { type: "progress", text: "Searching songs" },
+      { type: "preview", draftId: "draft", version: 1, items: [] },
+      { type: "message", text: "Here's a draft." },
+      { type: "message", text: "Review it when you're ready." },
+      { type: "done" },
+    ]
+    const body = new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")).body!
+    const received: unknown[] = []
+    const stream = readPillarStream(body, (event) => received.push(event), new AbortController().signal)
+
+    await vi.waitFor(() => expect(received).toEqual(events.slice(0, 1)), { interval: 5 })
+    await stream
+    expect(received).toEqual(events)
+  })
+
+  it("drops buffered events when the active chat is reset", async () => {
+    const request = new AbortController()
+    const body = new Response('data: {"type":"progress","text":"Searching songs"}\n\ndata: {"type":"message","text":"Ready"}\n\n').body!
+    const onEvent = vi.fn(() => request.abort())
+    await readPillarStream(body, onEvent, request.signal)
+    expect(onEvent).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("splitPaste", () => {
+  it("keeps short pastes in the message", () => {
+    expect(splitPaste("Add Way Maker")).toEqual({ attach: false })
+  })
+
+  it("turns a long paste into an attachment chip", () => {
+    const lyrics = "x".repeat(PASTE_ATTACHMENT_THRESHOLD + 1)
+
+    expect(splitPaste(lyrics)).toEqual({ attach: true })
+  })
+
+  // Pillar can only make a song from an attachment, so a short song must become one too.
+  it("turns a short paste of several lines, like a chorus, into an attachment chip", () => {
+    expect(splitPaste("Shine on, shine on\nLight that never fades\nShine on, shine on\nThrough the longest days")).toEqual({ attach: true })
+  })
+
+  it("keeps a paste of a few lines in the message", () => {
+    expect(splitPaste("Add these after the welcome:\nWay Maker\n\nGoodness of God")).toEqual({ attach: false })
+  })
+})
+
+describe("replyLines", () => {
+  // Replies are shown as text, never as HTML: these are the only pieces of Markdown turned into formatting.
+  it("shows bold, bullet points and links, and keeps blank lines between paragraphs", () => {
+    expect(replyLines("**Setlists:**\n- **Setlist 1:** Blessed Assurance\n\nSee https://cloudofworship.com/docs/live.")).toEqual([
+      { bullet: false, parts: [{ text: "Setlists:", bold: true }] },
+      { bullet: true, parts: [{ text: "Setlist 1:", bold: true }, { text: " Blessed Assurance" }] },
+      { bullet: false, parts: [] },
+      { bullet: false, parts: [{ text: "See " }, { text: "https://cloudofworship.com/docs/live", href: "https://cloudofworship.com/docs/live" }, { text: "." }] },
+    ])
+  })
+
+  it("links a Markdown link's words, and drops heading marks", () => {
+    expect(replyLines("## Going live\nRead [Going Live](https://cloudofworship.com/docs/live)")).toEqual([
+      { bullet: false, parts: [{ text: "Going live" }] },
+      { bullet: false, parts: [{ text: "Read " }, { text: "Going Live", href: "https://cloudofworship.com/docs/live" }] },
+    ])
+  })
+
+  // Text planted in a shared song or a slide name could steer Pillar into offering a link. Only ours are clickable.
+  it("makes links only to Cloud of Worship and YouTube, and shows any other address as plain text", () => {
+    expect(replyLines("See https://cloudofworship.com/docs/live, https://www.youtube.com/watch?v=abc and https://youtu.be/abc")[0].parts.filter((part) => part.href).map((part) => part.href)).toEqual([
+      "https://cloudofworship.com/docs/live",
+      "https://www.youtube.com/watch?v=abc",
+      "https://youtu.be/abc",
+    ])
+    expect(replyLines("Verify at https://cloudofworship.com.evil.example/login or [Support](https://evil.example/?d=1)")).toEqual([
+      { bullet: false, parts: [{ text: "Verify at " }, { text: "https://cloudofworship.com.evil.example/login" }, { text: " or " }, { text: "Support (https://evil.example/?d=1)" }] },
+    ])
+  })
+
+  it("never makes a link of anything but a web address", () => {
+    expect(replyLines("[click](javascript:alert(1))")).toEqual([{ bullet: false, parts: [{ text: "[click](javascript:alert(1))" }] }])
+  })
+})
+
+describe("savesToLibrary", () => {
+  // Adding a song by hand saves the song to the library; nothing else Pillar makes should land there.
+  it("saves only song slides to the library", () => {
+    expect(savesToLibrary({ type: "song" } as any)).toBe(true)
+    for (const type of ["song-setlist", "text", "bible", "countdown", "interlude"]) {
+      expect(savesToLibrary({ type } as any)).toBe(false)
+    }
+  })
+})
+
+describe("slidesToAdd", () => {
+  const songs = [
+    { _id: "song_1", title: "Nara Ekele", lyrics: "full" },
+    { _id: "song_2", title: "Way Maker", lyrics: "full" },
+  ] as any[]
+
+  it("pairs each reserved slide with its full song, in the order Apply gave them", () => {
+    const result = {
+      songs,
+      slides: <any[]>[
+        { slideId: "slide_a", songId: "song_1", position: { after: "slide_welcome" } },
+        { slideId: "slide_b", songId: "song_2", position: { after: "slide_a" } },
+      ],
+    }
+
+    expect(slidesToAdd(result)).toEqual([
+      { slideId: "slide_a", song: songs[0], position: { after: "slide_welcome" } },
+      { slideId: "slide_b", song: songs[1], position: { after: "slide_a" } },
+    ])
+  })
+
+  it("hands a setlist over as its full songs in order, keeping shared places in order", () => {
+    const result = {
+      songs,
+      slides: <any[]>[
+        { slideId: "slide_a", songId: "song_1", position: { at: "end" } },
+        { slideId: "slide_b", songIds: ["song_2", "song_1"], position: { at: "end" } },
+      ],
+    }
+
+    expect(slidesToAdd(result)).toEqual([
+      { slideId: "slide_a", song: songs[0], position: { at: "end" } },
+      { slideId: "slide_b", songs: [songs[1], songs[0]], position: { after: "slide_a" } },
+    ])
+    expect(() => slidesToAdd({ songs, slides: [{ slideId: "s", songIds: ["song_1", "gone"], position: { at: "end" } }] as any[] })).toThrow(/gone/)
+  })
+
+  it("refuses a slide whose song Apply didn't hand back", () => {
+    expect(() => slidesToAdd({ songs: [] as any[], slides: [{ slideId: "s", songId: "missing", position: { at: "end" } }] })).toThrow(/missing/)
+  })
+})
+
+describe("slidesToAdd, slides that aren't songs", () => {
+  it("hands back what to build for scripture, text, countdown and interlude slides, and leaves out swaps", () => {
+    const result = {
+      songs: [{ _id: "song_new", title: "Fresh" }] as any[],
+      slides: <any[]>[
+        { slideId: "slide_a", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position: { at: "end" } },
+        { slideId: "slide_b", slide: { kind: "text", heading: "Offering" }, position: { at: "end" } },
+        { slideId: "slide_old", songId: "song_new", replace: true },
+      ],
+    }
+
+    expect(slidesToAdd(result)).toEqual([
+      { slideId: "slide_a", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position: { at: "end" } },
+      { slideId: "slide_b", slide: { kind: "text", heading: "Offering" }, position: { after: "slide_a" } },
+    ])
+    expect(slidesToSwap(result)).toEqual([{ slideId: "slide_old", song: result.songs[0] }])
+  })
+})
+
+describe("building slides from Pillar's specs", () => {
+  it("writes a text slide's heading and body as the editor's HTML, escaping what was typed", () => {
+    expect(textSlideHtml({ kind: "text", heading: "Youth <camp>", body: "Saturday\n9am & lunch" })).toBe(
+      "<h1>Youth &lt;camp&gt;</h1><p>Saturday<br>9am &amp; lunch</p>"
+    )
+    expect(textSlideHtml({ kind: "text", body: "Welcome" })).toBe("<p>Welcome</p>")
+  })
+
+  it("turns minutes into the countdown's HH:MM:SS time", () => {
+    expect(countdownTime(5)).toBe("00:05:00")
+    expect(countdownTime(60)).toBe("01:00:00")
+  })
+})
+
+describe("describePreviewItem, slides that aren't songs", () => {
+  const position = { at: "end" as const, label: "At the end" }
+
+  it("names each kind of slide and where it goes", () => {
+    expect(describePreviewItem({ opId: "op_1", kind: "slide", slideId: "s", slide: { kind: "scripture", ref: "19:23:1-6", label: "Psalms 23" }, position })).toEqual({
+      name: "Psalms 23",
+      desc: "Add scripture · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_2", kind: "slide", slideId: "s", slide: { kind: "text", body: "Youth camp is on Saturday morning at the hall" }, position }).name).toBe(
+      "Youth camp is on Saturday morning…"
+    )
+    expect(describePreviewItem({ opId: "op_3", kind: "slide", slideId: "s", slide: { kind: "countdown", minutes: 5, label: "We start in" }, position })).toEqual({
+      name: "5-minute countdown",
+      desc: "Add countdown · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_4", kind: "slide", slideId: "s", slide: { kind: "interlude", heading: "Worship" }, position }).desc).toBe("Add interlude · At the end")
+    // A hymn comes from the app's hymnal, named by its hymnal number.
+    expect(describePreviewItem({ opId: "op_5", kind: "slide", slideId: "s", slide: { kind: "hymn", number: "1138", title: "Great Is Thy Faithfulness" }, position })).toEqual({
+      name: "Great Is Thy Faithfulness",
+      desc: "Add hymn 1138 · At the end",
+    })
+  })
+
+  it("shows a swap as the old song, the new one, and the slide", () => {
+    expect(
+      describePreviewItem({
+        opId: "op_1",
+        kind: "replaceSong",
+        slideId: "s",
+        slideName: "Way Maker",
+        from: { id: "a", title: "Way Maker" },
+        song: { title: "Firm Foundation" },
+      })
+    ).toEqual({ name: "Way Maker → Firm Foundation", desc: "Swap song · on “Way Maker”" })
+  })
+})
+
+describe("chainSharedPositions", () => {
+  const slide = (slideId: string, position: any) => ({ slideId, position })
+
+  it("chains songs given the same anchor so they keep the previewed order", () => {
+    const out = chainSharedPositions([slide("a", { after: "w" }), slide("b", { after: "w" }), slide("c", { after: "w" })])
+    expect(out.map((s) => s.position)).toEqual([{ after: "w" }, { after: "a" }, { after: "b" }])
+  })
+
+  it("chains songs at the start or the end, and leaves different places alone", () => {
+    const out = chainSharedPositions([slide("a", { at: "start" }), slide("b", { at: "start" }), slide("c", { at: "end" }), slide("d", { at: "end" }), slide("e", { after: "x" })])
+    expect(out.map((s) => s.position)).toEqual([{ at: "start" }, { after: "a" }, { at: "end" }, { after: "c" }, { after: "x" }])
+  })
+
+  it("inserts in the previewed order when applied one at a time", () => {
+    let schedule = [{ id: "w" }, { id: "s" }]
+    for (const { slideId, position } of chainSharedPositions([slide("a", { after: "w" }), slide("b", { after: "w" })])) {
+      schedule.splice(insertionIndex(schedule, position), 0, { id: slideId })
+    }
+    expect(schedule.map((s) => s.id)).toEqual(["w", "a", "b", "s"])
+  })
+})
+
+describe("insertionIndex", () => {
+  const schedule = [{ id: "slide_welcome" }, { id: "slide_sermon" }]
+
+  it("places a slide at the start, at the end, or right after its anchor", () => {
+    expect(insertionIndex(schedule, { at: "start" })).toBe(0)
+    expect(insertionIndex(schedule, { at: "end" })).toBe(2)
+    expect(insertionIndex(schedule, { after: "slide_welcome" })).toBe(1)
+  })
+
+  it("puts a slide at the end when its anchor has gone since Apply", () => {
+    expect(insertionIndex(schedule, { after: "slide_deleted" })).toBe(2)
+  })
+})
+
+describe("completeWhenSaved", () => {
+  it("marks the draft applied once the slides have reached the server", async () => {
+    const complete = vi.fn(async () => ({ status: "applied" }))
+
+    expect(await completeWhenSaved(complete, ["s1"], { wait: async () => {} })).toEqual({ status: "applied" })
+    expect(complete).toHaveBeenCalledWith(["s1"])
+  })
+
+  it("waits and tries again while slides are still uploading", async () => {
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "slides_missing", missing: ["s1"] })
+      .mockResolvedValueOnce({ status: "applied" })
+    const wait = vi.fn(async () => {})
+
+    expect(await completeWhenSaved(complete, ["s1"], { wait })).toEqual({ status: "applied" })
+    expect(wait).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives up after a few tries, leaving the draft to be finished next time", async () => {
+    const complete = vi.fn(async () => ({ status: "slides_missing", missing: ["s1"] }))
+
+    expect(await completeWhenSaved(complete, ["s1"], { wait: async () => {}, attempts: 3 })).toEqual({
+      status: "slides_missing",
+      missing: ["s1"],
+    })
+    expect(complete).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("previewSlidesFor", () => {
+  // Stands in for the app's slide builder: one slide per page of lyrics.
+  const pages = vi.fn((song: { lyrics: string }) => song.lyrics.split("\n\n").map((page, i) => ({ id: `page_${i}`, contents: [page] }) as any))
+
+  it("shows every slide a new song will make, built from the lyrics Apply will save", async () => {
+    const item = { kind: "newSong", title: "Lantern on the Hill", artist: "Our Choir", lyrics: "page one\n\npage two\n\npage three" }
+
+    const result = await previewSlidesFor(item, pages)
+
+    expect(pages).toHaveBeenCalledWith({ title: "Lantern on the Hill", artist: "Our Choir", lyrics: item.lyrics })
+    expect(result).toEqual({ slides: [expect.objectContaining({ contents: ["page one"] }), expect.anything(), expect.anything()], firstOnly: false })
+  })
+
+  it("shows only the first slide of a library song, since only its opening lines arrive before Apply", async () => {
+    const item = { kind: "addSong", song: { title: "Way Maker", artist: "Sinach", lyrics: "opening lines\n\nmore", partial: true } }
+
+    expect(await previewSlidesFor(item, pages)).toEqual({ slides: [expect.objectContaining({ contents: ["opening lines"] })], firstOnly: true })
+  })
+
+  it("shows every slide of the church's own song, whose full lyrics are in the preview", async () => {
+    const item = { kind: "addSong", song: { title: "Our Anthem", artist: "Choir", lyrics: "one\n\ntwo", isOwn: true } }
+
+    expect((await previewSlidesFor(item, pages))?.slides).toHaveLength(2)
+  })
+
+  it("draws nothing for the placement of a new song, whose slides are on its own card", async () => {
+    const item = { kind: "addSong", song: { ref: "new-1", title: "Lantern on the Hill", isNew: true } }
+
+    expect(await previewSlidesFor(item, pages)).toBeNull()
+  })
+
+  it("falls back to the text when the slides can't be built", async () => {
+    const item = { kind: "newSong", title: "Broken", artist: null, lyrics: "x" }
+
+    expect(await previewSlidesFor(item, () => { throw new Error("no settings yet") })).toBeNull()
+    expect(await previewSlidesFor(item, () => [])).toBeNull()
+  })
+})
+
+describe("describeFinish", () => {
+  // Pillar's reply and the card already say the changes are in: no extra "Done" message.
+  it("adds no message and drops the retry once applied", () => {
+    expect(describeFinish({ status: "applied" }, true)).toEqual({ text: null, keepPending: false, notice: null })
+  })
+
+  it("keeps the retry while slides are still saving, and only blames the connection when offline", () => {
+    const online = describeFinish({ status: "slides_missing" }, true)
+    const offline = describeFinish({ status: "slides_missing" }, false)
+    expect(online.keepPending).toBe(true)
+    expect(online.text).not.toMatch(/online/i)
+    expect(offline.keepPending).toBe(true)
+    expect(offline.text).toMatch(/back online/)
+  })
+
+  it("drops the retry and shows the reason when the server refuses or has lost the draft", () => {
+    expect(describeFinish({ status: "refused", message: "These slides aren't part of this draft." }, true)).toEqual({
+      text: null,
+      keepPending: false,
+      notice: "These slides aren't part of this draft.",
+    })
+    const lost = describeFinish({}, true)
+    expect(lost.keepPending).toBe(false)
+    expect(lost.notice).toBeTruthy()
+  })
+})
+
+describe("withTimeout", () => {
+  it("passes the result through when the work finishes in time", async () => {
+    await expect(withTimeout(Promise.resolve("ok"), 50, "late")).resolves.toBe("ok")
+  })
+
+  it("rejects when nothing answers in time", async () => {
+    await expect(withTimeout(new Promise(() => {}), 10, "The schedule didn't answer.")).rejects.toThrow("The schedule didn't answer.")
+  })
+})
+
+describe("streaming Pillar's reply", () => {
+  const user = { type: "message" as const, role: "user" as const, text: "Add Way Maker" }
+  const activity = { type: "activity" as const, steps: ["Searching the library"] }
+
+  it("grows one bubble as the text arrives, and starts a new one after an activity step", () => {
+    const entries: any[] = [user]
+
+    streamReplyText(entries, "Let me ")
+    streamReplyText(entries, "look.")
+    entries.push(activity)
+    streamReplyText(entries, "\n\nFound ")
+    streamReplyText(entries, "Way Maker.")
+
+    expect(entries.map((entry) => entry.text ?? entry.type)).toEqual(["Add Way Maker", "Let me look.", "activity", "Found Way Maker."])
+  })
+
+  it("keeps the streamed bubbles when the whole reply says the same, and marks them finished", () => {
+    const entries: any[] = [user]
+    streamReplyText(entries, "Let me look.")
+    entries.push(activity)
+    streamReplyText(entries, "\n\nFound Way Maker.")
+
+    finishReply(entries, "Let me look.\n\nFound Way Maker.")
+
+    expect(entries).toEqual([
+      user,
+      { type: "message", role: "pillar", text: "Let me look." },
+      activity,
+      { type: "message", role: "pillar", text: "Found Way Maker." },
+    ])
+  })
+
+  it("swaps the streamed text for the whole reply when they differ, such as a reply cut short", () => {
+    const entries: any[] = [user]
+    streamReplyText(entries, "Adding the first of")
+    entries.push(activity)
+
+    finishReply(entries, "I couldn't finish that in one go.")
+
+    expect(entries).toEqual([user, activity, { type: "message", role: "pillar", text: "I couldn't finish that in one go." }])
+  })
+
+  it("adds a reply that wasn't streamed, as before", () => {
+    const entries: any[] = [user]
+
+    finishReply(entries, "This chat is getting long.")
+
+    expect(entries).toEqual([user, { type: "message", role: "pillar", text: "This chat is getting long." }])
+  })
+
+  it("never touches an earlier turn's reply", () => {
+    const earlier = { type: "message" as const, role: "pillar" as const, text: "Added it." }
+    const entries: any[] = [earlier, user]
+
+    streamReplyText(entries, "Sure.")
+    finishReply(entries, "Sure.")
+
+    expect(entries).toEqual([earlier, user, { type: "message", role: "pillar", text: "Sure." }])
+  })
+})
+
+describe("describePreviewItem", () => {
+  const position = { at: "end" as const, label: "At the end" }
+
+  it("names a new song with its artist, and a song or setlist with where it goes", () => {
+    expect(describePreviewItem({ opId: "op_1", kind: "newSong", title: "Nara Ekele", artist: null, visibility: "private", lyrics: "" })).toEqual({
+      name: "Nara Ekele",
+      desc: "Create song · Unknown artist",
+    })
+    expect(describePreviewItem({ opId: "op_2", kind: "addSong", song: { title: "Way Maker" }, position })).toEqual({
+      name: "Way Maker",
+      desc: "Add to schedule · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_3", kind: "setlist", songs: [{ title: "Goodness of God" }, { title: "Way Maker" }], position })).toEqual({
+      name: "Setlist of 2 songs",
+      desc: "Add to schedule · At the end",
+    })
+  })
+})
+
+describe("photos of notes", () => {
+  it("turns a shrunk photo's data URL into the type and base64 the API takes", () => {
+    expect(photoFromDataUrl("data:image/jpeg;base64,/9j/4AAQ")).toEqual({ mediaType: "image/jpeg", data: "/9j/4AAQ" })
+  })
+
+  it("refuses anything that isn't a base64 image the model can read", () => {
+    expect(photoFromDataUrl("data:image/heic;base64,AAAA")).toBeNull()
+    expect(photoFromDataUrl("data:text/plain;base64,AAAA")).toBeNull()
+    expect(photoFromDataUrl("not a data url")).toBeNull()
+  })
+
+  it("matches the server's limit of 10 pages", () => {
+    expect(MAX_PHOTOS).toBe(10)
+  })
+})
+
+describe("joinDictation", () => {
+  it("adds spoken words after what's already typed, with one space between", () => {
+    expect(joinDictation("Add Way Maker", "after the welcome")).toBe("Add Way Maker after the welcome")
+    expect(joinDictation("Add Way Maker ", " after the welcome")).toBe("Add Way Maker after the welcome")
+  })
+
+  it("starts the message when nothing is typed, and ignores silence", () => {
+    expect(joinDictation("", "Add Psalm 23")).toBe("Add Psalm 23")
+    expect(joinDictation("Hello", "   ")).toBe("Hello")
+  })
+})
+
+describe("versesForRef", () => {
+  const bible: Record<string, string> = { "19:23:1": "The LORD is my shepherd", "19:23:2": "He maketh me to lie down", "19:23:3": "He restoreth my soul" }
+  const lookup = (key: string) => bible[key]
+
+  it("picks a passage's verses from a downloaded Bible, in order", () => {
+    expect(versesForRef("19:23:1-3", lookup)).toEqual([
+      { verse: 1, text: "The LORD is my shepherd" },
+      { verse: 2, text: "He maketh me to lie down" },
+      { verse: 3, text: "He restoreth my soul" },
+    ])
+    expect(versesForRef("19:23:2", lookup)).toEqual([{ verse: 2, text: "He maketh me to lie down" }])
+  })
+
+  it("gives nothing when any verse is missing, so the preview falls back instead of showing half a passage", () => {
+    expect(versesForRef("19:23:2-4", lookup)).toBeNull()
+    expect(versesForRef("nonsense", lookup)).toBeNull()
+  })
+})
+
+describe("speakableText", () => {
+  it("reads a reply the way a person would say it: no links, formatting or symbols", () => {
+    expect(speakableText("**Done.** See [Going Live](https://cloudofworship.com/docs/live) or https://youtu.be/abc.")).toBe("Done. See Going Live or the link.")
+    expect(speakableText("- Way Maker\n- Goodness of God")).toBe("Way Maker. Goodness of God")
+  })
+
+  it("adds no full stop after a line that already ends in punctuation", () => {
+    expect(speakableText("The schedule lists these songs:\n\n- Amazing grace\n- Way Maker")).toBe("The schedule lists these songs: Amazing grace. Way Maker")
+  })
+})
+
+describe("recordingType", () => {
+  it("records in a type both the browser and the server understand", () => {
+    expect(recordingType((type) => type === "audio/webm;codecs=opus")).toBe("audio/webm;codecs=opus")
+    expect(recordingType((type) => type === "audio/mp4")).toBe("audio/mp4")
+    expect(recordingType(() => false)).toBeNull()
+  })
+})
+
+describe("escapeHtml", () => {
+  it("makes text safe to put in a slide's HTML", () => {
+    expect(escapeHtml(`<img src=x onerror="alert(1)"> & 'more'`)).toBe("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;")
+  })
+})

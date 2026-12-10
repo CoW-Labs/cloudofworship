@@ -1,6 +1,11 @@
 <template>
+  <!-- The floating action bar sits over the page rather than under it, so the
+       content runs to the bottom of the screen and `--mobile-bar-space` is the
+       runway each scroller leaves at its end, so the last row can scroll clear
+       of the bar. The transcribing chip stacks above the bar, so it adds to it. -->
   <div
-    class="mobile-operator flex h-full min-h-0 flex-col gap-2 overflow-hidden px-2 pt-2"
+    class="mobile-operator relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-2"
+    :class="{ 'mobile-operator--transcribing': showTranscribingBar }"
   >
     <!-- CONTENT AREA — the grid and the tabs share it, one at a time.
          The tabs render inside it rather than over the whole viewport, so the
@@ -15,6 +20,21 @@
         class="h-full min-w-0 min-h-0"
         @slide-created="onSlideCreated"
       />
+
+      <!-- FIRST RUN: a new signup's first Sunday, over the grid. Only while no
+           tab is open, so the panels it sends them to are the real ones and
+           coming back to the grid is what brings the next step up. -->
+      <Transition name="fade-sm">
+        <div
+          v-if="showFirstRun && activeTab === null"
+          class="absolute inset-x-0 bottom-0 z-10 p-1"
+        >
+          <LazyMobileFirstRun
+            @open-action="openQuickAction"
+            @finish="firstRunClosed = true"
+          />
+        </div>
+      </Transition>
 
       <!-- QUICK ACTIONS: the same pane as the desktop left column, given the
            whole screen. Its own sub-pages (Bible, songs, hymns, media, library,
@@ -90,9 +110,9 @@
          phone. This is both the indicator and the way back into it. -->
     <Transition name="fade-sm">
       <button
-        v-if="isTranscribing && activeTab !== 'transcribe'"
+        v-if="showTranscribingBar"
         type="button"
-        class="transcribing-bar shrink-0 flex items-center justify-center gap-2 min-h-[36px] px-3 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium"
+        class="transcribing-bar absolute inset-x-2 z-40 flex items-center justify-center gap-2 px-3 rounded-xl bg-red-50 dark:bg-[#2a1a1f] shadow-md text-red-600 dark:text-red-400 text-xs font-medium"
         @click="activeTab = 'transcribe'"
       >
         <span class="relative flex h-2 w-2 shrink-0">
@@ -145,9 +165,35 @@ useHead({
 // the grid now that the tabs have no close button of their own.
 type MobileTab = "quick-actions" | "schedules" | "live" | "transcribe"
 const activeTab = ref<MobileTab | null>(null)
+// Quick Actions takes the whole screen, so the app navbar steps aside for it.
+// The layout owns the navbar and reads this flag.
+const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
+watch(
+  activeTab,
+  (tab) => {
+    mobileChromeHidden.value = tab === "quick-actions"
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  mobileChromeHidden.value = false
+})
 const toggleTab = (tab: MobileTab) => {
   activeTab.value = activeTab.value === tab ? null : tab
 }
+
+// The Live tab is the preview of remote control for a Starter church: it sees
+// the screens it could drive. Counted the same way as every other previewable
+// Teams panel. openFeatureOrUpgrade only records the preview here, since the
+// action is previewable; connecting is gated in LiveOutput.
+const { openFeatureOrUpgrade, isTeamsPlan, isPlanKnown } = useSubscription()
+watch(activeTab, (tab) => {
+  // Before the plan loads every church reads as Starter; don't count a Teams
+  // church's cold start as a preview.
+  if (tab === "live" && isPlanKnown.value) {
+    openFeatureOrUpgrade("mobile-remote-control")
+  }
+})
 
 // "Transcribe Sermon" is a Quick Action rather than a bar tab — it is opened
 // once at the start of a sermon, not switched between. The panel it opens is
@@ -155,14 +201,39 @@ const toggleTab = (tab: MobileTab) => {
 // needs the whole screen, so the route takes the action and opens its own tab
 // instead (LiveOutput ignores the event when it is mobile).
 const emitter = useNuxtApp().$emitter as Emitter<any>
+const route = useRoute()
 const transcribeOpened = ref(false)
 const isTranscribing = ref(false)
+const showTranscribingBar = computed(
+  () => isTranscribing.value && activeTab.value !== "transcribe"
+)
 const openTranscribe = () => {
   transcribeOpened.value = true
   activeTab.value = "transcribe"
 }
 emitter.on(appWideActions.newTranscribe, openTranscribe)
 onBeforeUnmount(() => emitter.off(appWideActions.newTranscribe, openTranscribe))
+
+// First run on a phone, for a new signup (`?newUser=1` survives the trip from
+// signup and verify). Once started it carries on across reloads until they
+// close it, even after the query is gone.
+const firstRunProgress = useMobileFirstRunProgress()
+const firstRunClosed = ref(false)
+const showFirstRun = computed(
+  () =>
+    !firstRunClosed.value &&
+    !firstRunProgress.value.finished &&
+    (route.query.newUser === "1" || firstRunProgress.value.shown)
+)
+
+// Opens a Quick Actions panel by action name. QuickActions only exists while
+// its tab is open, so the event is sent once it has mounted and is listening.
+const openQuickAction = (action: string, payload?: unknown) => {
+  const wasMounted = activeTab.value === "quick-actions"
+  activeTab.value = "quick-actions"
+  if (wasMounted) emitter.emit(action, payload)
+  else nextTick(() => emitter.emit(action, payload))
+}
 
 // "Edit song in library" on a song (or song-setlist) slide opens the library's
 // add-song form, which lives inside QuickActions. On this route QuickActions
@@ -197,15 +268,18 @@ const onSlideCreated = () => {
   activeTab.value = null
 }
 
-// The middleware gate can only fire once the church has loaded, and on a cold
-// start the route resolves before that. Re-checking here catches the church
-// landing a moment later and moves a Free-plan operator to the upgrade wall
-// rather than leaving them in an app they cannot use.
-const { isTeamsPlan, isPlanKnown, isPaywallEnabled } = useSubscription()
-watch(
-  [isTeamsPlan, isPlanKnown, isPaywallEnabled],
-  ([isTeams, planKnown, paywallEnabled]) => {
-    if (planKnown && !isTeams && paywallEnabled) navigateTo("/mobile-upgrade")
+// One open per page load, sent once the plan is known so the Starter vs Teams
+// breakdown is real rather than the "free" that getCurrentPlan falls back to
+// before the church lands.
+const stopOpenedWatch = watch(
+  isPlanKnown,
+  (known) => {
+    if (!known) return
+    usePosthogCapture("MOBILE_APP_OPENED", {
+      plan: isTeamsPlan.value ? "teams" : "free",
+      newUser: route.query.newUser === "1",
+    })
+    queueMicrotask(() => stopOpenedWatch())
   },
   { immediate: true }
 )
@@ -229,3 +303,34 @@ watch(
 // Settings, upgrade prompts and the shortcuts modal are owned by the `app`
 // layout, which this route shares, so there is nothing to mount here.
 </script>
+
+<style scoped>
+.mobile-operator {
+  --mobile-bar-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  --mobile-bar-height: 3.75rem;
+  --mobile-bar-top: calc(var(--mobile-bar-bottom) + var(--mobile-bar-height));
+  --transcribing-bar-bottom: calc(var(--mobile-bar-top) + 0.75rem);
+  --transcribing-bar-height: 2.25rem;
+  --mobile-bar-space: calc(var(--mobile-bar-top) + 1rem);
+}
+
+.mobile-operator--transcribing {
+  --mobile-bar-space: calc(var(--transcribing-bar-bottom) + var(--transcribing-bar-height) + 1rem);
+}
+
+.transcribing-bar {
+  bottom: var(--transcribing-bar-bottom);
+  min-height: var(--transcribing-bar-height);
+}
+
+/* The runway under each tab's scroller. The scrollers keep running to the
+   bottom of the screen, so rows slide under the bar; the padding is what lets
+   the last one stop above it. Sub-pages of Quick Actions are scrollers
+   themselves (`fade-in-right`), so they get it too. */
+.mobile-operator :deep(.slides-ctn),
+.mobile-operator :deep(.actions-ctn),
+.mobile-operator :deep(.transcript-content),
+.mobile-operator :deep(.fade-in-right) {
+  padding-bottom: var(--mobile-bar-space);
+}
+</style>

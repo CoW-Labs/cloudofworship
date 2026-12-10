@@ -1,63 +1,55 @@
 <template>
-  <nav
-    class="mobile-action-bar shrink-0 flex items-center justify-between gap-2 px-3 pt-2 bg-white dark:bg-[#171d2b] border-t border-white/80 dark:border-[#202838]"
-    :style="{ paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom))' }"
-    aria-label="Mobile actions"
-  >
-    <!-- SCHEDULES — the service you are working on. Secondary because it is a
-         once-per-session switch, not something touched mid-service. -->
+  <!-- A floating bar in the Google Chat style: a compact icon-only pill for
+       where you are, and a separate round-cornered button for the one thing you
+       do most (add). Both sit over the page, lifted off the screen edges by a
+       margin and a soft shadow; the page runs underneath (see
+       `--mobile-bar-space` on the mobile route). The wrapper lets taps through
+       the gap between them. Labels stay in the markup for screen readers. -->
+  <div class="mobile-bar pointer-events-none absolute inset-x-4 z-40 flex items-center justify-center gap-2">
+    <nav
+      class="pointer-events-auto flex h-[var(--mobile-bar-height)] items-center gap-2 rounded-full border border-gray-200 bg-white px-1.5 shadow-lg shadow-gray-900/10 dark:border-gray-800 dark:bg-[#171d2b] dark:shadow-black/40"
+      aria-label="Mobile actions"
+    >
+      <button type="button" class="bar-action" :aria-expanded="activeTab === 'schedules'" @click="$emit('open-schedules')">
+        <SchedulesIcon class="size-6" aria-hidden="true" />
+        <span class="sr-only">Schedules</span>
+      </button>
+
+      <button v-if="showPillar" type="button" class="bar-action" aria-haspopup="dialog" @click="openPillar">
+        <PillarAvatar class="size-8" />
+        <span class="sr-only">Pillar</span>
+      </button>
+
+      <button type="button" class="bar-action" :aria-expanded="activeTab === 'live'" @click="$emit('open-live')">
+        <span class="relative grid size-6 place-items-center">
+          <GoLiveIcon class="size-6" aria-hidden="true" />
+          <span v-if="isLive" class="absolute -right-1 -top-0.5 size-2 rounded-full bg-red-500 ring-2 ring-white dark:ring-[#171d2b]" aria-hidden="true" />
+        </span>
+        <span class="sr-only">Live<template v-if="isLive">, on air</template></span>
+      </button>
+    </nav>
+
     <button
       type="button"
-      class="bar-btn flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[48px] px-2 rounded-xl transition-colors"
-      :class="
-        activeTab === 'schedules'
-          ? 'text-primary-600 dark:text-primary-300 bg-primary-500/10'
-          : 'text-gray-600 dark:text-[#9aa3b2] hover:bg-gray-100 dark:hover:bg-[#222938]'
-      "
-      @click="$emit('open-schedules')"
-    >
-      <SchedulesIcon class="w-5 h-5" />
-      <span class="text-[11px] font-medium leading-none">Schedules</span>
-    </button>
-
-    <!-- QUICK ACTIONS — the whole point of the phone: adding slides, so it
-         stays the one filled control in the bar. Sized to its own content
-         rather than stretched across the gap: at full width it read as a form
-         submit rather than one of three destinations, and the 48px height is
-         what actually makes it a thumb-sized target. -->
-    <CowButton
-      variant="primary"
-      size="lg"
-      class="shrink-0 !rounded-xl !min-h-[48px] !px-5 font-semibold"
+      class="bar-add pointer-events-auto grid size-[var(--mobile-bar-height)] shrink-0 place-items-center rounded-full bg-primary-700 text-white shadow-lg shadow-gray-900/20 active:bg-primary-800 aria-expanded:bg-primary-800 dark:shadow-black/40"
+      :aria-label="activeTab === 'quick-actions' ? 'Close quick actions' : 'Add slides and quick actions'"
+      :aria-expanded="activeTab === 'quick-actions'"
       @click="$emit('open-quick-actions')"
     >
-      <template #leading><PlusIcon class="w-5 h-5" /></template>
-      Quick Actions
-    </CowButton>
-
-    <!-- LIVE — the live preview and the slide schedule, i.e. what is on screen
-         right now and what is queued behind it. This slot used to open
-         Settings, which is already reachable from Quick Actions ("Open App
-         Settings") and is not something anyone opens mid-service. -->
-    <button
-      type="button"
-      class="bar-btn flex flex-col items-center justify-center gap-1 min-w-[64px] min-h-[48px] px-2 rounded-xl transition-colors"
-      :class="[
-        isLive
-          ? 'text-red-600 dark:text-red-400 hover:bg-red-500/10'
-          : 'text-gray-600 dark:text-[#9aa3b2] hover:bg-gray-100 dark:hover:bg-[#222938]',
-        activeTab === 'live' ? 'bg-primary-500/10' : '',
-      ]"
-      @click="$emit('open-live')"
-    >
-      <GoLiveIcon class="w-5 h-5" />
-      <span class="text-[11px] font-medium leading-none">Live</span>
+      <!-- A plus that turns into a cross while Quick Actions is open, so it is
+           plain that the same button closes it. -->
+      <PlusIcon
+        class="size-7 transition-transform duration-200 ease-out motion-reduce:transition-none"
+        :class="{ 'rotate-45': activeTab === 'quick-actions' }"
+        aria-hidden="true"
+      />
     </button>
-  </nav>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { useAppStore } from "~/store/app"
+import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 
 // Which tab the content area is showing, so the bar says where you are — the
 // tabs themselves dropped their headers, and this is what replaced them.
@@ -71,8 +63,34 @@ defineEmits<{
   (e: "open-live"): void
 }>()
 
-// Tints the Live entry while something is actually on screen, so the bar says
-// whether the congregation is looking at a slide without opening the sheet.
+// Show an on-air indicator while a slide is being projected.
 const appStore = useAppStore()
 const isLive = computed(() => !!appStore.currentState.liveSlideId)
+
+// Same rule as the panel: the flag decides discovery, and Pillar works on a
+// schedule, so one has to be open.
+const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
+const showPillar = computed(() => pillarEnabled.value && !!appStore.currentState.activeSchedule?._id)
+const openPillar = () => useGlobalEmit(appWideActions.openPillar, "mobile-bar")
 </script>
+
+<style scoped>
+.mobile-bar {
+  bottom: var(--mobile-bar-bottom);
+}
+
+/* Icon-only, 48px-tall targets, 8px apart. The tab you are on is the one with a filled,
+   rounded highlight behind its icon. */
+.bar-action {
+  @apply grid h-12 w-14 place-items-center rounded-full text-gray-700 active:bg-gray-100 dark:text-gray-300 dark:active:bg-gray-800;
+}
+
+.bar-action[aria-expanded="true"] {
+  @apply bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300;
+}
+
+.bar-action:focus-visible,
+.bar-add:focus-visible {
+  @apply outline outline-2 outline-offset-2 outline-primary-500;
+}
+</style>

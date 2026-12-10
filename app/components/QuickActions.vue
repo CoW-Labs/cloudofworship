@@ -1,13 +1,20 @@
 <template>
   <AppSection
-    heading="Quick Actions"
-    :sub-heading="searchInput.length < 2 ? page?.replace('-', ' ') : 'Search'"
+    :heading="hideMobileHeading ? '' : 'Quick Actions'"
+    :sub-heading="
+      hideMobileHeading
+        ? undefined
+        : searchInput.length < 2
+          ? page?.replace('-', ' ')
+          : 'Search'
+    "
     :trail="
       searchInput.length < 2 && page === 'library' && libraryReviewing
         ? 'Review song'
         : undefined
     "
     class="w-full relative overflow-hidden z-20"
+    :class="{ 'mobile-full-screen': mobile }"
     @header-click="searchInput.length < 2 ? (page = '') : (searchInput = '')"
     @sub-header-click="libraryReviewing = false"
   >
@@ -15,7 +22,8 @@
     <!-- ACTIONS HOME SECTION -->
     <div
       v-if="page === ''"
-      class="main fade-in-left flex flex-col h-full min-h-0 rounded-xl bg-[#f1f3f6] dark:bg-[#222938] p-1.5 overflow-hidden"
+      :class="mobile ? 'mobile-fade-in' : 'fade-in-left'"
+      class="main flex flex-col h-full min-h-0 rounded-xl bg-[#f1f3f6] dark:bg-[#222938] p-1.5 overflow-hidden"
       ref="quickActions"
       tabindex="1"
     >
@@ -451,6 +459,12 @@ const props = withDefaults(
   }>(),
   { mobile: false }
 )
+
+// On the phone this panel is the whole screen, so on its home page it is just
+// the search and the actions: no "Quick Actions" title above them. A sub-page
+// keeps the heading, because that breadcrumb is its way back.
+const hideMobileHeading = computed(() => props.mobile && page.value === "")
+
 
 const searchInputEl = ref<{ input: HTMLInputElement }>()
 const searchInput = ref<string>("")
@@ -1409,6 +1423,14 @@ onMounted(() => {
   })
 
   document.addEventListener("mousedown", handleOutsidePointerDown)
+
+  // On the phone this panel only exists while its tab is open, so mounting is
+  // opening: land in the search box, ready to type. iOS opens the keyboard only
+  // for a focus made inside the tap itself, so there it may show the cursor
+  // without the keyboard.
+  if (props.mobile) {
+    nextTick(() => searchInputEl.value?.input?.focus({ preventScroll: true }))
+  }
 })
 
 // Escape steps back out of the pane, mirroring what clicking the section
@@ -2233,6 +2255,28 @@ watch(focusedActionIndex, () => {
 </script>
 
 <style scoped>
+/* Full screen on the phone: the panel is the page, so it drops the card's
+   rounded, bordered edge. */
+.mobile-full-screen {
+  border-radius: 0;
+  border-width: 0;
+}
+
+/* The home page comes in with a plain fade on the phone, the same as the other
+   tabs, instead of the slide-in from the left it has on desktop. */
+.mobile-fade-in {
+  animation: quick-actions-fade-in 0.3s ease both;
+}
+
+@keyframes quick-actions-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-fade-in { animation: none; }
+}
+
 .quick-actions-search-wrap {
   isolation: isolate;
 }
