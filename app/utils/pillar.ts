@@ -131,6 +131,8 @@ export type PillarSlideSpec =
   | { kind: "text"; heading?: string; body?: string }
   | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
   | { kind: "hymn"; number: string; title: string }
+  | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
+  | { kind: "time"; label?: string }
   | { kind: "countdown"; minutes: number; label: string }
   | { kind: "interlude"; heading: string; subtitle?: string }
 
@@ -161,6 +163,8 @@ const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
   text: "Add text slide",
   scripture: "Add scripture",
   hymn: "Add hymn",
+  video: "Add video",
+  time: "Add live time",
   countdown: "Add countdown",
   interlude: "Add interlude",
 }
@@ -174,6 +178,8 @@ const firstWords = (text: string, count = 6) => {
 export function slideTitle(slide: PillarSlideSpec): string {
   if (slide.kind === "scripture") return slide.label
   if (slide.kind === "hymn") return slide.title
+  if (slide.kind === "video") return slide.provider === "vimeo" ? "Vimeo video" : "YouTube video"
+  if (slide.kind === "time") return slide.label || "Live time"
   if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
   if (slide.kind === "interlude") return slide.heading
   return slide.heading || firstWords(slide.body ?? "")

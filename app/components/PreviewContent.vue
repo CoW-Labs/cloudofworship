@@ -218,6 +218,7 @@ import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
 import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
+import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -2029,6 +2030,13 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       // A countdown's label goes into the slide's HTML as it is, so escape it.
       return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
     }
+    case "video": {
+      // Named and pictured the way Add Media does it.
+      const { title, thumbnail } = await fetchExternalVideoDetails(spec.url, spec.provider)
+      return createMediaSlide({ isExternal: true, url: spec.url, type: spec.provider, name: title, thumbnail } as unknown as ExtendedFileT & { isExternal: boolean })
+    }
+    case "time":
+      return createTimeSlide(spec.label ?? "")
     case "interlude":
       return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
   }

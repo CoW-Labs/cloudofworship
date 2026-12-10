@@ -251,6 +251,12 @@ describe("describePreviewItem, slides that aren't songs", () => {
       name: "Great Is Thy Faithfulness",
       desc: "Add hymn 1138 · At the end",
     })
+    expect(describePreviewItem({ opId: "op_6", kind: "slide", slideId: "s", slide: { kind: "video", provider: "vimeo", url: "https://vimeo.com/1" }, position })).toEqual({
+      name: "Vimeo video",
+      desc: "Add video · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_7", kind: "slide", slideId: "s", slide: { kind: "time" }, position })).toEqual({ name: "Live time", desc: "Add live time · At the end" })
+    expect(describePreviewItem({ opId: "op_8", kind: "slide", slideId: "s", slide: { kind: "time", label: "Doors close at 10" }, position }).name).toBe("Doors close at 10")
   })
 
   it("shows a swap as the old song, the new one, and the slide", () => {
