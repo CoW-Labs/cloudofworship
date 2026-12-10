@@ -2,6 +2,12 @@
   <title id="title">Pillar, a waving lavender column with a cloud emblem</title>
   <style>
     @media (prefers-reduced-motion: no-preference) {
+      /* Eyes only, and wide enough to read when the mascot is a 28px avatar. */
+      #glance:target ~ #greeting .eyes { animation: look-around 2.8s ease-in-out; }
+      #glance:target ~ #greeting .eye-art {
+        transform-origin: 160px 155px;
+        animation: glance-blink 2.8s ease-in-out;
+      }
       #greeting:target .eyes { animation: glance 1.55s ease-in-out; }
       #greeting:target .raised-arm {
         transform-origin: 211px 181px;
@@ -67,6 +73,18 @@
       0%, 100% { transform: translate(0, 0); }
       24%, 36% { transform: translate(-5px, 1px); }
       62%, 76% { transform: translate(5px, -2px); }
+    }
+
+    @keyframes look-around {
+      0%, 100% { transform: translate(0, 0); }
+      14%, 32% { transform: translate(-13px, 2px); }
+      50%, 68% { transform: translate(13px, -4px); }
+      84% { transform: translate(0, 0); }
+    }
+
+    @keyframes glance-blink {
+      0%, 86%, 94%, 100% { transform: scaleY(1); }
+      90% { transform: scaleY(.09); }
     }
 
     @keyframes wave {
@@ -152,13 +170,10 @@
       <stop stop-color="#9367bd" stop-opacity=".55"/>
       <stop offset="1" stop-color="#b98cdd" stop-opacity=".25"/>
     </linearGradient>
-    <linearGradient id="cloud" x2=".25" y2="1">
-      <stop stop-color="#f0dbff"/>
-      <stop offset="1" stop-color="#cc9eec"/>
-    </linearGradient>
   </defs>
 
   <!-- The URL fragment selects the animation. Keep the artwork shared. -->
+  <g id="glance"/>
   <g id="idle"/>
   <g id="thinking"/>
   <g id="celebrate"/>
@@ -190,7 +205,7 @@
       <path fill="url(#violet)" d="M76 22c38-5 130-5 168 0 19 3 29 13 29 27 0 12-11 17-24 17H71c-13 0-24-5-24-17 0-14 10-24 29-27z"/>
       <path fill="none" stroke="#f0dbff" stroke-linecap="round" stroke-opacity=".35" stroke-width="2" d="M67 31c23-9 139-11 181-3"/>
       <path fill="#6a3d99" fill-opacity=".4" d="M146 53a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
-      <path fill="url(#cloud)" d="M146 50a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
+      <path fill="#fff" d="M146 50a15 15 0 0 1 29 0 12 12 0 0 1 1 24h-30a12 12 0 0 1 0-24z"/>
 
       <!-- Face. -->
       <g class="eyes">

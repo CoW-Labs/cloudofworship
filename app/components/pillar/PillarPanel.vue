@@ -1,33 +1,15 @@
 <template>
   <div v-if="enabled && scheduleId">
-    <!-- On /mobile the action bar owns the bottom of the screen, so Pillar is a
-         slot in that bar instead of a button floating over it. -->
-    <button
-      v-if="!onMobileRoute"
-      type="button"
-      class="pillar-launcher fixed z-40 inline-flex min-h-11 items-center gap-2 rounded-full py-1 pl-1.5 pr-4 text-sm font-semibold"
-      aria-haspopup="dialog"
-      aria-label="Need help? Open Pillar"
-      @click="openPanel('launcher')"
-    >
-      <span class="pillar-launcher-mascot" aria-hidden="true">
-        <img :src="mascot" width="30" height="30" alt="" />
-      </span>
-      Need help?
-    </button>
-
     <USlideover
       v-model="open"
       aria-label="Pillar"
       @after-leave="openSchedulePicker"
-      :ui="{ width: 'w-screen max-w-full sm:max-w-[35rem]', background: 'bg-[var(--ds-surface)] dark:bg-[var(--ds-surface)]', rounded: 'sm:rounded-l-[var(--ds-radius-card-lg)]', base: 'relative flex w-full flex-col overflow-hidden focus:outline-none' }"
+      :ui="slideoverUi"
     >
       <div class="pillar-panel flex h-full min-h-0 flex-col">
         <header class="pillar-header flex shrink-0 items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2.5">
-            <span class="pillar-avatar size-10">
-              <img :src="entries.length || applyProgress ? greetingMascot : mascot" width="33" height="33" alt="" />
-            </span>
+            <PillarAvatar class="size-10" />
             <div class="min-w-0">
               <h2 class="text-base font-semibold leading-tight">Pillar</h2>
               <button type="button" class="flex max-w-full items-center gap-1 text-left text-xs text-[var(--ds-ink-muted)] hover:text-[var(--ds-brand-text)]" aria-label="Change schedule" @click="changeSchedule">
@@ -136,9 +118,7 @@
                 </div>
 
                 <div v-else-if="entry.type === 'message'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
-                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
-                    <img :src="mascot" width="27" height="27" alt="" />
-                  </span>
+                  <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" />
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
                     <PillarReply :entry="entry" />
@@ -146,16 +126,12 @@
                 </div>
 
                 <div v-else-if="entry.type === 'activity'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
-                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
-                    <img :src="mascot" width="27" height="27" alt="Pillar" />
-                  </span>
+                  <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" alt="Pillar" />
                   <PillarActivity :steps="entry.steps" :running="streaming && index === entries.length - 1 && !notice" />
                 </div>
 
                 <div v-else-if="entry.type === 'ask'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
-                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
-                    <img :src="mascot" width="27" height="27" alt="Pillar" />
-                  </span>
+                  <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" alt="Pillar" />
                 <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] p-3.5 dark:bg-[var(--ds-night-card)]">
                   <div class="flex items-center gap-2 text-xs font-semibold text-[var(--ds-ink-muted)]">
                     <UIcon name="i-ph-question" class="size-[18px]" aria-hidden="true" />
@@ -193,9 +169,7 @@
                 </div>
 
                 <div v-else-if="entry.type === 'preview'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
-                  <span class="pillar-avatar size-8" :class="{ invisible: !showAvatar(index) }">
-                    <img :src="mascot" width="27" height="27" alt="" />
-                  </span>
+                  <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" />
                   <div class="min-w-0 flex-1">
                   <PillarDraft
                     :preview="entry.preview"
@@ -212,9 +186,7 @@
                 v-if="applyProgress || showTyping"
                 class="pillar-theirs flex items-start gap-2.5"
               >
-                <span class="pillar-avatar size-8">
-                  <img :src="mascot" width="27" height="27" alt="Pillar" />
-                </span>
+                <PillarAvatar class="size-8" alt="Pillar" />
                 <p v-if="applyProgress" class="flex min-h-8 items-center gap-2 text-xs text-[var(--ds-ink-muted)]" role="status">
                   <UIcon name="i-ph-spinner-gap" class="size-4 shrink-0 text-[var(--ds-brand-text)] motion-safe:animate-spin" aria-hidden="true" />
                   {{ applyProgress }}
@@ -333,9 +305,9 @@
 </template>
 
 <script setup lang="ts">
-import { usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
+import { useMediaQuery, usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
 import type { Emitter } from "mitt"
-import { computed, nextTick, onScopeDispose, ref, watch } from "vue"
+import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
@@ -343,6 +315,7 @@ import imageCompression from "browser-image-compression"
 import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
+import PillarAvatar from "./PillarAvatar.vue"
 import PillarDraft from "./PillarDraft.vue"
 import PillarReply from "./PillarReply.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
@@ -388,7 +361,11 @@ const scheduleName = computed(() => schedule.value?.name || "Current schedule")
 // Reading replies aloud, with the device's own voice. Remembered per device;
 // storage may be unavailable, which just means it starts off.
 const READ_ALOUD_KEY = "pillar:read-aloud"
-const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window
+// Hidden for now: flip this to bring the speaker button back. While it is off,
+// `canSpeak` is false, so nothing is read aloud either, even on a device that
+// saved "on" earlier, since there would be no button to turn it off again.
+const READ_ALOUD_AVAILABLE = false
+const canSpeak = READ_ALOUD_AVAILABLE && typeof window !== "undefined" && "speechSynthesis" in window
 const readAloud = ref(false)
 try {
   readAloud.value = canSpeak && localStorage.getItem(READ_ALOUD_KEY) === "on"
@@ -417,8 +394,27 @@ const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy,
   usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
-const route = useRoute()
-const onMobileRoute = computed(() => route.path === "/mobile")
+const props = defineProps<{ openSource: string | null }>()
+const emit = defineEmits<{ (event: "open-request-handled"): void }>()
+// On a phone the panel is the whole screen, so it comes in the way every other
+// mobile tab does, with a fade, instead of sliding in from the right. From the
+// `sm` breakpoint up it is a side panel and keeps the slide.
+const onPhone = useMediaQuery("(max-width: 639px)")
+const slideoverUi = computed(() => ({
+  width: "w-screen max-w-full sm:max-w-[35rem]",
+  background: "bg-[var(--ds-surface)] dark:bg-[var(--ds-surface)]",
+  rounded: "sm:rounded-l-[var(--ds-radius-card-lg)]",
+  base: "relative flex w-full flex-col overflow-hidden focus:outline-none",
+  ...(onPhone.value
+    ? {
+        translate: { base: "opacity-100", left: "opacity-0", right: "opacity-0", top: "opacity-0", bottom: "opacity-0" },
+        transition: {
+          enter: "transition-opacity ease-out duration-300",
+          leave: "transition-opacity ease-out duration-200",
+        },
+      }
+    : {}),
+}))
 const openPanel = (source: string) => {
   if (open.value) return
   open.value = true
@@ -430,11 +426,17 @@ const chooseGreeting = () => {
 }
 const schedulePickerPending = ref(false)
 const emitter = (useNuxtApp().$emitter || appStore.currentState.emitter) as Emitter<any> | undefined
-const onOpenRequest = (source?: string) => {
-  if (enabled.value && scheduleId.value) openPanel(source || "event")
-}
-emitter?.on(appWideActions.openPillar, onOpenRequest)
-onScopeDispose(() => emitter?.off(appWideActions.openPillar, onOpenRequest))
+onMounted(() => {
+  watch(
+    () => props.openSource,
+    (source) => {
+      if (source == null) return
+      if (enabled.value && scheduleId.value) openPanel(source)
+      emit("open-request-handled")
+    },
+    { immediate: true }
+  )
+})
 const changeSchedule = () => {
   schedulePickerPending.value = true
   open.value = false
@@ -879,8 +881,7 @@ const applyChanges = () => {
 
 <style src="../../../design-system/tokens.css"></style>
 <style scoped>
-.pillar-panel,
-.pillar-launcher {
+.pillar-panel {
   font-family: var(--ds-font-sans);
 }
 
@@ -889,33 +890,15 @@ const applyChanges = () => {
   color: var(--ds-ink);
 }
 
-.pillar-launcher,
 .pillar-primary {
   background: var(--ds-brand);
   color: var(--ds-ink-on-brand);
 }
 
-.pillar-launcher {
-  right: max(var(--ds-space-4), env(safe-area-inset-right));
-  bottom: max(var(--ds-space-6), calc(env(safe-area-inset-bottom) + var(--ds-space-3)));
-  box-shadow: var(--ds-shadow-pill);
-}
-
-.pillar-launcher:hover,
 .pillar-primary:hover:enabled {
   background: var(--ds-brand-hover);
 }
 
-.pillar-launcher-mascot {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 9999px;
-  background: #fff;
-}
-
-.pillar-launcher:active { box-shadow: var(--ds-shadow-pill-pressed); }
 .pillar-primary:disabled { opacity: 0.55; }
 
 .pillar-header {
@@ -933,7 +916,6 @@ const applyChanges = () => {
 
 .pillar-quiet:hover:enabled { background: var(--ds-brand-soft); color: var(--ds-ink); }
 .pillar-quiet:disabled { opacity: 0.5; }
-.pillar-avatar { display: grid; flex: none; place-items: center; border-radius: 50%; background: var(--ds-brand-soft); }
 
 .pillar-welcome,
 .pillar-transcript {
@@ -1080,7 +1062,6 @@ const applyChanges = () => {
 .pillar-attachment { background: var(--ds-surface-wash); color: var(--ds-ink-muted); }
 .pillar-notice { background: var(--ds-coral-wash); color: var(--ds-ink-on-pastel); }
 
-.pillar-launcher:focus-visible,
 .pillar-panel :deep(button:focus-visible),
 .pillar-panel :deep(summary:focus-visible) {
   outline: 2px solid var(--ds-focus-ring);
@@ -1093,9 +1074,6 @@ const applyChanges = () => {
 /* Motion. Opacity and transform only (the greeting's blur runs once per open),
    on the design system's quick-out ease, and none of it under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .pillar-launcher { transition: transform 80ms, box-shadow 80ms, background-color 80ms; }
-  .pillar-launcher:hover { transform: translateY(-2px); }
-  .pillar-launcher:active { transform: translateY(2px); }
   .pillar-entry { animation: pillar-enter 180ms cubic-bezier(.2, .7, .2, 1) both; }
 
   /* Messages arrive like iMessage bubbles: each grows out of its corner with
@@ -1104,7 +1082,7 @@ const applyChanges = () => {
   .pillar-mine { animation: none; }
   .pillar-mine .pillar-user { transform-origin: bottom right; animation: pillar-bubble 420ms cubic-bezier(.2, .7, .2, 1) both; }
   .pillar-theirs { transform-origin: bottom left; animation: pillar-bubble-soft 380ms cubic-bezier(.2, .7, .2, 1) both; }
-  .pillar-theirs > .pillar-avatar { animation: pillar-pop 260ms cubic-bezier(.2, .7, .2, 1) 60ms both; }
+  .pillar-theirs > .pillar-face { animation: pillar-pop 260ms cubic-bezier(.2, .7, .2, 1) 60ms both; }
   .pillar-typing-in { transform-origin: bottom left; animation: pillar-bubble 360ms cubic-bezier(.2, .7, .2, 1) both; }
   /* A bubble that flew in from the composer has already arrived. */
   .pillar-mine.pillar-flown .pillar-user { animation: none; }

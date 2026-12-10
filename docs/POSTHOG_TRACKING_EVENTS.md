@@ -262,7 +262,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
 | `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
-| `PILLAR_OPENED` | `source` (`launcher` floating button, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
+| `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
 

@@ -349,7 +349,7 @@
         <!-- Shown only after scrolling up; follows the viewport's bottom edge -->
         <div
           v-if="!followLatest && (segments.length > 0 || currentTranscript)"
-          class="sticky bottom-10 flex h-0 justify-center"
+          class="jump-to-latest sticky flex h-0 justify-center"
         >
           <!-- The lift sits on this wrapper: CowButton moves itself on press -->
           <div class="-translate-y-full">
@@ -938,6 +938,9 @@ const handleScriptureClick = (result: ScriptureResult) => {
 
 .transcript-content {
   scrollbar-width: thin;
+}
+.jump-to-latest {
+  bottom: var(--mobile-bar-space, 2.5rem);
 }
 .transcript-content::-webkit-scrollbar {
   width: 4px;
