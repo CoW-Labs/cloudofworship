@@ -1,0 +1,672 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Selah ’26 · promo film stage</title>
+<!--
+  Selah '26 promo film. 1920x1080, 40s, 30fps.
+  Deterministic: nothing animates on its own. render.mjs calls seek(t) once per frame.
+  Preview in real time: open stage.html?play in Chrome (serve the folder, or allow file access).
+  Art in assets/ is Selah's own: the halftone film plates and the CRT loader.
+  Figures are Selah's sample church, Grace Chapel (selah.cloudofworship.com/recap/?sample).
+-->
+<style>
+@font-face{font-family:BricoC;src:url(../../public/fonts/BricolageGrotesque48ptCondensed-Bold.woff2);font-weight:700}
+@font-face{font-family:BricoC;src:url(../../public/fonts/BricolageGrotesque48ptCondensed-ExtraBold.woff2);font-weight:800}
+@font-face{font-family:BricoC;src:url(../../public/fonts/BricolageGrotesque48ptCondensed-ExtraLight.woff2);font-weight:200}
+@font-face{font-family:Brico;src:url(../../public/fonts/BricolageGrotesque-latin.woff2);font-weight:200 800}
+@font-face{font-family:Geist;src:url(../../public/fonts/Geist-latin.woff2);font-weight:100 900}
+:root{
+  --night:#0c0f19;--snow:#f8f9fb;--ink:#101828;--lilac:#e5cbff;--lilac2:#d0bfee;--p200:#e9d5ff;--p500:#a855f7;--p800:#6b21a8;--p950:#3b0764;--brand:#8a41c9;--ledge:#6b17a9;
+  --gold:#f6d08e;--mintc:#defff3;--rose:#ffd5d5;--skyc:#9ec0fe;--mint:#7ee2b8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);font-family:Geist,sans-serif;-webkit-font-smoothing:antialiased}
+.abs{position:absolute}
+.scene{position:absolute;inset:0;overflow:hidden;display:none;background:var(--night)}
+.hd{font-family:BricoC,sans-serif;font-weight:800;letter-spacing:-.025em;line-height:.9}
+.c{left:0;right:0;text-align:center}
+.u{display:inline-block;will-change:transform,filter,opacity}
+canvas{position:absolute;inset:0}
+.plate{position:absolute;inset:0;background-size:cover;background-position:center}
+.shade{position:absolute;inset:0}
+.kick{display:inline-block;padding:10px 24px;border-radius:99px;background:var(--p200);color:var(--night);font:700 26px/1 Geist}
+.pillbtn{display:inline-flex;align-items:center;justify-content:center;gap:14px;border-radius:99px;background:var(--night);color:var(--snow);border:2.5px solid var(--snow);box-shadow:0 6px 0 var(--snow);font:600 28px/1 Geist;white-space:nowrap}
+.stamp{position:absolute;left:0;top:0;display:inline-flex;align-items:baseline;gap:.4em;padding:.6em 1.15em;border:3px solid #fffd;border-radius:99px;color:var(--ink);font:600 30px/1.1 Geist;white-space:nowrap;box-shadow:0 16px 40px #0007}
+.stamp b{font-weight:800}
+
+/* 1 */
+#t1{top:340px;font-size:200px;color:#fff}
+
+/* 2 */
+#s2 .plate{background-image:url(assets/2.jpg);filter:sepia(1) hue-rotate(218deg) saturate(2.6) brightness(.55)}
+#s2 .shade{background:radial-gradient(70% 70% at 50% 50%,#1a0d3a55,#0c0f19dd)}
+#list2 .row{position:absolute;left:0;right:0;text-align:center;font-size:170px;color:#fff;white-space:nowrap}
+
+/* 3 · CRT loader */
+#crt{left:0;top:0;width:1952px;height:1115px;transform-origin:972px 560px}
+#crt img{position:absolute;inset:0;width:1952px;height:1115px}
+#crt svg{position:absolute;inset:0;width:1952px;height:1115px}
+#flash{inset:0;background:radial-gradient(closest-side,#f3eaff,#c9b8ff 60%,#6b21a8);opacity:0;z-index:30}
+
+/* 4 · the story, in a window */
+#win{left:960px;top:540px;width:1600px;height:900px;margin:-450px 0 0 -800px;border-radius:30px;overflow:hidden;background:var(--night);box-shadow:0 0 0 2px #ffffff22,0 60px 160px #000c,0 0 200px #8a41c966}
+#winglow{left:960px;top:540px;width:2200px;height:1500px;margin:-750px 0 0 -1100px;background:radial-gradient(closest-side,#6b21a888,#3b076444 50%,#0c0f1900)}
+.card{position:absolute;inset:0;overflow:hidden}
+.mast{position:absolute;left:0;right:0;top:0;height:92px;display:flex;align-items:center;padding:0 40px;z-index:10;color:#fff}
+.mast .logo{display:flex;align-items:center;gap:12px;font:700 25px/1 Brico}
+.mast .logo img{width:36px}
+.mast .mid{position:absolute;left:0;right:0;text-align:center;font:500 18px/1 Geist;color:#ffffffcc;pointer-events:none}
+.mast .snd{margin-left:auto;height:52px;padding:0 22px;font-size:19px;box-shadow:0 4px 0 var(--snow)}
+.dots{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;z-index:10}
+.dots .bar{height:46px;padding:0 20px;border-radius:99px;background:var(--snow);display:flex;align-items:center;gap:11px}
+.dots .bar i{width:9px;height:9px;border-radius:9px;background:#c8c8d0}
+.dots .bar i.on{width:40px;background:#6e7787}
+.dots .pause{width:46px;height:46px;border-radius:50%;background:var(--snow);display:grid;place-items:center}
+.dots .pause:before{content:"";width:14px;height:17px;border-left:5px solid var(--night);border-right:5px solid var(--night)}
+#cA .plate{background-image:url(assets/1.jpg)}
+#cA .shade{background:linear-gradient(90deg,#1a0d3acc 0%,#1a0d3a33 50%,#0000 70%)}
+#cA .who{left:120px;top:190px;width:300px;text-align:center;color:#fff}
+#cA .who .seal{width:96px;height:96px;margin:0 auto 14px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center;background:#ffffff18}
+#cA .who .seal img{width:52px}
+#cA .who b{display:block;font:800 44px/1 BricoC;letter-spacing:-.02em}
+#cA .who span{font:700 26px/1 BricoC;color:#ffffffcc}
+#yearof{left:90px;top:400px;font-size:220px;color:#fff;line-height:.86}
+#yearof .l2{color:var(--lilac)}
+#cB .plate{background-image:url(assets/2.jpg);filter:sepia(1) hue-rotate(218deg) saturate(2.6) brightness(.5)}
+#cB .shade{background:#1a0d3a73}
+#cB .q{left:0;right:0;top:250px;text-align:center}
+#cB .q h2{font-size:118px;color:var(--snow);margin-top:30px;line-height:.92}
+.opts{display:flex;justify-content:center;gap:22px;margin-top:48px}
+.opt{min-width:190px;height:104px;padding:0 40px;font:800 56px/1 BricoC !important;letter-spacing:-.01em}
+#qres{margin-top:34px;font:500 30px/1 Geist;color:var(--lilac2)}
+#cC .plate{background-image:url(assets/3.jpg)}
+#cC .shade{background:radial-gradient(60% 60% at 50% 55%,#0b1a3aaa,#0b1a3a44)}
+#cC .s{left:0;right:0;top:300px;text-align:center}
+#cC .kick{background:var(--skyc)}
+#cC h2{font-size:200px;color:#fff;margin-top:34px;line-height:.86}
+#cC p{margin-top:28px;font:500 28px/1 Geist;color:#ffffffc0}
+#cursor{width:72px;height:72px;left:0;top:0;z-index:40;filter:drop-shadow(0 8px 16px #0007)}
+#ripple{width:110px;height:110px;margin:-55px 0 0 -55px;border-radius:50%;border:4px solid #fff;left:0;top:0;opacity:0;z-index:39}
+
+/* 5 · stamp cloud */
+#s5 .plate{background-image:url(assets/4.jpg);filter:blur(18px) brightness(.55) saturate(1.2);inset:-60px}
+#s5 .shade{background:radial-gradient(60% 60% at 50% 50%,#0c0f1955,#0c0f19cc)}
+#words5 .w{position:absolute;left:0;right:0;text-align:center;font-size:150px;color:#fff;white-space:nowrap}
+
+/* 6 · verse + streaks */
+#s6 .plate{background-image:url(assets/4.jpg);filter:brightness(.75)}
+#s6 .shade{background:linear-gradient(#0b163a22,#0b163a55 45%,#0c0f19ee 75%)}
+#s6 .k{top:520px}
+#t6{top:610px;font-size:136px;color:#fff;line-height:.95}
+#ref6{top:900px;font:600 32px/1 Geist;color:var(--lilac);letter-spacing:.02em}
+
+/* 7 · team */
+#s7 .plate{background-image:url(assets/5.jpg);filter:grayscale(1) brightness(.7)}
+#t7{top:300px;font-size:230px;color:#fff;line-height:.86}
+#sub7{top:720px;font:500 34px/1.35 Geist;color:#ffffffd0}
+.who7{position:absolute;left:0;top:0;z-index:5}
+.who7 svg{display:block;width:34px;height:34px}
+.who7 span{display:block;margin:-2px 0 0 28px;padding:10px 20px;border-radius:99px;font:700 25px/1 Geist;color:var(--ink);white-space:nowrap}
+
+/* 8 · vortex */
+#t8a{top:330px;font-size:170px;color:#fff}
+#s8 .l2w{top:500px}
+#t8b{font-size:210px;color:var(--lilac);position:relative;display:inline-block;white-space:nowrap}
+#under{left:-6%;right:-6%;bottom:-6px;height:80px;background:linear-gradient(90deg,#f6d08e,#e5cbff,#defff3,#ffd5d5,#9ec0fe);filter:blur(30px);border-radius:50%;opacity:0;z-index:-1}
+
+/* 9 · posters */
+#s9{background:#101010}
+#s9 .glow{left:50%;bottom:-420px;width:1800px;height:800px;translate:-50% 0;background:radial-gradient(closest-side,#8a41c9aa,#8a41c900)}
+#t9{top:90px;font-size:170px;color:#fff;line-height:.86}
+#sub9{top:470px;font:500 32px/1.35 Geist;color:#ffffffcc}
+.poster{position:absolute;left:0;top:0;width:340px;height:420px;border-radius:30px;border:6px solid #fff;overflow:hidden;background:#141414;box-shadow:0 30px 80px #000c}
+.poster .img{height:52%;background-size:cover;background-position:center}
+.poster small{position:absolute;left:24px;top:22px;font:500 15px/1 Geist;color:#ffffffcc;text-shadow:0 1px 4px #0008}
+.poster b{position:absolute;left:24px;top:232px;font:800 104px/1 BricoC;color:#fff;letter-spacing:-.02em}
+.poster i{position:absolute;left:26px;top:338px;font:600 24px/1.1 Geist;font-style:normal;color:var(--lilac)}
+.poster em{position:absolute;left:26px;top:372px;font:500 15px/1 Geist;font-style:normal;color:#ffffff99}
+
+/* 10 · end */
+#s10 .glow{left:50%;bottom:-520px;width:2200px;height:1000px;translate:-50% 0;background:radial-gradient(closest-side,#8a41c9cc,#6b21a855 50%,#8a41c900)}
+#t10{top:250px;font-size:330px;color:#fff;line-height:.86}
+#sub10{top:575px;font:500 40px/1 Geist;color:var(--lilac2)}
+#url10{top:655px;font:600 34px/1 Geist;color:#ffffff99;letter-spacing:.01em}
+#cta10{left:960px;top:760px;height:110px;padding:0 64px;font-size:40px;border-radius:99px;background:var(--brand);color:#fff;border:0;box-shadow:0 7px 0 var(--ledge);position:absolute;display:flex;align-items:center;white-space:nowrap}
+#lock{left:0;right:0;top:960px;display:flex;justify-content:center;align-items:center;gap:16px}
+#lock .ph{width:60px;height:60px}
+#lock span{font:700 40px/1 Brico;color:#fff}
+
+#morph{left:0;top:0;width:60px;height:60px;z-index:50;display:none}
+#sweep{left:-20%;right:-20%;top:50%;height:380px;margin-top:-190px;background:linear-gradient(90deg,#9ec0fe00,#9ec0fe 18%,#e5cbff 40%,#f6d08e 55%,#defff3 70%,#ffd5d5 84%,#ffd5d500);filter:blur(64px);border-radius:50%;z-index:45;opacity:0;mix-blend-mode:screen}
+/* the CRT look every Selah screen has: fine scanlines and grain over the whole film */
+#scan{inset:0;z-index:58;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#00000014 2px 3px)}
+#grain{z-index:60;opacity:.06;pointer-events:none}
+#vig{inset:0;z-index:57;pointer-events:none;background:radial-gradient(120% 120% at 50% 50%,#0000 60%,#0006)}
+</style>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+  <path id="cowp" fill-rule="evenodd" clip-rule="evenodd" d="M18.0449 129.084C15.3789 127.454 12.874 125.416 10.53 122.97C3.51436 115.647 0.00435215 106.696 0 96.1185C0 87.0518 2.55689 78.9732 7.67066 71.8825C12.7844 64.7919 19.4759 60.2586 27.745 58.2825C29.2114 52.5171 31.4685 47.343 34.5161 42.7601H57.4315C62.9328 42.7601 67.3924 47.2598 67.3924 52.8104V119.033C67.3924 124.584 62.9328 129.084 57.4315 129.084H18.0449ZM109.17 42.7601C114.732 50.9433 117.511 60.4183 117.508 71.1851C125.016 72.115 131.246 75.5743 136.198 81.563C141.151 87.5516 143.625 94.5539 143.621 102.57C143.621 111.288 140.766 118.699 135.056 124.804C133.513 126.454 131.881 127.88 130.159 129.084H85.5354C80.0341 129.084 75.5745 124.584 75.5745 119.033V52.8104C75.5745 47.2598 80.0341 42.7601 85.5354 42.7601H109.17ZM75.5745 22.5068C85.7463 23.2883 94.6074 27.2871 102.158 34.5031H85.5354C80.0341 34.5031 75.5745 30.0035 75.5745 24.4529V22.5068ZM67.3924 22.5725V24.4529C67.3924 30.0035 62.9328 34.5031 57.4315 34.5031H41.5358C42.3478 33.7464 43.191 33.013 44.0655 32.303C51.0452 26.6359 58.8208 23.3924 67.3924 22.5725Z"/>
+</defs></svg>
+
+<!-- 1 · "Somebody counted every Sunday." -->
+<section class="scene" id="s1">
+  <canvas id="cv1" width="1920" height="1080"></canvas>
+  <div class="abs c hd" id="t1"></div>
+</section>
+
+<!-- 2 · depth-of-field list -->
+<section class="scene" id="s2">
+  <div class="plate" id="pl2"></div><div class="shade"></div>
+  <div class="abs" id="list2" style="inset:0"></div>
+</section>
+
+<!-- 3 · the CRT loader -->
+<section class="scene" id="s3">
+  <div class="abs" id="crt">
+    <img src="assets/selah-loader.webp">
+    <svg viewBox="0 0 1952 1115">
+      <defs>
+        <clipPath id="scr"><path d="M482 173 L1264 297 Q1312 307 1322 358 L1477 906 Q1483 955 1428 958 L680 958 Q624 955 610 912 L471 213 Q466 182 482 173 Z"/></clipPath>
+        <radialGradient id="g3" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#a99bff" stop-opacity=".9"/><stop offset="1" stop-color="#a99bff" stop-opacity="0"/></radialGradient>
+        <linearGradient id="sw3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9c0ff" stop-opacity="0"/><stop offset=".5" stop-color="#c9c0ff" stop-opacity=".14"/><stop offset="1" stop-color="#c9c0ff" stop-opacity="0"/></linearGradient>
+        <pattern id="ln3" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#e3ddff"/><rect y="2.6" width="4" height="1.4" fill="#8576e8"/></pattern>
+      </defs>
+      <g clip-path="url(#scr)">
+        <ellipse id="glow3" cx="972" cy="520" rx="430" ry="210" fill="url(#g3)" opacity=".2"/>
+        <g transform="matrix(1.0014 0.0843 0.15 1 633 580)">
+          <rect x="1.5" y="1.5" width="697" height="57" fill="none" stroke="#a99bff" stroke-opacity=".22" stroke-width="10"/>
+          <rect x="1.5" y="1.5" width="697" height="57" fill="none" stroke="#ece8ff" stroke-width="3"/>
+          <rect x="6.5" y="6.5" width="687" height="47" fill="none" stroke="#ece8ff" stroke-opacity=".85" stroke-width="1.5"/>
+          <g id="segs3"></g>
+          <text id="press3" x="350" y="135" text-anchor="middle" fill="#ece8ff" style="font:800 44px Geist;letter-spacing:.2em">PRESS START</text>
+        </g>
+        <rect id="sweep3" x="0" y="0" width="1952" height="110" fill="url(#sw3)"/>
+      </g>
+    </svg>
+  </div>
+  <div class="abs" id="flash"></div>
+</section>
+
+<!-- 4 · story window -->
+<section class="scene" id="s4">
+  <canvas id="cv4" width="1920" height="1080"></canvas>
+  <div class="abs" id="winglow"></div>
+  <div class="abs" id="win">
+    <div class="card" id="cA">
+      <div class="plate" id="plA"></div><div class="shade"></div>
+      <div class="abs who" id="whoA"><div class="seal"><img src="assets/cow-mark-white.svg"></div><b>Grace Chapel</b><span>Jan–Dec</span></div>
+      <div class="abs hd" id="yearof"><div id="yo1"></div><div class="l2" id="yo2"></div></div>
+    </div>
+    <div class="card" id="cB">
+      <div class="plate"></div><div class="shade"></div>
+      <div class="abs q"><span class="kick" id="kB">Quick quiz</span><h2 class="hd" id="qB"></h2>
+        <div class="opts"><span class="pillbtn opt" id="o1">186</span><span class="pillbtn opt" id="o2">102</span><span class="pillbtn opt" id="o3">298</span></div>
+        <div id="qres">Right. 186 slides, more than 92% of churches.</div></div>
+    </div>
+    <div class="card" id="cC">
+      <div class="plate" id="plC"></div><div class="shade"></div>
+      <div class="abs s"><span class="kick" id="kC">37 songs added to your library</span><h2 class="hd" id="tC"></h2><p id="pC">Most-presented song · On screen on 12 days</p></div>
+    </div>
+    <div class="mast"><div class="logo"><img src="assets/cow-mark-white.svg">Cloud of Worship</div><div class="mid">Grace Chapel · 2026</div><span class="pillbtn snd"><svg width="22" height="22" viewBox="0 0 256 256" fill="#fff"><path d="M155.51 24.81a8 8 0 0 0-8.42.88L77.25 80H32a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h45.25l69.84 54.31A8 8 0 0 0 160 224V32a8 8 0 0 0-4.49-7.19Z"/></svg>Sound On</span></div>
+    <div class="dots"><div class="bar" id="dbar"></div><div class="pause"></div></div>
+    <div class="abs" id="ripple"></div>
+    <svg class="abs" id="cursor" viewBox="0 0 32 32"><path d="M7 3.5 25 17.2l-8.4 1.3 4.6 8.9-3.4 1.7-4.6-8.9-6.2 5.8z" fill="#fff" stroke="#101828" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  </div>
+</section>
+
+<!-- 5 · stamp cloud -->
+<section class="scene" id="s5">
+  <div class="plate"></div><div class="shade"></div>
+  <div id="stamps"></div>
+  <div class="abs" id="words5" style="inset:0"></div>
+</section>
+
+<!-- 6 · the verse -->
+<section class="scene" id="s6">
+  <div class="plate" id="pl6"></div><div class="shade"></div>
+  <canvas id="cv6" width="1920" height="1080"></canvas>
+  <div class="abs c k"><span class="kick" id="k6">The verse you put up most</span></div>
+  <div class="abs c hd" id="t6"></div>
+  <div class="abs c" id="ref6">PSALM 119:105 · KJV</div>
+</section>
+
+<!-- 7 · the team -->
+<section class="scene" id="s7">
+  <div class="plate" id="pl7"></div>
+  <div class="abs c hd" id="t7"></div>
+  <div class="abs c" id="sub7">For getting there early and having the next slide ready.</div>
+  <div id="who7"></div>
+</section>
+
+<!-- 8 · remembered -->
+<section class="scene" id="s8">
+  <canvas id="cv8" width="1920" height="1080"></canvas>
+  <div class="abs c hd" id="t8a"></div>
+  <div class="abs c l2w"><span class="hd" id="t8b"><div class="abs" id="under"></div></span></div>
+</section>
+
+<!-- 9 · pass it on -->
+<section class="scene" id="s9">
+  <div class="abs glow"></div>
+  <div class="abs c hd" id="t9"></div>
+  <div class="abs c" id="sub9">Know a worship or media team who’d love this? Send them your year.</div>
+  <div id="posters"></div>
+</section>
+
+<!-- 10 · end card -->
+<section class="scene" id="s10">
+  <canvas id="cv10" width="1920" height="1080"></canvas>
+  <div class="abs glow"></div>
+  <div class="abs c hd" id="t10"></div>
+  <div class="abs c" id="sub10">Your church’s year in Cloud of Worship.</div>
+  <div class="abs c" id="url10">selah.cloudofworship.com</div>
+  <div id="cta10">See your year</div>
+  <div class="abs" id="lock"><div class="ph"></div><span id="lockname">Cloud of Worship</span></div>
+</section>
+
+<svg class="abs" id="morph" viewBox="0 0 144 144"><use href="#cowp" fill="#fff"/></svg>
+<div class="abs" id="sweep"></div>
+<div class="abs" id="vig"></div>
+<div class="abs" id="scan"></div>
+<canvas class="abs" id="grain" width="960" height="540" style="width:1920px;height:1080px"></canvas>
+
+<script>
+const W = 1920, H = 1080, END = 40
+const $ = id => document.getElementById(id)
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const prog = (t, a, b) => clamp((t - a) / (b - a))
+const lerp = (a, b, p) => a + (b - a) * p
+function bez(x1, y1, x2, y2) { return x => { if (x <= 0) return 0; if (x >= 1) return 1; let t = x; for (let i = 0; i < 8; i++) { const cx = 3 * (1 - t) ** 2 * t * x1 + 3 * (1 - t) * t * t * x2 + t ** 3 - x; const d = 3 * (1 - t) ** 2 * x1 + 6 * (1 - t) * t * (x2 - x1) + 3 * t * t * (1 - x2); if (Math.abs(d) < 1e-6) break; t -= cx / d } return 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t ** 3 } }
+const eOut = bez(.2, .7, .2, 1), eIO = bez(.65, 0, .25, 1), eIn = bez(.55, 0, 1, .45), eBack = bez(.34, 1.45, .5, 1)
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+const mix = (a, b, p) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], p))).join(",")})` }
+const style = (el, o) => { for (const k in o) el.style[k] = o[k] }
+const blurF = b => b > .05 ? `blur(${b}px)` : "none"
+
+// ---------- text: "[part]" is highlighted ----------
+function setText(el, src, unit = "char", hl = "#e5cbff") {
+  el.innerHTML = ""; const spans = []
+  src.split("\n").forEach((line, li) => {
+    if (li) el.appendChild(document.createElement("br"))
+    let em = false
+    for (const part of line.split(/(\[|\])/)) {
+      if (part === "[") { em = true; continue } if (part === "]") { em = false; continue }
+      const units = unit === "char" ? [...part] : part.split(/(\s+)/).filter(Boolean)
+      for (const u of units) {
+        const s = document.createElement("span"); s.className = "u"
+        const space = /^\s+$/.test(u)
+        s.textContent = space ? " " : u
+        s._em = em; s._hl = hl; el.appendChild(s); if (!space) spans.push(s)
+      }
+    }
+  })
+  el._spans = spans; return spans
+}
+// Blur into focus (the brand's signature reveal). Highlights pass from purple-400 to their colour.
+function reveal(el, t, start, { stagger = .035, dur = .8, blur = 16, rise = 26, from = "#c084fc", bounce = false } = {}) {
+  el._spans.forEach((s, i) => {
+    const a = start + i * stagger, raw = prog(t, a, a + dur)
+    const p = eOut(raw), py = bounce ? eBack(raw) : p
+    s.style.opacity = clamp(p * 1.3)
+    s.style.filter = blurF((1 - p) * blur)
+    s.style.transform = `translateY(${(1 - py) * rise}px)`
+    if (s._em) s.style.color = mix(from, s._hl, p)
+  })
+}
+function out(el, t, start, { dur = .5, blur = 22, rise = -24, scale = 0 } = {}) {
+  const p = eIn(prog(t, start, start + dur))
+  el.style.opacity = 1 - p; el.style.filter = blurF(p * blur)
+  el.style.transform = `translateY(${p * rise}px) scale(${1 + p * scale})`
+}
+function fadeIn(el, t, a, { dur = .7, rise = 18, blur = 10 } = {}) {
+  const p = eOut(prog(t, a, a + dur))
+  style(el, { opacity: p, filter: blurF((1 - p) * blur), transform: `translateY(${(1 - p) * rise}px)` })
+  return p
+}
+
+// ---------- scene windows [in, out] ----------
+const SC = { s1: [0, 3.4], s2: [3.2, 7.05], s3: [6.85, 11.45], s4: [11.3, 17.75], s5: [17.55, 21.85], s6: [21.65, 25.45], s7: [25.25, 28.95], s8: [28.75, 32.25], s9: [32.05, 35.55], s10: [35.35, END + .1] }
+const show = (id, t) => { const [a, b] = SC[id]; const on = t >= a && t < b; $(id).style.display = on ? "block" : "none"; return on }
+function fade(id, t, inDur = .35, outDur = .35) {
+  const [a, b] = SC[id], el = $(id)
+  const pi = a === 0 ? 1 : eOut(prog(t, a, a + inDur)), po = eIn(prog(t, b - outDur, b))
+  el.style.opacity = Math.min(pi, 1 - po)
+  el.style.filter = blurF((1 - pi) * 16 + po * 16)
+}
+
+// ---------- build ----------
+setText($("t1"), "Somebody counted\n[every Sunday.]", "char")
+;["the slides you made", "the songs you sang", "the verses you read", "the team who showed up"].forEach(txt => { const d = document.createElement("div"); d.className = "row hd"; d.textContent = txt; $("list2").appendChild(d) })
+for (let i = 0; i < 16; i++) $("segs3").insertAdjacentHTML("beforeend", `<rect class="seg" x="${10 + i * 42.9}" y="10" width="37" height="40" fill="url(#ln3)" opacity=".1"/>`)
+setText($("yo1"), "A year of", "char"); setText($("yo2"), "Sundays", "char")
+setText($("qB"), "How many slides did your\nteam create this year?", "word")
+setText($("tC"), "Great Is Thy\nFaithfulness", "char")
+for (let i = 0; i < 10; i++) $("dbar").appendChild(document.createElement("i"))
+
+// stamp cloud: Selah's moment stamps and the year's titles, at different depths
+const STAMPS = []
+{
+  const r = rng(11)
+  const items = [
+    ["First day live", "January 4", "#f6d08e"], ["Busiest day", "April 5 · 86 slides", "#e5cbff"], ["Busiest hour", "9am", "#defff3"],
+    ["Most songs in one day", "7", "#ffd5d5"], ["Top books", "Psalms, John, Isaiah", "#9ec0fe"], ["", "Goodness of God", "#e5cbff"],
+    ["Longest streak", "8 weeks", "#f6d08e"], ["", "Psalm 119:105", "#defff3"], ["Schedules", "24", "#ffd5d5"], ["Countdowns", "18", "#9ec0fe"],
+    ["", "Build My Life", "#f6d08e"], ["Days on screen", "42", "#e5cbff"], ["Songs added", "37", "#defff3"], ["", "John 3:16", "#ffd5d5"],
+    ["Slides created", "186", "#9ec0fe"], ["", "Yet Not I", "#e5cbff"], ["Scripture changes", "31", "#f6d08e"], ["", "Isaiah 40:31", "#defff3"],
+  ]
+  const spots = [[330, 150], [1560, 140], [180, 420], [1720, 450], [330, 900], [1600, 930], [880, 110], [1080, 990], [400, 300], [1530, 320], [360, 790], [1570, 800], [120, 640], [1810, 690], [760, 960], [1250, 120], [80, 230], [1860, 250]]
+  items.forEach(([k, v, c], i) => {
+    const el = document.createElement("div"); el.className = "stamp"; el.style.background = c
+    el.innerHTML = k ? `${k} <b>${v}</b>` : `<b>${v}</b>`
+    $("stamps").appendChild(el)
+    const [x, y] = spots[i % spots.length]
+    STAMPS.push({ el, x, y, d: .6 + r() * .8, tilt: (r() - .5) * 8, ph: r() * 6.28, sp: .5 + r() })
+  })
+  STAMPS.sort((a, b) => a.d - b.d).forEach((S, i) => S.el.style.zIndex = i)
+}
+;["every slide", "every song", "every verse", "every Sunday"].forEach((w, i) => { const d = document.createElement("div"); d.className = "w hd"; $("words5").appendChild(d); setText(d, i === 3 ? "[every Sunday]" : w, "word") })
+
+setText($("t6"), "Thy word is a lamp unto my feet,\nand a [light unto my path.]", "word")
+setText($("t7"), "Thank you,\n[media team.]", "char")
+const TEAM = [["Lanre O.", "#9ec0fe", 380, 360, -700, -200], ["Favour", "#e5cbff", 1470, 330, 700, -260], ["Inioluwa", "#f6d08e", 330, 850, -650, 260], ["Tolu", "#defff3", 1500, 860, 700, 240]]
+const WHO = TEAM.map(([n, c, x, y, dx, dy]) => {
+  const el = document.createElement("div"); el.className = "who7"
+  el.innerHTML = `<svg viewBox="0 0 32 32"><path d="M5 3l20 10-9 2.5L12 25z" fill="${c}" stroke="#101828" stroke-width="1.6" stroke-linejoin="round"/></svg><span style="background:${c}">${n}</span>`
+  $("who7").appendChild(el); return { el, x, y, dx, dy }
+})
+
+setText($("t8a"), "Every Sunday,", "word")
+const WORD8 = "remembered."
+const S8 = [...WORD8].map(ch => { const s = document.createElement("span"); s.className = "u"; s.textContent = ch; $("t8b").appendChild(s); return s })
+
+setText($("t9"), "Send this to\n[another church.]", "word")
+const POSTERS = [["186", "slides created", "assets/1.jpg", -14, -430, 790], ["42", "days on screen", "assets/4.jpg", 0, 0, 760], ["37", "songs added", "assets/3.jpg", 13, 430, 790]].map(([n, l, img, rot, dx, y], i) => {
+  const el = document.createElement("div"); el.className = "poster"
+  el.innerHTML = `<div class="img" style="background-image:url(${img})"></div><small>A year of Sundays</small><b>${n}</b><i>${l}</i><em>Grace Chapel · 2026</em>`
+  $("posters").appendChild(el); return { el, rot, dx, y, i }
+})
+
+setText($("t10"), "Selah [’26]", "char")
+
+// ---------- canvases ----------
+const cx2 = id => $(id).getContext("2d")
+const C1 = cx2("cv1"), C4 = cx2("cv4"), C6 = cx2("cv6"), C8 = cx2("cv8"), C10 = cx2("cv10"), CG = cx2("grain")
+
+// ordered-dither dot field, the halftone texture Selah's plates are printed in
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+function dither(c, t, { col = "169,155,255", amp = .5, cx = 960, cy = 1180, rx = 1300, ry = 700, gap = 12 } = {}) {
+  c.clearRect(0, 0, W, H)
+  c.fillStyle = `rgb(${col})`
+  for (let y = 0, j = 0; y < H; y += gap, j++) for (let x = 0, i = 0; x < W; x += gap, i++) {
+    const dx = (x - cx) / rx, dy = (y - cy) / ry
+    let v = Math.exp(-(dx * dx + dy * dy) * 1.6) * amp
+    v += .06 * Math.sin(x * .004 + t * .8) * Math.cos(y * .006 - t * .6)
+    if (v * 16 > BAYER[(j % 4) * 4 + (i % 4)]) c.fillRect(x, y, gap * .42, gap * .42)
+  }
+}
+
+const STREAKS = [
+  { y: 380, a: 50, f: .0021, ph: .3, s: -.05, col: "#9ec0fe", t0: 21.75, dur: 2.0 },
+  { y: 300, a: 40, f: .0017, ph: 1.6, s: .03, col: "#e5cbff", t0: 21.9, dur: 1.9 },
+  { y: 450, a: 40, f: .0024, ph: 2.4, s: -.08, col: "#f6d08e", t0: 22.05, dur: 2.2 },
+  { y: 250, a: 60, f: .0016, ph: 4.0, s: .06, col: "#ffd5d5", t0: 21.8, dur: 2.1 },
+  { y: 330, a: 30, f: .0030, ph: .9, s: -.06, col: "#defff3", t0: 22.25, dur: 1.9 },
+  { y: 420, a: 30, f: .0026, ph: 5.1, s: -.1, col: "#a855f7", t0: 22.4, dur: 2.1 },
+]
+const sy = (S, x) => S.y + S.a * Math.sin(x * S.f + S.ph) + S.s * (x - 960)
+function drawStreaks(c, t) {
+  c.clearRect(0, 0, W, H); c.globalCompositeOperation = "lighter"
+  for (const S of STREAKS) {
+    const p = eIO(prog(t, S.t0, S.t0 + S.dur)); if (p <= 0 || p >= 1) continue
+    const hx = lerp(-300, 2300, p), tail = 1000
+    for (const [lw, al] of [[16, .07], [6, .22], [2.4, .95]]) {
+      c.lineWidth = lw; c.lineCap = "round"
+      const g = c.createLinearGradient(hx - tail, 0, hx, 0)
+      g.addColorStop(0, S.col + "00"); g.addColorStop(1, S.col + Math.round(al * 255).toString(16).padStart(2, "0"))
+      c.strokeStyle = g; c.beginPath()
+      for (let x = hx - tail; x <= hx; x += 12) { const y = sy(S, x); x === hx - tail ? c.moveTo(x, y) : c.lineTo(x, y) }
+      c.stroke()
+    }
+    const hy = sy(S, hx), rg = c.createRadialGradient(hx, hy, 0, hx, hy, 44)
+    rg.addColorStop(0, "#ffffffee"); rg.addColorStop(.25, S.col + "aa"); rg.addColorStop(1, S.col + "00")
+    c.fillStyle = rg; c.beginPath(); c.arc(hx, hy, 44, 0, 6.283); c.fill()
+  }
+  c.globalCompositeOperation = "source-over"
+}
+
+function drawVortex(c, t, cx, cy, alpha = 1) {
+  c.clearRect(0, 0, W, H)
+  const N = 34
+  for (let k = 0; k < N; k++) {
+    const ph = (k + t * 1.6) % N, r = 14 * Math.pow(1.13, ph), n = Math.round(18 + ph * 4), rot = t * .35 + ph * .22
+    const a = clamp(ph / 6) * clamp((N - ph) / 8) * .8 * alpha
+    for (let i = 0; i < n; i++) {
+      const ang = rot + i / n * 6.283, x = cx + Math.cos(ang) * r, y = cy + Math.sin(ang) * r * .78
+      if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue
+      const tint = (i + k) % 7 === 0
+      c.fillStyle = tint ? `rgba(229,203,255,${a})` : `rgba(169,155,255,${a * .7})`
+      const s = 1.4 + r / 180; c.fillRect(x - s / 2, y - s / 2, s, s)
+    }
+  }
+}
+
+function grain(t) {
+  const img = CG.createImageData(960, 540), d = img.data, r = rng(Math.floor(t * 30) + 1)
+  for (let i = 0; i < d.length; i += 4) { const v = r() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255 }
+  CG.putImageData(img, 0, 0)
+}
+
+// ---------- seek ----------
+window.seek = function (t) {
+  grain(t)
+
+  // 1 · night, dither rising, "Somebody counted every Sunday."
+  if (show("s1", t)) {
+    fade("s1", t, .3, .4)
+    dither(C1, t, { amp: lerp(.25, .6, prog(t, 0, 3.4)) })
+    reveal($("t1"), t, .2, { stagger: .026, dur: .85, blur: 18, rise: 34 })
+    $("t1").style.transform = `scale(${1 + t * .012})`
+    if (t > 2.75) out($("t1"), t, 2.75, { dur: .55, scale: .06 })
+  }
+
+  // 2 · depth-of-field list over the iris
+  if (show("s2", t)) {
+    fade("s2", t, .3, .35)
+    $("pl2").style.transform = `scale(${1.08 + (t - 3.2) * .02})`
+    let f = 0
+    for (let i = 0; i < 3; i++) f += eIO(prog(t, 4.05 + i * .82, 4.05 + i * .82 + .55))
+    const enter = eOut(prog(t, 3.25, 4.1)), leave = eIn(prog(t, 6.55, 7.05))
+    ;[...$("list2").children].forEach((row, i) => {
+      const d = i - f, ad = Math.abs(d)
+      style(row, {
+        top: `${450 + d * 190 + (1 - enter) * 280 - leave * 140}px`,
+        opacity: clamp(1 - ad * .55) * enter * (ad < 2.2 ? 1 : 0),
+        filter: `blur(${Math.min(20, ad * 12) + (1 - enter) * 10 + leave * 14}px)`,
+        transform: `scale(${1 - Math.min(.14, ad * .08)})`,
+        color: ad < .5 ? "#fff" : "#e5cbff",
+      })
+    })
+  }
+
+  // 3 · CRT loader: bar fills, PRESS START, click, dive through the glass
+  if (show("s3", t)) {
+    fade("s3", t, .4, .05)
+    const base = .9836, dive = eIn(prog(t, 10.55, 11.4))
+    const push = lerp(1.0, 1.16, eIO(prog(t, 6.85, 10.5)))
+    const s = base * push * (1 + dive * 7)
+    $("crt").style.transform = `translate(${-16 + 960 - 972}px,${-8 + 540 - 560}px) scale(${s})`
+    $("crt").style.filter = blurF(dive * 10)
+    ;[...document.querySelectorAll("#segs3 .seg")].forEach((sg, i) => sg.setAttribute("opacity", t > 7.3 + i * .11 ? 1 : .1))
+    $("glow3").setAttribute("opacity", (.18 + .14 * Math.sin(t * 2.2)).toFixed(3))
+    $("sweep3").setAttribute("transform", `translate(0 ${100 + ((t * 190) % 900)})`)
+    const ps = t > 9.15 ? (Math.floor((t - 9.15) * 3.2) % 2 === 0 ? 1 : .25) : 0
+    $("press3").setAttribute("opacity", t > 10.3 ? 1 : ps)
+    const fl = Math.max(0, 1 - Math.abs(t - 11.3) / .32)
+    $("flash").style.opacity = fl
+  }
+
+  // 4 · the story in a window: opening → quiz → song
+  if (show("s4", t)) {
+    fade("s4", t, .12, .4)
+    dither(C4, t, { amp: .45, cy: 1100, col: "138,65,201" })
+    // camera: fills the frame, pulls out to float, drifts, pushes into the song title, then leaves
+    const pull = eIO(prog(t, 11.5, 12.8)), push = eIO(prog(t, 15.5, 17.1)), leave = eIn(prog(t, 17.25, 17.75))
+    const sc = lerp(1.215, .9, pull) + .015 * Math.sin(t * .8) + push * .14 + leave * .5
+    const ry = lerp(0, -4, pull) + lerp(0, 4, push)
+    $("win").style.transform = `perspective(2400px) scale(${sc}) rotateY(${ry}deg) rotateX(${lerp(0, 2, pull) - push * 2}deg)`
+    $("winglow").style.opacity = pull * (.8 + .2 * Math.sin(t * 1.5))
+    // cards
+    const toB = eOut(prog(t, 13.35, 13.95)), toC = eOut(prog(t, 15.35, 15.95))
+    style($("cA"), { opacity: 1 - toB, filter: blurF(toB * 14), transform: `scale(${1 + toB * .06})` })
+    style($("cB"), { opacity: toB * (1 - toC), filter: blurF((1 - toB) * 14 + toC * 14), transform: `scale(${1.06 - toB * .06 + toC * .06})`, display: t > 13.3 && t < 16 ? "block" : "none" })
+    style($("cC"), { opacity: toC, filter: blurF((1 - toC) * 14), transform: `scale(${1.06 - toC * .06})`, display: t > 15.3 ? "block" : "none" })
+    // A · opening
+    $("plA").style.transform = `scale(${1.04 + (t - 11.3) * .015})`
+    fadeIn($("whoA"), t, 11.45, { dur: .8 })
+    reveal($("yo1"), t, 11.6, { stagger: .03, dur: .7, rise: 60, bounce: true })
+    reveal($("yo2"), t, 11.95, { stagger: .05, dur: .8, rise: 90, bounce: true })
+    // the bouncing "Sundays" letters keep a little life
+    $("yo2")._spans.forEach((s, i) => { if (t > 12.9) s.style.transform = `translateY(${Math.sin(t * 5 - i * .6) * 6 * clamp((t - 12.9) * 2)}px)` })
+    // B · quiz
+    fadeIn($("kB"), t, 13.5, { dur: .5 })
+    reveal($("qB"), t, 13.55, { stagger: .05, dur: .7 })
+    ;["o1", "o2", "o3"].forEach((id, i) => {
+      const p = eOut(prog(t, 13.95 + i * .08, 14.55 + i * .08)), el = $(id)
+      style(el, { opacity: p, transform: `translateY(${(1 - eBack(prog(t, 13.95 + i * .08, 14.55 + i * .08))) * 40}px)` })
+      const ans = t > 14.75
+      if (i === 0) style(el, ans ? { background: "#7ee2b8", color: "#0c0f19" } : { background: "", color: "" })
+      else el.style.opacity = ans ? p * .45 : p
+    })
+    fadeIn($("qres"), t, 14.85, { dur: .5, rise: 10 })
+    // C · song
+    $("plC").style.transform = `scale(${1.05 + (t - 15.3) * .02}) rotate(${(t - 15.3) * 2}deg)`
+    fadeIn($("kC"), t, 15.5, { dur: .5 })
+    reveal($("tC"), t, 15.6, { stagger: .03, dur: .8, rise: 50, bounce: true })
+    fadeIn($("pC"), t, 16.2, { dur: .5 })
+    // progress dots: one per chapter
+    const ch = t < 13.35 ? 0 : t < 15.35 ? 1 : 2
+    ;[...$("dbar").children].forEach((d, i) => d.className = i === ch ? "on" : "")
+    // cursor: taps 186
+    const cin = eOut(prog(t, 13.9, 14.55)), cout = eIn(prog(t, 15.0, 15.4))
+    const px = lerp(1180, 640, cin) + cout * 200, py = lerp(900, 590, cin) + cout * 300
+    const tap = 14.65, press = Math.max(0, 1 - Math.abs(t - tap) / .1)
+    style($("cursor"), { transform: `translate(${px}px,${py}px) scale(${1 - press * .15})`, opacity: t < 15.4 ? cin : 0 })
+    const rp = prog(t, tap, tap + .5)
+    style($("ripple"), { transform: `translate(${px + 10}px,${py + 10}px) scale(${.3 + rp})`, opacity: t > tap && t < tap + .5 ? (1 - rp) : 0 })
+  }
+
+  // 5 · stamp cloud with depth of field, words stacking
+  if (show("s5", t)) {
+    fade("s5", t, .3, .4)
+    const enter = eOut(prog(t, 17.55, 18.6)), leave = eIn(prog(t, 21.35, 21.85)), lt = t - 17.55
+    for (const S of STAMPS) {
+      const dx = S.x - 960, dy = S.y - 540
+      const spread = 1 + (1 - enter) * .7 + leave * .6 + lt * .02 * S.d
+      const x = 960 + dx * spread + Math.sin(t * .6 * S.sp + S.ph) * 14 * S.d
+      const y = 540 + dy * spread - lt * 24 * S.d + Math.cos(t * .5 * S.sp + S.ph) * 10
+      style(S.el, { transform: `translate(${x}px,${y}px) translate(-50%,-50%) scale(${S.d}) rotate(${S.tilt + Math.sin(S.ph + t * .4) * 2}deg)`, filter: `blur(${Math.abs(S.d - 1.05) * 10 + (1 - enter) * 8}px)`, opacity: enter * (1 - leave) })
+    }
+    let up = 0
+    ;[...$("words5").children].forEach((w, i) => { const st = 18.0 + i * .68; reveal(w, t, st, { stagger: .05, dur: .7, blur: 18, rise: 30 }); if (i) up += eIO(prog(t, st, st + .55)) })
+    ;[...$("words5").children].forEach((w, i) => { w.style.top = `${465 + i * 150 - up * 75}px`; w.style.zIndex = 300 })
+    out($("words5"), t, 21.3, { dur: .5 })
+  }
+
+  // 6 · the verse with light trails running to the star
+  if (show("s6", t)) {
+    fade("s6", t, .3, .25)
+    $("pl6").style.transform = `scale(${1.1 + (t - 21.65) * .03}) translateY(${(t - 21.65) * 6}px)`
+    drawStreaks(C6, t)
+    fadeIn($("k6"), t, 22.0, { dur: .6 })
+    reveal($("t6"), t, 22.2, { stagger: .075, dur: .85, blur: 18 })
+    fadeIn($("ref6"), t, 23.4, { dur: .6, rise: 10 })
+    if (t > 24.85) { out($("t6"), t, 24.85, { dur: .5 }); out($("ref6"), t, 24.85, { dur: .5 }); out($("k6").parentNode, t, 24.85, { dur: .5 }) }
+  }
+  { const f = Math.max(0, 1 - Math.abs(t - 25.3) / .45); style($("sweep"), { opacity: f * .8, transform: `scaleX(${.4 + f * .8}) scaleY(${.3 + f * .5})` }) }
+
+  // 7 · thank you, media team: cursors fly in with names
+  if (show("s7", t)) {
+    fade("s7", t, .3, .35)
+    $("pl7").style.transform = `scale(${1.12 - (t - 25.25) * .025}) rotate(${(t - 25.25) * -.6}deg)`
+    reveal($("t7"), t, 25.45, { stagger: .032, dur: .8, rise: 50, bounce: true })
+    fadeIn($("sub7"), t, 26.4, { dur: .6 })
+    WHO.forEach((w, i) => {
+      const a = 26.0 + i * .18, p = eOut(prog(t, a, a + 1.0))
+      const wob = Math.sin(t * 1.7 + i * 2) * 10 * clamp((t - a - 1) * 2)
+      style(w.el, { transform: `translate(${w.x + (1 - p) * w.dx}px,${w.y + (1 - p) * w.dy + wob}px)`, opacity: clamp(p * 1.5), filter: blurF((1 - p) * 12) })
+    })
+  }
+
+  // 8 · dot vortex, "Every Sunday, remembered."
+  if (show("s8", t)) {
+    fade("s8", t, .3, .35)
+    drawVortex(C8, t, 1300 - (t - 28.75) * 50, 400 + (t - 28.75) * 22, eOut(prog(t, 28.75, 29.6)))
+    reveal($("t8a"), t, 28.95, { stagger: .09, dur: .8 })
+    const r = rng(Math.floor(t * 18) + 3), L = "abcdefghijklmnoprstuvwy"
+    $("t8b").style.letterSpacing = `${-.025 + (1 - eOut(prog(t, 29.25, 30.3))) * .45}em`
+    S8.forEach((s, i) => {
+      const settle = 29.6 + i * .055
+      s.textContent = t >= settle || WORD8[i] === "." ? WORD8[i] : L[Math.floor(r() * L.length)]
+      const p = eOut(prog(t, 29.2 + i * .02, settle + .2))
+      style(s, { opacity: p, filter: blurF((1 - p) * 10) })
+    })
+    const ug = eOut(prog(t, 30.3, 31.1))
+    $("under").style.opacity = ug * (.7 + .15 * Math.sin(t * 3))
+    $("t8b").style.textShadow = `0 0 ${ug * 34}px rgba(229,203,255,${ug * .6})`
+  }
+
+  // 9 · posters fan in, "Send this to another church."
+  if (show("s9", t)) {
+    fade("s9", t, .3, .35)
+    reveal($("t9"), t, 32.2, { stagger: .07, dur: .8 })
+    fadeIn($("sub9"), t, 32.8, { dur: .6 })
+    POSTERS.forEach(P => {
+      const a = 32.55 + P.i * .12, p = eOut(prog(t, a, a + 1.0)), b = eBack(prog(t, a, a + 1.0))
+      const drift = Math.sin(t * 1.1 + P.i) * 6
+      style(P.el, { transform: `translate(${960 - 170 + P.dx * b}px,${lerp(1200, P.y - 210, b) + drift}px) rotate(${P.rot * b}deg) scale(${.9 + .1 * p})`, opacity: clamp(p * 2), zIndex: P.i === 1 ? 3 : 1 })
+    })
+    // the middle poster lifts, as if picked up to share
+    const lift = eIO(prog(t, 34.3, 35.2))
+    $("posters").style.transform = `translateY(${-lift * 20}px)`
+  }
+
+  // morph: the cloud mark swells out of the dark and settles into the lockup
+  {
+    const m = $("morph"), on = t >= 35.1
+    m.style.display = on ? "block" : "none"
+    if (on) {
+      const grow = eOut(prog(t, 35.1, 35.6)), settle = eIO(prog(t, 35.6, 36.6))
+      const tx = window._lockX ?? 820, ty = window._lockY ?? 990
+      const s = lerp(lerp(1, 9, grow), 1, settle)
+      const x = lerp(960, tx, settle), y = lerp(540, ty, settle)
+      style(m, { transform: `translate(${x - 30}px,${y - 30}px) scale(${s})`, opacity: Math.min(1, grow * 1.4), filter: blurF((1 - settle) * lerp(26, 4, grow)) + ` drop-shadow(0 0 ${12 * (1 - settle) + 6}px #c084fc)` })
+    }
+  }
+
+  // 10 · end card
+  if (show("s10", t)) {
+    fade("s10", t, .45, .01)
+    dither(C10, t, { amp: .5, cy: 1150, col: "138,65,201" })
+    reveal($("t10"), t, 35.75, { stagger: .055, dur: .9, blur: 20, rise: 50, bounce: true })
+    fadeIn($("sub10"), t, 36.45, { dur: .7 })
+    fadeIn($("url10"), t, 36.75, { dur: .7 })
+    const c = eOut(prog(t, 37.0, 37.8)), cb = eBack(prog(t, 37.0, 37.8))
+    style($("cta10"), { opacity: c, transform: `translate(-50%,${(1 - cb) * 30}px)`, filter: blurF((1 - c) * 10) })
+    const lp = eOut(prog(t, 36.4, 37.1))
+    style($("lockname"), { opacity: lp, filter: blurF((1 - lp) * 12), transform: `translateX(${(1 - lp) * -20}px)`, display: "inline-block" })
+  }
+}
+
+function measure() {
+  const s = $("s10"), d = s.style.display; s.style.display = "block"
+  const r = document.querySelector("#lock .ph").getBoundingClientRect()
+  window._lockX = r.left + r.width / 2; window._lockY = r.top + r.height / 2
+  s.style.display = d
+}
+// Plates are CSS backgrounds on hidden scenes, so load them up front; the renderer waits for `ready`.
+const PRELOAD = ["1", "2", "3", "4", "5"].map(n => { const i = new Image(); i.src = `assets/${n}.jpg`; return i })
+Promise.all([document.fonts.ready, ...[...document.images, ...PRELOAD].map(i => i.decode().catch(() => { }))]).then(() => { measure(); window.ready = true; seek(0) })
+if (location.search.includes("play")) {
+  const t0 = performance.now(); const loop = () => { seek(((performance.now() - t0) / 1000) % END); requestAnimationFrame(loop) }; document.fonts.ready.then(loop)
+}
+</script>
