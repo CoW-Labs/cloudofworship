@@ -433,7 +433,7 @@ export async function completeWhenSaved(
  * succeed on its own, so the retry is dropped and the reason shown instead.
  */
 export function describeFinish(result: { status?: string; message?: string }, online: boolean) {
-  if (result.status === "applied") return { text: "Done. It's in the schedule.", keepPending: false, notice: null }
+  if (result.status === "applied") return { text: null, keepPending: false, notice: null }
   if (result.status === "slides_missing") {
     return {
       text: online
@@ -450,7 +450,7 @@ export function describeFinish(result: { status?: string; message?: string }, on
   }
 }
 
-/** Rejects if `work` hasn't finished in `ms`, so a missing listener can't leave Apply spinning. */
+/** Rejects if `work` hasn't finished in `ms`, so a missing listener can't leave adding the slides spinning. */
 export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {

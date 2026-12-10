@@ -306,7 +306,6 @@
               </CowButton>
             </div>
           </form>
-          <p class="mt-2.5 text-center text-xs text-[var(--ds-ink-muted)]">Review changes before applying them to your schedule.</p>
         </footer>
       </div>
     </USlideover>

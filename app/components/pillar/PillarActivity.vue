@@ -39,7 +39,7 @@ const tools: Record<string, { icon: string; label: string }> = {
   "Looking up the passage": { icon: "i-ph-book-open", label: "Scripture" },
   "Searching the help docs": { icon: "i-ph-lifebuoy", label: "Help docs" },
   "Getting a question ready": { icon: "i-ph-question", label: "Follow-up question" },
-  "Updating the preview": { icon: "i-ph-list-checks", label: "Schedule draft" },
+  "Adding to your schedule": { icon: "i-ph-list-checks", label: "Schedule" },
 }
 
 const infoFor = (step: string) => tools[step] ?? { icon: "i-ph-sparkle", label: "Pillar" }

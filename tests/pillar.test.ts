@@ -368,8 +368,9 @@ describe("previewSlidesFor", () => {
 })
 
 describe("describeFinish", () => {
-  it("says done and drops the retry once applied", () => {
-    expect(describeFinish({ status: "applied" }, true)).toEqual({ text: "Done. It's in the schedule.", keepPending: false, notice: null })
+  // Pillar's reply and the card already say the changes are in: no extra "Done" message.
+  it("adds no message and drops the retry once applied", () => {
+    expect(describeFinish({ status: "applied" }, true)).toEqual({ text: null, keepPending: false, notice: null })
   })
 
   it("keeps the retry while slides are still saving, and only blames the connection when offline", () => {

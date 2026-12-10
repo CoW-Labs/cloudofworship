@@ -116,6 +116,14 @@ export const usePillar = (
     entries.value.push({ type: "preview", preview: draft })
   }
 
+  /** Shows the changes as the server placed them again, on the card already in the chat. */
+  const replacePreview = (draft: PillarPreview) => {
+    preview.value = draft
+    const card = entries.value.findLast((entry) => entry.type === "preview" && entry.preview.draftId === draft.draftId)
+    if (card?.type === "preview") card.preview = draft
+    else entries.value.push({ type: "preview", preview: draft })
+  }
+
   const onEvent = (event: PillarEvent) => {
     switch (event.type) {
       case "progress": {
@@ -199,7 +207,8 @@ export const usePillar = (
     }
   }
 
-  const stream = async (body: unknown) => {
+  /** Streams a reply, and returns the changes it made when it finished cleanly, for adding to the schedule. */
+  const stream = async (body: unknown): Promise<PillarPreview | null> => {
     const request = (streamRequest = new AbortController())
     streaming.value = true
     notice.value = null
@@ -216,22 +225,29 @@ export const usePillar = (
           notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
           usePosthogCapture("PILLAR_REPLY_FAILED", { reason: json?.code ?? `http_${response.status}` })
         }
-        return
+        return null
       }
       let finished = false
+      let failed = false
+      let changes: PillarPreview | null = null
       await readPillarStream(response.body, (event) => {
         finished ||= event.type === "done" || event.type === "error"
+        failed ||= event.type === "error"
+        if (event.type === "preview" && event.items.length) changes = { draftId: event.draftId, version: event.version, items: event.items }
         onEvent(event)
       }, request.signal)
       if (!finished && !request.signal.aborted) {
         notice.value = "The reply was interrupted. You can ask Pillar to continue."
         usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "interrupted" })
       }
+      // Only a reply that finished cleanly adds its changes: one cut off may have stopped between them.
+      return finished && !failed && !request.signal.aborted ? changes : null
     } catch {
       if (!request.signal.aborted) {
         notice.value = "Pillar couldn't be reached. Check your connection and try again."
         usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "network" })
       }
+      return null
     } finally {
       if (streamRequest === request) {
         streaming.value = false
@@ -246,7 +262,7 @@ export const usePillar = (
     entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
     usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
     ask.value = null
-    await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) })
+    await addToSchedule(await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) }))
   }
 
   /** Sends the buttons the user tapped. */
@@ -257,7 +273,7 @@ export const usePillar = (
     const { askId } = ask.value
     usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length })
     ask.value = null
-    await stream({ answer: { askId, choices } })
+    await addToSchedule(await stream({ answer: { askId, choices } }))
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
@@ -272,7 +288,12 @@ export const usePillar = (
       "The schedule didn't answer."
     )
 
-  /** Applies the previewed draft. */
+  /** Adds a reply's changes to the schedule as soon as it ends: there is no Apply step. */
+  const addToSchedule = async (changes: PillarPreview | null) => {
+    if (changes && chatId.value) await applyDraft(changes.draftId, changes.version, false)
+  }
+
+  /** Tries again to add changes that didn't make it into the schedule. */
   const apply = async () => {
     if (!preview.value?.items.length || busy.value || starting.value) return
     await applyDraft(preview.value.draftId, preview.value.version, false)
@@ -286,7 +307,7 @@ export const usePillar = (
     }
   }
 
-  const applyDraft = async (draftId: string, version: number, resumed: boolean) => {
+  const applyDraft = async (draftId: string, version: number, resumed: boolean, placedAgain = false): Promise<void> => {
     const activeSchedule = scheduleId.value
     const activeChat = chatId.value
     const isCurrentChat = () => activeSchedule === scheduleId.value && activeChat === chatId.value
@@ -308,10 +329,15 @@ export const usePillar = (
       }
       if (status === 409 && (body.code === "DRAFT_STALE" || body.code === "DRAFT_CHANGED")) {
         writePending(null)
-        if (isCurrentChat()) {
-          showPreview({ draftId, version: body.version, items: body.preview.items }, true)
-          notice.value = body.message
+        if (!isCurrentChat()) return
+        // The server has placed the changes on the schedule as it is now: show that, and add them once more.
+        replacePreview({ draftId, version: body.version, items: body.preview.items })
+        if (!placedAgain) {
+          applying.value = false
+          return await applyDraft(draftId, body.version, resumed, true)
         }
+        usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "schedule_kept_changing" })
+        notice.value = "These changes weren't added because the schedule kept changing. Select Try again."
         return
       }
       if (status !== 200) {
@@ -322,7 +348,7 @@ export const usePillar = (
           usePosthogCapture("SONG_QUOTA_REACHED", { source: "pillar" })
         }
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: body?.code ?? `http_${status}` })
-        if (isCurrentChat()) notice.value = body?.message ?? "Apply didn't finish. Select Apply to try again."
+        if (isCurrentChat()) notice.value = body?.message ?? "These changes weren't added to the schedule. Select Try again."
         return
       }
 
@@ -350,7 +376,7 @@ export const usePillar = (
     } catch (error) {
       const known = error instanceof PillarApplyError ? error : null
       usePosthogCapture("PILLAR_APPLY_FAILED", { reason: known?.reason ?? "error" })
-      if (isCurrentChat()) notice.value = known?.message ?? "Apply didn't finish. Select Apply to try again."
+      if (isCurrentChat()) notice.value = known?.message ?? "These changes weren't added to the schedule. Select Try again."
     } finally {
       applying.value = false
       applyProgress.value = null

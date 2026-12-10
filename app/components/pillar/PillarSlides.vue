@@ -10,7 +10,7 @@
         :slide-styles="appStore.currentState.settings.slideStyles"
       />
     </div>
-    <p v-if="built.firstOnly" class="text-center text-xs text-[var(--ds-ink-muted)]">First slide preview. Apply to add the full song.</p>
+    <p v-if="built.firstOnly" class="text-center text-xs text-[var(--ds-ink-muted)]">First slide shown. The full song goes into the schedule.</p>
     <div v-else-if="built.slides.length > 1" class="flex items-center justify-between text-xs text-[var(--ds-ink-muted)]">
       <UButton
         size="2xs"

@@ -7,13 +7,13 @@
         class="pillar-draft-icon size-[18px] shrink-0 text-[var(--ds-brand-text)]"
         aria-hidden="true"
       />
-      <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ applied ? "Added to schedule" : "Schedule preview" }}</h3>
+      <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">{{ applied ? "Added to schedule" : disabled ? "Adding to schedule" : "Not added yet" }}</h3>
       <span class="shrink-0 rounded-full bg-[var(--ds-surface)] px-2 py-0.5 text-xs font-medium text-[var(--ds-ink-muted)]">
         {{ preview.items.length }} {{ preview.items.length === 1 ? "change" : "changes" }}
       </span>
     </div>
 
-    <div v-if="active && preview.items.length" class="space-y-2 px-3 pb-3">
+    <div v-if="(active || applied) && preview.items.length" class="space-y-2 px-3 pb-3">
       <div
         v-for="(item, itemIndex) in preview.items"
         :key="item.opId"
@@ -87,7 +87,7 @@
             <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
             <p v-if="item.slide.body" class="whitespace-pre-wrap text-xs">
               <template v-for="(part, index) in unclearParts(item.slide.body)" :key="index">
-                <mark v-if="part.unclear" class="rounded bg-amber-100 px-0.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" title="Pillar couldn't read this word. Fix it after Apply.">{{ part.text }}</mark>
+                <mark v-if="part.unclear" class="rounded bg-amber-100 px-0.5 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" title="Pillar couldn't read this word. Fix it in the schedule.">{{ part.text }}</mark>
                 <template v-else>{{ part.text }}</template>
               </template>
             </p>
@@ -102,14 +102,15 @@
           <template v-else-if="item.kind === 'addSong'">
             <PillarSlides :item="item">
               <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--ds-ink-muted)]">{{ item.song.lyrics }}</p>
-              <p v-if="item.song.partial" class="text-xs text-[var(--ds-ink-muted)]">The full song is added when you apply.</p>
+              <p v-if="item.song.partial" class="text-xs text-[var(--ds-ink-muted)]">The full song goes into the schedule.</p>
             </PillarSlides>
           </template>
         </div>
       </div>
     </div>
-    <div v-if="active && preview.items.length" class="flex justify-end px-3 pb-4">
-      <CowButton size="md" icon="i-ph-check" label="Apply now" :disabled="disabled" @click="$emit('apply')" />
+    <!-- Changes go in on their own; this only shows when adding them failed. -->
+    <div v-if="active && !applied && !disabled && preview.items.length" class="flex justify-end px-3 pb-4">
+      <CowButton size="md" icon="i-ph-arrow-clockwise" label="Try again" @click="$emit('apply')" />
     </div>
   </section>
 </template>
