@@ -159,6 +159,15 @@ const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
 const { hasAccessToFeature } = useSubscription()
+// Invites a free church typed in at signup go out once it can invite.
+const { sendHeldInvitesIfAllowed } = useHeldInvites()
+watch(
+  () => hasAccessToFeature(appWideActions.openInviteModal),
+  (canInvite) => {
+    if (canInvite) sendHeldInvitesIfAllowed()
+  },
+  { immediate: true }
+)
 const { enabled: ndiOnlySetting } = useNdiOnlyMode()
 // Stage, Slides and NDI-only Go Live are behind `ndi-offscreen-outputs`.
 // Off, NDI is Live only and captures the open live window, as it always did.
