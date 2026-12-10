@@ -101,8 +101,16 @@
               aria-relevant="additions"
             >
               <template v-for="(entry, index) in entries" :key="index">
-                <div v-if="entry.type === 'message' && entry.role === 'user'" class="pillar-entry pillar-mine flex justify-end">
-                  <div class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                <div
+                  v-if="entry.type === 'message' && entry.role === 'user'"
+                  class="pillar-entry pillar-mine relative flex justify-end"
+                  :class="{ 'pillar-flown': flown.has(index) }"
+                >
+                  <div
+                    class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]"
+                    :class="{ 'opacity-0': flyingIndex === index }"
+                    :data-user-bubble="index"
+                  >
                     <span class="sr-only">You</span>
                     <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
                     <p v-if="entry.attachments" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text }">
@@ -114,6 +122,17 @@
                       {{ entry.photos }} {{ entry.photos === 1 ? "photo" : "photos" }} of notes
                     </p>
                   </div>
+                  <!-- A quiet beat between sending and Pillar starting to type. It sits
+                       in the gap under the bubble, so it never moves the transcript. -->
+                  <Transition name="pillar-ack">
+                    <p
+                      v-if="ackIndex === index"
+                      class="absolute right-1 top-full mt-0.5 whitespace-nowrap text-xs text-[var(--ds-ink-muted)]"
+                      aria-hidden="true"
+                    >
+                      Read {{ readAt }}
+                    </p>
+                  </Transition>
                 </div>
 
                 <div v-else-if="entry.type === 'message'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
@@ -122,16 +141,7 @@
                   </span>
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
-                    <div class="mt-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
-                      <p v-for="(line, lineIndex) in replyLines(entry.text)" :key="lineIndex" :class="line.parts.length ? (line.bullet ? 'pl-4 -indent-3' : '') : 'h-3'">
-                        <template v-if="line.bullet">•&nbsp;</template>
-                        <template v-for="(part, partIndex) in line.parts" :key="partIndex">
-                          <a v-if="part.href" :href="part.href" target="_blank" rel="noopener noreferrer" class="pillar-link">{{ part.text }}</a>
-                          <strong v-else-if="part.bold" class="font-semibold">{{ part.text }}</strong>
-                          <template v-else>{{ part.text }}</template>
-                        </template>
-                      </p>
-                    </div>
+                    <PillarReply :entry="entry" />
                   </div>
                 </div>
 
@@ -199,7 +209,7 @@
               </template>
 
               <div
-                v-if="applyProgress || waitingForReply"
+                v-if="applyProgress || showTyping"
                 class="pillar-theirs flex items-start gap-2.5"
               >
                 <span class="pillar-avatar size-8">
@@ -210,7 +220,17 @@
                   {{ applyProgress }}
                 </p>
                 <div v-else class="pillar-typing pillar-typing-in" role="status">
-                  <span v-for="dot in 3" :key="dot" class="pillar-typing-dot" aria-hidden="true"></span>
+                  <!-- Second stage: a long wait gets a small bubble, so it reads as still writing. -->
+                  <Transition name="pillar-typing-icon">
+                    <UIcon v-if="typingLong" name="i-ph-chat-circle" class="pillar-typing-icon" aria-hidden="true" />
+                  </Transition>
+                  <span
+                    v-for="dot in 3"
+                    :key="dot"
+                    class="pillar-typing-dot"
+                    :style="{ animationDelay: `${(dot - 1) * 120}ms` }"
+                    aria-hidden="true"
+                  ></span>
                   <span class="sr-only">Waiting for Pillar</span>
                 </div>
               </div>
@@ -320,10 +340,11 @@ import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
-import { joinDictation, MAX_PHOTOS, photoFromDataUrl, replyLines, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarDraft from "./PillarDraft.vue"
+import PillarReply from "./PillarReply.vue"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import SongsIcon from "~/components/svgs/SongsIcon.vue"
 
@@ -461,10 +482,66 @@ const waitingForReply = computed(() => {
   return streaming.value && !notice.value &&
     (latest?.type === "activity" || (latest?.type === "message" && latest.role === "user"))
 })
+// The typing dots wait a beat after you send, the way a person reads before
+// they type. Only the dots wait: the request has already gone, so a reply that
+// lands sooner is never held back. During the beat "Read 9:01 AM" shows under
+// your message. A long wait then adds a bubble to the dots.
+const TYPING_DELAY_MS = 1000
+const TYPING_LONG_MS = 1800
+const typingReady = ref(false)
+const typingLong = ref(false)
+let typingTimer: ReturnType<typeof setTimeout> | undefined
+let typingLongTimer: ReturnType<typeof setTimeout> | undefined
+const showTyping = computed(() => waitingForReply.value && typingReady.value)
+watch(waitingForReply, (waiting) => {
+  clearTimeout(typingTimer)
+  clearTimeout(typingLongTimer)
+  typingLong.value = false
+  if (!waiting) {
+    typingReady.value = false
+    return
+  }
+  const latest = entries.value.at(-1)
+  const justSent = latest?.type === "message" && latest.role === "user"
+  const ready = () => {
+    typingReady.value = true
+    typingLongTimer = setTimeout(() => { typingLong.value = true }, TYPING_LONG_MS)
+  }
+  if (!justSent || reducedMotion.value === "reduce") return ready()
+  typingReady.value = false
+  typingTimer = setTimeout(ready, TYPING_DELAY_MS)
+}, { immediate: true })
+onScopeDispose(() => {
+  clearTimeout(typingTimer)
+  clearTimeout(typingLongTimer)
+})
+
+// Your message leaves the composer and becomes its bubble. `flown` marks the
+// bubbles that arrived this way, so they skip the grow-in animation;
+// `flyingIndex` hides the real bubble while its copy is in the air.
+const flown = ref(new Set<number>())
+const flyingIndex = ref(-1)
+watch(() => entries.value.length, (length, previous) => {
+  if (length < (previous ?? 0)) flown.value = new Set()
+})
+const ackIndex = computed(() => {
+  const last = entries.value.length - 1
+  const latest = entries.value[last]
+  return waitingForReply.value && !typingReady.value && flyingIndex.value < 0 &&
+    latest?.type === "message" && latest.role === "user"
+    ? last
+    : -1
+})
+// Stamped the moment "Read" appears, in the device's own clock format (9:01 AM or 09:01).
+const readAt = ref("")
+watch(ackIndex, (index) => {
+  if (index >= 0) readAt.value = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+})
+
 const showAvatar = (index: number) => {
   const next = entries.value[index + 1]
   if (next) return next.type === "message" && next.role === "user"
-  return !applyProgress.value && !waitingForReply.value
+  return !applyProgress.value && !showTyping.value
 }
 
 const updateScrollPosition = () => {
@@ -662,15 +739,125 @@ const toggleDictation = () => {
   dictation.toggle()
 }
 
-const sendMessage = () => {
+type FlightStart = { left: number; top: number; right: number; fontSize: number }
+
+/** Where the typed text sits in the composer, read before the composer clears. */
+const flightStart = (): FlightStart | null => {
+  const input = composer.value
+  if (!input || reducedMotion.value === "reduce" || typeof Element.prototype.animate !== "function") return null
+  const rect = input.getBoundingClientRect()
+  const style = getComputedStyle(input)
+  return {
+    left: rect.left + parseFloat(style.paddingLeft),
+    top: rect.top + parseFloat(style.paddingTop),
+    right: (input.closest("form") ?? input).getBoundingClientRect().right,
+    fontSize: parseFloat(style.fontSize),
+  }
+}
+
+/**
+ * Flies a copy of the new bubble from the composer to its place: it starts as
+ * wide as the composer with the text where it was typed, then lifts and pulls
+ * in from the left. The text keeps its final width while the background's
+ * middle narrows and its rounded right edge slides inward.
+ */
+const flyToBubble = (from: FlightStart, index: number) => {
+  const land = () => {
+    if (flyingIndex.value === index) flyingIndex.value = -1
+  }
+  const bubble = transcript.value?.querySelector<HTMLElement>(`[data-user-bubble="${index}"]`)
+  if (!bubble) return land()
+  const to = bubble.getBoundingClientRect()
+  const style = getComputedStyle(bubble)
+  const padX = parseFloat(style.paddingLeft)
+  const padY = parseFloat(style.paddingTop)
+  const scale = from.fontSize / parseFloat(style.fontSize) || 1
+  const startLeft = from.left - padX * scale
+  const startTop = from.top - padY * scale
+  const extraWidth = Math.max((from.right - startLeft) / scale - to.width, 0)
+
+  const ghost = bubble.cloneNode(true) as HTMLElement
+  ghost.removeAttribute("data-user-bubble")
+  ghost.classList.remove("opacity-0")
+  ghost.setAttribute("aria-hidden", "true")
+  Object.assign(ghost.style, {
+    position: "fixed",
+    left: `${to.left}px`,
+    top: `${to.top}px`,
+    width: `${to.width}px`,
+    height: `${to.height}px`,
+    maxWidth: "none",
+    margin: "0",
+    zIndex: "100",
+    pointerEvents: "none",
+    transformOrigin: "top left",
+    fontFamily: "var(--ds-font-sans)",
+    color: "var(--ds-ink)",
+  })
+
+  const motion = { duration: 380, easing: "cubic-bezier(.2, .7, .2, 1)" }
+  if (extraWidth > 0) {
+    const capWidth = Math.min(Math.ceil(parseFloat(style.borderTopLeftRadius)), to.width / 2)
+    // Overlap the center by one pixel on each side to avoid fractional seams.
+    const centerWidth = to.width - 2 * (capWidth - 1)
+    const background = style.backgroundColor
+    const makePiece = (left: number, width: number, borderRadius = "0") => {
+      const piece = document.createElement("span")
+      Object.assign(piece.style, {
+        position: "absolute",
+        insetBlock: "0",
+        left: `${left}px`,
+        width: `${width}px`,
+        zIndex: "-1",
+        background,
+        borderRadius,
+        transformOrigin: "left",
+      })
+      return piece
+    }
+    const leftCap = makePiece(0, capWidth, `${style.borderTopLeftRadius} 0 0 ${style.borderBottomLeftRadius}`)
+    const center = makePiece(capWidth - 1, centerWidth)
+    const rightCap = makePiece(to.width - capWidth, capWidth, `0 ${style.borderTopRightRadius} ${style.borderBottomRightRadius} 0`)
+    ghost.style.backgroundColor = "transparent"
+    ghost.prepend(leftCap, center, rightCap)
+    center.animate([
+      { transform: `scaleX(${(centerWidth + extraWidth) / centerWidth})` },
+      { transform: "scaleX(1)" },
+    ], motion)
+    rightCap.animate([
+      { transform: `translateX(${extraWidth}px)` },
+      { transform: "translateX(0)" },
+    ], motion)
+  }
+  document.body.appendChild(ghost)
+
+  const flight = ghost.animate([
+    { transform: `translate(${startLeft - to.left}px, ${startTop - to.top}px) scale(${scale})` },
+    { transform: "translate(0, 0) scale(1)" },
+  ], motion)
+  const done = () => {
+    ghost.remove()
+    land()
+  }
+  flight.finished.then(done, done)
+}
+
+const sendMessage = async () => {
   if (!canSend.value) return
   dictation.stop()
   const text = draft.value.trim()
   const pasted = [...attachments.value]
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
+  const from = flightStart()
+  const index = entries.value.length
+  if (from) {
+    flown.value.add(index)
+    flyingIndex.value = index
+  }
   clearComposer()
   void send(text, pasted, pages)
-  void jumpToLatest()
+  await jumpToLatest()
+  if (from) flyToBubble(from, index)
 }
 
 const onEnter = (event: KeyboardEvent) => {
@@ -814,8 +1001,12 @@ const applyChanges = () => {
 
 @media (prefers-reduced-motion: no-preference) {
   .pillar-typing-dot { animation: pillar-typing-pulse 1.2s ease-in-out infinite; }
-  .pillar-typing-dot:nth-child(2) { animation-delay: 120ms; }
-  .pillar-typing-dot:nth-child(3) { animation-delay: 240ms; }
+}
+
+.pillar-typing-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 @keyframes pillar-typing-pulse {
@@ -896,15 +1087,6 @@ const applyChanges = () => {
   outline-offset: 3px;
 }
 
-.pillar-link {
-  color: var(--ds-brand-text);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--ds-brand-text) 40%, transparent);
-  text-underline-offset: 3px;
-}
-.pillar-link:hover { text-decoration-color: currentColor; }
-
 .pillar-word { display: inline-block; margin-right: 0.22em; }
 .pillar-word:last-child { margin-right: 0; }
 
@@ -924,6 +1106,16 @@ const applyChanges = () => {
   .pillar-theirs { transform-origin: bottom left; animation: pillar-bubble-soft 380ms cubic-bezier(.2, .7, .2, 1) both; }
   .pillar-theirs > .pillar-avatar { animation: pillar-pop 260ms cubic-bezier(.2, .7, .2, 1) 60ms both; }
   .pillar-typing-in { transform-origin: bottom left; animation: pillar-bubble 360ms cubic-bezier(.2, .7, .2, 1) both; }
+  /* A bubble that flew in from the composer has already arrived. */
+  .pillar-mine.pillar-flown .pillar-user { animation: none; }
+
+  .pillar-ack-enter-active { transition: opacity 200ms cubic-bezier(.2, .7, .2, 1), transform 200ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-ack-leave-active { transition: opacity 150ms ease-out; }
+  .pillar-ack-enter-from { opacity: 0; transform: translateY(-3px); }
+  .pillar-ack-leave-to { opacity: 0; }
+
+  .pillar-typing-icon-enter-active { transition: opacity 220ms cubic-bezier(.2, .7, .2, 1), transform 220ms cubic-bezier(.2, .7, .2, 1), width 220ms cubic-bezier(.2, .7, .2, 1), margin-right 220ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-typing-icon-enter-from { opacity: 0; transform: scale(0.4); width: 0; margin-right: -4px; }
 
   /* The signature reveal: each word of the greeting blurs into focus. */
   .pillar-word {

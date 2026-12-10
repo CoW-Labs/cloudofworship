@@ -1,30 +1,45 @@
 <template>
-  <details class="group text-xs text-[var(--ds-ink-muted)]">
-    <summary class="inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-full bg-neutral-100 dark:bg-[var(--ds-surface-raised)] py-1.5 pl-1.5 pr-3 hover:bg-neutral-200 dark:hover:bg-[var(--ds-brand-soft)] [&::-webkit-details-marker]:hidden">
+  <div class="text-xs text-[var(--ds-ink-muted)]">
+    <button
+      type="button"
+      class="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full bg-neutral-100 dark:bg-[var(--ds-surface-raised)] py-1.5 pl-3 pr-3 hover:bg-neutral-200 dark:hover:bg-[var(--ds-brand-soft)]"
+      :aria-expanded="open"
+      :aria-controls="listId"
+      @click="open = !open"
+    >
       <span class="pillar-step-tile" :class="{ 'is-running': running }" aria-hidden="true">
-        <UIcon :key="stepInfo.icon" :name="stepInfo.icon" class="pillar-step-icon size-3.5" />
+        <UIcon :key="stepInfo.icon" :name="stepInfo.icon" class="pillar-step-icon size-4" />
       </span>
       <span :key="latest" class="pillar-step" :role="running ? 'status' : undefined">{{ latest }}</span>
-      <UIcon name="i-ph-caret-down" class="pillar-step-caret size-3 shrink-0 group-open:rotate-180" aria-hidden="true" />
-    </summary>
-    <ul aria-label="Pillar activity" class="ml-4 mt-2 space-y-3 border-l border-neutral-200 dark:border-[var(--ds-graphite)] py-1 pl-3">
-      <li v-for="(step, index) in steps" :key="index" class="pillar-step-item flex items-start gap-2" :style="{ '--i': Math.min(index, 8) }">
-        <span class="pillar-step-tile mt-px" aria-hidden="true">
-          <UIcon :name="infoFor(step).icon" class="size-3.5" />
-        </span>
-        <div>
-          <p class="font-medium text-[var(--ds-ink)]">{{ infoFor(step).label }}</p>
-          <p>{{ step }}</p>
-        </div>
-      </li>
-    </ul>
-  </details>
+      <UIcon name="i-ph-caret-down" class="pillar-step-caret size-3 shrink-0" :class="{ 'rotate-180': open }" aria-hidden="true" />
+    </button>
+    <!-- The list opens by growing its row from 0fr to 1fr: the height eases
+         open, the line draws down beside it, then each step settles in. -->
+    <div :id="listId" class="pillar-reveal" :class="{ 'is-open': open }" :inert="!open || undefined">
+      <div class="min-h-0 overflow-hidden">
+        <ul aria-label="Pillar activity" class="pillar-steps relative ml-4 mt-2 space-y-3 py-1 pl-3">
+          <li v-for="(step, index) in steps" :key="index" class="pillar-step-item flex items-start gap-2" :style="{ '--i': Math.min(index, 8) }">
+            <span class="pillar-step-tile mt-px" aria-hidden="true">
+              <UIcon :name="infoFor(step).icon" class="size-4" />
+            </span>
+            <div>
+              <p class="font-medium text-[var(--ds-ink)]">{{ infoFor(step).label }}</p>
+              <p>{{ step }}</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref, useId } from "vue"
 
 const props = defineProps<{ steps: string[]; running: boolean }>()
+
+const open = ref(false)
+const listId = useId()
 
 // The current SSE API describes tools with user-facing progress text.
 // One icon and a short label per step the server reports (TOOL_PROGRESS and
@@ -52,10 +67,9 @@ const stepInfo = computed(() => infoFor(props.steps.at(-1) ?? ""))
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.375rem;
-  height: 1.375rem;
-  border-radius: 9999px;
-  background: var(--ds-brand-soft);
+  width: 1.125rem;
+  height: 1.125rem;
+  /* No circle behind the icon: it lowered the contrast of the glyph. */
   color: var(--ds-brand-text);
 }
 
@@ -67,9 +81,34 @@ const stepInfo = computed(() => infoFor(props.steps.at(-1) ?? ""))
   /* Each new step fades up in place of the last. */
   .pillar-step { display: inline-block; animation: pillar-step-in 220ms cubic-bezier(.2, .7, .2, 1) both; }
   .pillar-step-caret { transition: transform 200ms cubic-bezier(.2, .7, .2, 1); }
-  /* Opening the list cascades its steps in. */
-  details[open] .pillar-step-item { animation: pillar-step-in 220ms cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--i) * 40ms); }
+
+  /* Opening: the row grows, the line draws down, then the steps cascade in.
+     Closing runs the same easing back, without the cascade delay. */
+  .pillar-reveal { transition: grid-template-rows 320ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-steps::before { transition: transform 320ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-step-item { transition: opacity 200ms cubic-bezier(.2, .7, .2, 1), transform 200ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-reveal.is-open .pillar-step-item { transition-duration: 280ms; transition-delay: calc(90ms + var(--i) * 45ms); }
 }
+
+.pillar-reveal { display: grid; grid-template-rows: 0fr; }
+.pillar-reveal.is-open { grid-template-rows: 1fr; }
+
+/* The guide line is a pseudo-element so it can scale down from the top. */
+.pillar-steps::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--ds-line);
+  transform: scaleY(0);
+  transform-origin: top;
+}
+.pillar-reveal.is-open .pillar-steps::before { transform: scaleY(1); }
+
+.pillar-step-item { opacity: 0; transform: translateY(4px); }
+.pillar-reveal.is-open .pillar-step-item { opacity: 1; transform: translateY(0); }
 
 @keyframes pillar-step-breathe {
   0%, 100% { transform: scale(1); opacity: 1; }
