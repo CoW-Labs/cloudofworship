@@ -130,6 +130,7 @@ export type PillarPassage = { label: string; version: string; verses: { verse: n
 export type PillarSlideSpec =
   | { kind: "text"; heading?: string; body?: string }
   | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
+  | { kind: "hymn"; number: string; title: string }
   | { kind: "countdown"; minutes: number; label: string }
   | { kind: "interlude"; heading: string; subtitle?: string }
 
@@ -148,7 +149,10 @@ export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?
 export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
-  if (item.kind === "slide") return { name: slideTitle(item.slide), desc: `${SLIDE_ACTIONS[item.slide.kind]} · ${item.position.label}` }
+  if (item.kind === "slide") {
+    const action = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
+    return { name: slideTitle(item.slide), desc: `${action} · ${item.position.label}` }
+  }
   const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
   return { name, desc: `Add to schedule · ${item.position.label}` }
 }
@@ -156,6 +160,7 @@ export function describePreviewItem(item: PillarPreviewItem): { name: string; de
 const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
   text: "Add text slide",
   scripture: "Add scripture",
+  hymn: "Add hymn",
   countdown: "Add countdown",
   interlude: "Add interlude",
 }
@@ -168,6 +173,7 @@ const firstWords = (text: string, count = 6) => {
 /** A slide's name in the preview: its heading, reference, or the start of its text. */
 export function slideTitle(slide: PillarSlideSpec): string {
   if (slide.kind === "scripture") return slide.label
+  if (slide.kind === "hymn") return slide.title
   if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
   if (slide.kind === "interlude") return slide.heading
   return slide.heading || firstWords(slide.body ?? "")

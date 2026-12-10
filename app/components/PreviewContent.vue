@@ -2014,9 +2014,15 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       const scripture = await useScripture(spec.ref)
       if (!scripture) {
         const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
-        throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Apply again.`, "scripture_unavailable")
+        throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
       }
       return createBibleSlide(scripture, { source: "pillar" })
+    }
+    case "hymn": {
+      // From this device's copy of the hymnal, as Display Hymns adds it.
+      const hymn = await useHymn(spec.number)
+      if (!hymn) throw new PillarApplyError(`Couldn't add hymn ${spec.number}, “${spec.title}”. The hymnal may still be downloading. Select Try again in a moment.`, "hymn_unavailable")
+      return createHymnSlide(hymn)
     }
     case "countdown": {
       const time = countdownTime(spec.minutes)

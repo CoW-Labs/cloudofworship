@@ -246,6 +246,11 @@ describe("describePreviewItem, slides that aren't songs", () => {
       desc: "Add countdown · At the end",
     })
     expect(describePreviewItem({ opId: "op_4", kind: "slide", slideId: "s", slide: { kind: "interlude", heading: "Worship" }, position }).desc).toBe("Add interlude · At the end")
+    // A hymn comes from the app's hymnal, named by its hymnal number.
+    expect(describePreviewItem({ opId: "op_5", kind: "slide", slideId: "s", slide: { kind: "hymn", number: "1138", title: "Great Is Thy Faithfulness" }, position })).toEqual({
+      name: "Great Is Thy Faithfulness",
+      desc: "Add hymn 1138 · At the end",
+    })
   })
 
   it("shows a swap as the old song, the new one, and the slide", () => {
