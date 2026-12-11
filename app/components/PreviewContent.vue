@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, placePillarSlides, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
@@ -2079,16 +2079,17 @@ const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
 
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], done }: PillarAddSlidesRequest) => {
   try {
+    // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
+    await placePillarSlides(toAdd, {
+      has: (slideId) => slides.value.some((slide) => slide.id === slideId),
+      build: buildPillarSlide,
+      insert: (newSlide, { position }) => {
+        insertSlideAt(newSlide, insertionIndex(slides.value, position))
+        if (savesToLibrary(newSlide)) saveSlide(newSlide)
+        broadcastSlideCreated(newSlide)
+      },
+    })
     for (const swap of swaps) await swapPillarSong(swap)
-    for (const item of toAdd) {
-      const { slideId, position } = item
-      if (slides.value.some((slide) => slide.id === slideId)) continue
-      const newSlide = await buildPillarSlide(item)
-      newSlide.id = slideId
-      insertSlideAt(newSlide, insertionIndex(slides.value, position))
-      if (savesToLibrary(newSlide)) saveSlide(newSlide)
-      broadcastSlideCreated(newSlide)
-    }
     await uploadOfflineSlides()
     done()
   } catch (error) {

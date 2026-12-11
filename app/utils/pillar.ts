@@ -174,6 +174,26 @@ const firstWords = (text: string, count = 6) => {
   return words.length > count ? `${words.slice(0, count).join(" ")}…` : words.join(" ")
 }
 
+/**
+ * Puts the slides Pillar added into the schedule. Every slide is built first,
+ * so if one can't be (a Bible version that isn't downloaded) none goes in, and
+ * Try again adds the whole change. Each goes in under the id Pillar reserved;
+ * one already there (from an earlier try) is skipped.
+ */
+export async function placePillarSlides<T extends { slideId: string }, S extends { id: string }>(
+  items: T[],
+  { has, build, insert }: { has: (slideId: string) => boolean; build: (item: T) => Promise<S>; insert: (slide: S, item: T) => void }
+): Promise<void> {
+  const built: { slide: S; item: T }[] = []
+  for (const item of items) {
+    if (has(item.slideId)) continue
+    const slide = await build(item)
+    slide.id = item.slideId
+    built.push({ slide, item })
+  }
+  for (const { slide, item } of built) insert(slide, item)
+}
+
 /** A slide's name in the preview: its heading, reference, or the start of its text. */
 export function slideTitle(slide: PillarSlideSpec): string {
   if (slide.kind === "scripture") return slide.version ? `${slide.label} (${slide.version})` : slide.label

@@ -8,6 +8,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  placePillarSlides,
   replyLines,
   savesToLibrary,
   joinDictation,
@@ -566,5 +567,35 @@ describe("recordingType", () => {
 describe("escapeHtml", () => {
   it("makes text safe to put in a slide's HTML", () => {
     expect(escapeHtml(`<img src=x onerror="alert(1)"> & 'more'`)).toBe("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;")
+  })
+})
+
+// Building a slide can fail part-way (a Bible version that isn't downloaded).
+// Then nothing goes in, so the card's "Not added yet" is true and Try again
+// adds the whole change, rather than leaving half of it in the schedule.
+describe("placePillarSlides", () => {
+  const item = (slideId: string, label: string) => ({ slideId, slide: { kind: "text" as const, heading: label }, position: { at: "end" as const } })
+
+  it("builds every slide before putting any in, and puts none in when one fails", async () => {
+    const inserted: string[] = []
+    const build = vi.fn(async (toAdd: { slideId: string }) => {
+      if (toAdd.slideId === "b") throw new Error("NIV isn't downloaded")
+      return { id: "", name: toAdd.slideId }
+    })
+
+    await expect(placePillarSlides([item("a", "KJV"), item("b", "NIV")], { has: () => false, build, insert: (slide) => inserted.push(slide.id) })).rejects.toThrow(/NIV/)
+
+    expect(build).toHaveBeenCalledTimes(2)
+    expect(inserted).toEqual([])
+  })
+
+  it("puts each in, in order, under the id Pillar reserved, skipping any already there", async () => {
+    const inserted: string[] = []
+    await placePillarSlides([item("a", "One"), item("b", "Two"), item("c", "Three")], {
+      has: (id) => id === "b",
+      build: async () => ({ id: "fresh", name: "" }),
+      insert: (slide) => inserted.push(slide.id),
+    })
+    expect(inserted).toEqual(["a", "c"])
   })
 })
