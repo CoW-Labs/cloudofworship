@@ -1,7 +1,7 @@
 """The Pillar launch film's soundtrack, and the beat map the picture follows.
 
 The arc, in video time (stage.html is authored in the same seconds):
-  0      Saturday, 11:48pm. A clock ticks once a second under each line of copy; the phone
+  0      The film opens on the phone buzzing. Saturday, 11:48pm. A clock ticks once a second under each line of copy; the phone
          buzzes (and the frame shakes) as the minister, the song leader and the announcer
          each send something for Sunday. A soft whoosh each time the camera goes to the phone.
   10.45  Silence. Everything stops for a breath.
@@ -63,8 +63,8 @@ OUT = 52.2             # the groove has faded out under the message to Pillar
 FINAL = 54.7           # the track's final chord (132.25s) as the dot becomes the mark
 END = 60.5
 T_DROP, T_FINAL = 21.293, 132.25
-BUZZ = [2.35, 5.6, 6.35, 9.05]
-TO_PHONE = [2.05, 5.4, 8.8]                                           # the camera goes to the phone
+BUZZ = [0.05, 3.55, 4.3, 6.9]
+TO_PHONE = [3.35, 6.65]                                           # the camera goes to the phone
 TYPING = [(19.0, 21.9, 91), (29.5, 30.6, 33), (36.15, 37.2, 33)]      # start, end, characters
 SENDS = [21.95, 30.65, 37.25]
 STEPS = [22.55, 22.9, 23.25, 23.6, 31.35, 31.7, 32.05, 37.95, 38.3, 38.65]
@@ -126,6 +126,7 @@ for i, t in enumerate(LANDS): put(clip("pop"), t - .08, -13 - 2 * (i % 3))
 put(clip("sparkle", 0, 1.2), SWAP, -12, fout=.5)
 put(clip("pop"), LIVE - .06, -5)                                 # the hymn goes live
 put(clip("angel", 0, 5.5), LIVE, -12, fin=.6, fout=1.4)
+for t in (46.35, 49.95): put(clip("gust", 0, .5), t - .12, -13, fin=.05, fout=.25)   # the cuts to the copy
 
 # 51.4 · the message to Pillar, and the wait: near silence, three ticks
 put(clip("pop"), 51.6 - .08, -4)

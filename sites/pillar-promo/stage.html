@@ -28,7 +28,9 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 /* copy: one line at a time, in the middle of the frame */
 .line{inset:0;display:flex;align-items:center;justify-content:center;z-index:30;pointer-events:none}
 .copy{color:#fff;font-size:150px;text-align:center;text-shadow:0 6px 50px #12082a88}
-.copy.ink{text-shadow:none}
+.line.inv{mix-blend-mode:difference}
+.line.inv .copy{text-shadow:none}
+#leak{inset:0;z-index:29;mix-blend-mode:screen;opacity:0;pointer-events:none}
 
 /* the phone; transform-origin 0 0, the camera places it */
 #phone{left:0;top:0;width:449px;height:976px;border-radius:70px;background:#0b0b0f;padding:14px;transform-origin:0 0;z-index:20;
@@ -62,7 +64,6 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 /* dawn and the end */
 #sun{left:960px;top:1180px;width:2600px;height:2000px;margin:-1000px 0 0 -1300px;background:radial-gradient(closest-side,#ffe7c2,#ffc98f88 35%,#f6a96b33 60%,#0000);opacity:0}
 #chat{inset:0;z-index:25}
-#scrim{left:360px;top:190px;width:1200px;height:700px;background:radial-gradient(closest-side,#0b0818e6,#0b081899 55%,#0b081800);z-index:29;opacity:0}
 .bub{position:absolute;font:500 54px/1.25 Geist;color:#101828;background:#fff;border-radius:48px;padding:34px 50px;box-shadow:0 30px 80px #6b21a840,0 0 0 1px #e9d5ff}
 #ask{right:380px;top:300px;width:1000px;border-bottom-right-radius:14px;background:#f2f4f7}
 #wait{left:540px;top:600px;width:250px;height:124px;border-bottom-left-radius:14px;padding:0}
@@ -98,7 +99,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 <div class="abs" id="cards"></div>
 <div class="abs" id="phone"><div class="scr"><div class="bar"><span id="clockTxt">11:48</span><i></i></div><div class="isl"></div><div class="shot" id="shotA"></div><div class="shot" id="shotB"></div>
   <div id="lockscr"><div class="date">Saturday, December 13</div><div class="time">11:48</div><div id="notes"></div></div></div></div>
-<div class="abs" id="scrim"></div>
+<div class="abs" id="leak"></div>
 <div class="abs" id="chat">
   <div class="bub" id="ask">Hey Pillar, let’s plan services for tomorrow, shall we?</div>
   <div class="abs" id="ava"><img src="../../public/images/pillar-mascot.svg" alt=""></div>
@@ -123,7 +124,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 const W = 1920, H = 1080
 // The film's clock; music/score.py places every sound on these same seconds.
 const T = {
-  N: [2.35, 5.6, 6.35, 9.05],   // the phone buzzes
+  N: [0.05, 3.55, 4.3, 6.9],    // the phone buzzes; the film opens on the first
   BLACK: 10.45, CLOUD: 11.15, DROP: 15.9,
   CC: 42.35, SWAP: 44.3, LIVE: 47.9, CHAT: 51.4, ASK: 51.6, WAIT: 52.3, FINAL: 54.7, END: 60.5,
 }
@@ -168,23 +169,24 @@ function reveal(el, t, start, { stagger = .03, dur = .8, blur = 16, rise = 26, f
 }
 // [start, end, text, ink?]: ink lines sit on the morning light, in the brand's dark purple
 const LINES = [
-  [0.3, 2.0, "Saturday,\n[11:48pm.]"],
-  [3.9, 5.35, "Sunday is\n[coming.]"],
-  [7.2, 8.75, "Everyone has\n[something to add.]"],
+  [1.8, 3.3, "Saturday,\n[11:48pm.]"],
+  [5.15, 6.6, "Service is in\n[nine hours.]"],
+  [8.8, 10.4, "And everyone’s\n[still sending things.]"],
   [12.0, 13.7, "Meet\n[Pillar.]"],
   [13.8, 15.5, "Your planning\n[partner.]"],
-  [17.5, 18.85, "Just\n[ask.]"],
-  [23.95, 25.4, "It doesn’t just answer.\n[It gets it done.]"],
-  [27.6, 28.9, "Notes in\na [photo.]"],
-  [34.3, 35.6, "Lyrics in\na [paste.]"],
-  [40.95, 42.3, "Sunday,\n[built.]"],
-  [46.35, 47.8, "Built into your\n[control center.]", 1],
-  [49.95, 51.3, "Sunday’s\n[ready.]", 1],
+  [17.5, 18.85, "Just tell it\n[what you need.]"],
+  [23.95, 25.4, "It doesn’t just reply.\n[It does the work.]"],
+  [27.6, 28.9, "Snap the\n[pastor’s notes.]"],
+  [34.3, 35.6, "Paste the\n[new song.]"],
+  [40.95, 42.3, "Just like that,\n[Sunday’s ready.]"],
+  [46.35, 47.8, "Right where you\n[run the service.]", 2],
+  [49.95, 51.3, "Now go get\n[some sleep.]", 2],
 ]
 LINES.forEach(L => {
   const w = document.createElement("div"); w.className = "abs line"
-  const el = document.createElement("div"); el.className = "copy hd" + (L[3] ? " ink" : "")
-  setText(el, L[2], L[3] ? "#7e22ce" : "#e5cbff"); w.appendChild(el); document.body.insertBefore(w, $("chat")); L.w = w; L.el = el
+  const el = document.createElement("div"); el.className = "copy hd"
+  if (L[3]) w.classList.add("inv")
+  setText(el, L[2], "#e5cbff"); w.appendChild(el); document.body.insertBefore(w, $("chat")); L.w = w; L.el = el
 })
 const lineOn = t => LINES.some(L => t >= L[0] && t < L[1])
 
@@ -209,7 +211,7 @@ const SCREENS = [
 const at = (list, t) => { let k = 0; for (let i = 0; i < list.length; i++) if (list[i][0] <= t) k = i; return k }
 
 // When the phone is on screen: it takes turns with the copy
-const PHONE_WIN = [[2.05, 3.85], [5.4, 7.15], [8.8, 10.45], [15.55, 17.45], [18.9, 23.9], [25.45, 27.55], [28.95, 34.25], [35.65, 40.9]]
+const PHONE_WIN = [[-1, 1.75], [3.35, 5.1], [6.65, 8.75], [15.55, 17.45], [18.9, 23.9], [25.45, 27.55], [28.95, 34.25], [35.65, 40.9]]
 
 // The camera on the phone: [time, x, y, scale], x and y in the phone's own px (449 x 976).
 // C() turns a point of a capture (390 x 844 css px) into the phone's px.
@@ -217,7 +219,7 @@ const C = (x, y) => [14 + x * 911 / 844, 51 + y * 911 / 844]
 const cam = (t0, [x, y], s, dur = .55) => [t0, x, y, s, dur]
 const PCAM = [
   // Saturday night: close on the messages as they come in, then the whole phone
-  cam(0, [224, 270], 2.4, 0), cam(5.4, [224, 330], 2.2, 0), cam(8.8, [224, 365], 2.05, 0), cam(9.55, [224, 488], .86, .75),
+  cam(0, [224, 270], 2.4, 0), cam(3.35, [224, 330], 2.2, 0), cam(6.65, [224, 365], 2.05, 0), cam(7.55, [224, 488], .86, .75),
   // Pillar: the greeting; the typing; what was sent and the steps; the changes; the reply
   cam(15.5, C(195, 380), 1.9, 0),
   cam(18.9, C(195, 730), 2.4, 0), cam(21.95, C(195, 175), 2.4),
@@ -265,7 +267,8 @@ const CARDS = [
 const STACK_X = 1700, STACK_Y = 930, STACK_STEP = 30, STACK_K = .62
 
 // ---------- the control center camera: [time, x, y, scale, dur], in the app's css px (1600 x 1000) ----------
-const CCAM = [[CC, 746, 240, 1.9, 0], [SWAP + .1, 800, 500, 1.0, 1.2], [LIVE, 1369, 214, 2.35, 1.2]]
+// the copy's first cut jumps close on the dark editor, so the inverted words sit on one soft, dark field
+const CCAM = [[CC, 746, 240, 1.9, 0], [SWAP + .1, 800, 500, 1.0, 1.2], [46.35, 746, 700, 2.2, 0], [47.8, 800, 500, 1.0, 0], [LIVE, 1369, 214, 2.35, 1.2]]
 const ccMap = ([fx, fy, s], x, y) => [960 + (x - fx) * s, 540 + (y - fy) * s]
 
 // ---------- the pillar of cloud: soft puffs on a canvas ----------
@@ -359,21 +362,31 @@ window.seek = function (t, beat) {
   // the pillar of cloud: rises in the silence, stays behind Pillar's work, warms at dawn, pales at the end
   const grow = eOut(prog(t, T.CLOUD + .05, 14.0))
   const cAlpha = t < T.CLOUD ? 0 : t < DROP ? 1 : t < CC ? lerp(1, .5, eOut(prog(t, DROP, DROP + 1))) : t < 51.3 ? lerp(.5, .75, dawn) : lerp(.75, .55, light)
-  drawCloud(t, { grow, alpha: cAlpha, warm: dawn * (1 - light), white: light, spread: lerp(1, 1.25, dawn), pulse: t >= DROP && t < CHAT ? P : 0, shade: 1 - light })
+  const cloudLine = LINES.filter(L => !L[3] && L[0] > 11).reduce((m, L) => Math.max(m, win(t, L[0], L[1], .3, .34)), 0)
+  drawCloud(t, { grow, alpha: cAlpha * lerp(1, .3, cloudLine), warm: dawn * (1 - light), white: light, spread: lerp(1, 1.25, dawn), pulse: t >= DROP && t < CHAT ? P : 0, shade: 1 - light })
 
   // copy
   for (const L of LINES) {
     const [a, b] = L, on = t >= a - .01 && t < b
     L.w.style.display = on ? "flex" : "none"
     if (!on) continue
-    L.el.style.color = L[3] ? "#2b0b4a" : "#fff"
+    L.el.style.color = "#fff"
     reveal(L.el, t, a + .02, { stagger: .026, dur: .65, blur: 18, rise: 30, from: L[3] ? "#c084fc" : "#c084fc" })
     const o = eIn(prog(t, b - .34, b))
     style(L.el, { opacity: 1 - o, filter: blurF(o * 22), transform: `translateY(${o * -24}px) scale(${1 + (t - a) * .012 + P * .008})` })
   }
 
-  // over the bright cloud the copy sits on a soft dark scrim
-  $("scrim").style.opacity = Math.max(win(t, 12.0, 13.7, .3, .34), win(t, 13.8, 15.5, .3, .34), win(t, 17.5, 18.85, .3, .34), win(t, 23.95, 25.4, .3, .34), win(t, 27.6, 28.9, .3, .34), win(t, 34.3, 35.6, .3, .34), win(t, 40.95, 42.3, .3, .34)) * .9
+  // over the control center: hard cuts in and out, and a light leak that flares on the cut and drifts across
+  {
+    const leakOn = [[46.35, 47.8], [49.95, 51.3]].find(([a, b]) => t >= a && t < b)
+    $("leak").style.display = leakOn ? "block" : "none"
+    if (leakOn) {
+      const [a, b] = leakOn, k = (t - a) / (b - a), flare = Math.exp(-(t - a) / .12) + .9 * Math.exp(-(b - t) / .1)
+      const x = lerp(-10, 110, k), y = lerp(70, 30, k)
+      $("leak").style.background = `radial-gradient(60% 90% at ${x}% ${y}%, #ff9a5ccc, #ff6aa055 40%, #0000 70%), radial-gradient(40% 60% at ${100 - x * .6}% ${100 - y}%, #ffd59a99, #0000 70%)`
+      $("leak").style.opacity = clamp(.55 + flare * .6)
+    }
+  }
 
   // the screen shakes with every buzz
   const bz = buzz(t)
@@ -409,9 +422,9 @@ window.seek = function (t, beat) {
   const C3 = camAt(CCAM, t)
   if (ccOn) {
     const inP = eOut(prog(t, CC, CC + .55)), outP = eIn(prog(t, CHAT, CHAT + .6))
-    const soft = Math.max(win(t, 46.3, 47.85, .3, .35), win(t, 49.9, 51.35, .3, .1))
+    const soft = Math.max(win(t, 46.35, 47.8, .01, .01), win(t, 49.95, 51.3, .01, .01))
     const s = C3[2] * lerp(.9, 1, inP)
-    style(cc, { transform: `translate(${960 - C3[0] * s}px, ${540 - C3[1] * s}px) scale(${s})`, opacity: inP * (1 - outP) * lerp(1, .32, soft), filter: blurF((1 - inP) * 20 + soft * 16 + outP * 20) })
+    style(cc, { transform: `translate(${960 - C3[0] * s}px, ${540 - C3[1] * s}px) scale(${s})`, opacity: inP * (1 - outP), filter: blurF((1 - inP) * 20 + soft * 70 + outP * 20) + (soft > .5 ? ` saturate(1.5)` : "") })
     const ccImg = t < SWAP ? "cc-0" : t < LIVE ? "cc-1" : "cc-2", ccPrev = t < SWAP ? "cc-0" : t < LIVE ? "cc-0" : "cc-1"
     const sw = t < SWAP ? 1 : clamp((t - (t < LIVE ? SWAP : LIVE)) / .18)
     $("ccA").style.backgroundImage = SHOT(ccImg); $("ccB").style.backgroundImage = SHOT(ccPrev); $("ccA").style.opacity = sw
