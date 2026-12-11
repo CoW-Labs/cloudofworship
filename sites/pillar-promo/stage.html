@@ -69,11 +69,21 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 #wait i{position:absolute;top:48px;width:28px;height:28px;border-radius:50%;background:#a855f7}
 #ava{left:400px;top:614px;width:120px;height:120px;border-radius:50%;background:#f3e8ff;box-shadow:0 0 0 1px #e9d5ff}
 #ava img{width:100%;height:100%}
-#mark{left:0;top:0;width:220px;height:220px;z-index:40}
-#name{left:0;right:0;top:640px;text-align:center;font:700 64px/1 Brico;color:#3b0764;letter-spacing:-.02em;z-index:40}
-#url{left:0;right:0;top:760px;text-align:center;z-index:40}
-.pillbtn{display:inline-flex;align-items:center;gap:14px;height:84px;padding:0 44px;border-radius:99px;background:var(--brand);color:#fff;font:600 34px/1 Geist;box-shadow:0 7px 0 #6b17a9,0 20px 50px #8a41c966}
-.pillbtn svg{width:30px;height:30px}
+/* the end card, as in the Selah film: night, a dither field and a glow, the name, the button, the lockup */
+#s10{inset:0;z-index:38;background:radial-gradient(120% 100% at 50% 110%,#2a1452,#0c0f19 70%);opacity:0;display:none}
+#s10 .glow{left:50%;bottom:-520px;width:2200px;height:1000px;translate:-50% 0;background:radial-gradient(closest-side,#8a41c9cc,#6b21a855 50%,#8a41c900)}
+#cv10{left:0;top:0}
+.c{left:0;right:0;text-align:center}
+#t10{top:250px;font-size:330px;color:#fff;line-height:.86}
+#sub10{top:575px;font:500 40px/1 Geist;color:#d0bfee}
+/* CoWButton, primary: purple with a darker bottom ledge (cow-button.css), at film scale */
+#cta10{position:absolute;left:960px;top:700px;height:116px;padding:0 60px;display:flex;align-items:center;gap:22px;white-space:nowrap;border-radius:9999px;
+  background:#a855f7;color:#fff;font:600 44px/1 Geist;--ledge:12px;box-shadow:inset 0 2px 0 rgba(255,255,255,.28),0 var(--ledge) 0 0 #7e22ce,0 30px 44px -20px rgba(126,34,206,.45)}
+#cta10 svg{width:46px;height:46px}
+#lock{left:0;right:0;top:960px;display:flex;justify-content:center;align-items:center;gap:16px}
+#lock .ph{width:60px;height:60px}
+#lock span{font:700 40px/1 Brico;color:#fff;display:inline-block}
+#morph{left:0;top:0;width:60px;height:60px;z-index:50;display:none}
 #grain{opacity:.07;mix-blend-mode:overlay;z-index:60}
 #vig{inset:0;background:radial-gradient(120% 100% at 50% 45%,#0000 55%,#0008);z-index:59}
 #black{inset:0;background:#000;opacity:0;z-index:70}
@@ -94,9 +104,17 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
   <div class="abs" id="ava"><img src="../../public/images/pillar-mascot.svg" alt=""></div>
   <div class="bub" id="wait"><i id="d0"></i><i id="d1"></i><i id="d2"></i></div>
 </div>
-<img class="abs" id="mark" src="../../design-system/assets/logos/cow-mark.svg" alt="">
-<div class="abs" id="name">Cloud of Worship</div>
-<div class="abs" id="url"><span class="pillbtn">app.cloudofworship.com<svg viewBox="0 0 256 256" fill="#fff"><path d="M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm-24 104a8 8 0 0 1-16 0v-28.690l-50.340 50.350a8 8 0 0 1-11.320-11.320L156.690 96H128a8 8 0 0 1 0-16h48a8 8 0 0 1 8 8Z"/></svg></span></div>
+<svg width="0" height="0" style="position:absolute"><defs><path id="cowp" fill-rule="evenodd" clip-rule="evenodd" d="M18.0449 129.084C15.3789 127.454 12.874 125.416 10.53 122.97C3.51436 115.647 0.00435215 106.696 0 96.1185C0 87.0518 2.55689 78.9732 7.67066 71.8825C12.7844 64.7919 19.4759 60.2586 27.745 58.2825C29.2114 52.5171 31.4685 47.343 34.5161 42.7601H57.4315C62.9328 42.7601 67.3924 47.2598 67.3924 52.8104V119.033C67.3924 124.584 62.9328 129.084 57.4315 129.084H18.0449ZM109.17 42.7601C114.732 50.9433 117.511 60.4183 117.508 71.1851C125.016 72.115 131.246 75.5743 136.198 81.563C141.151 87.5516 143.625 94.5539 143.621 102.57C143.621 111.288 140.766 118.699 135.056 124.804C133.513 126.454 131.881 127.88 130.159 129.084H85.5354C80.0341 129.084 75.5745 124.584 75.5745 119.033V52.8104C75.5745 47.2598 80.0341 42.7601 85.5354 42.7601H109.17ZM75.5745 22.5068C85.7463 23.2883 94.6074 27.2871 102.158 34.5031H85.5354C80.0341 34.5031 75.5745 30.0035 75.5745 24.4529V22.5068ZM67.3924 22.5725V24.4529C67.3924 30.0035 62.9328 34.5031 57.4315 34.5031H41.5358C42.3478 33.7464 43.191 33.013 44.0655 32.303C51.0452 26.6359 58.8208 23.3924 67.3924 22.5725Z"/></defs></svg>
+<section class="abs" id="s10">
+  <canvas class="abs" id="cv10" width="1920" height="1080"></canvas>
+  <div class="abs glow"></div>
+  <div class="abs c hd" id="t10"></div>
+  <div class="abs c" id="sub10">Your planning partner, in Cloud of Worship.</div>
+  <div id="cta10">app.cloudofworship.com<svg viewBox="0 0 256 256" fill="#fff"><path d="M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm-24 104a8 8 0 0 1-16 0v-28.69l-50.34 50.35a8 8 0 0 1-11.32-11.32L156.69 96H128a8 8 0 0 1 0-16h48a8 8 0 0 1 8 8Z"/></svg></div>
+  <svg class="abs" id="cursor10" viewBox="0 0 32 32" style="width:72px;height:72px;left:0;top:0;z-index:20;filter:drop-shadow(0 8px 16px #0007)"><path d="M7 3.5 25 17.2l-8.4 1.3 4.6 8.9-3.4 1.7-4.6-8.9-6.2 5.8z" fill="#fff" stroke="#101828" stroke-width="1.8" stroke-linejoin="round"/></svg>
+  <div class="abs" id="lock"><div class="ph"></div><span id="lockname">Cloud of Worship</span></div>
+</section>
+<svg class="abs" id="morph" viewBox="0 0 144 144"><use href="#cowp" fill="#fff"/></svg>
 <div class="abs" id="vig"></div>
 <canvas class="abs" id="grain" width="960" height="540" style="width:1920px;height:1080px"></canvas>
 <div class="abs" id="black"></div>
@@ -107,7 +125,7 @@ const W = 1920, H = 1080
 const T = {
   N: [2.35, 5.6, 6.35, 9.05],   // the phone buzzes
   BLACK: 10.45, CLOUD: 11.15, DROP: 15.9,
-  CC: 42.35, SWAP: 44.3, LIVE: 47.9, CHAT: 51.4, ASK: 51.6, WAIT: 52.3, FINAL: 54.7, END: 59.5,
+  CC: 42.35, SWAP: 44.3, LIVE: 47.9, CHAT: 51.4, ASK: 51.6, WAIT: 52.3, FINAL: 54.7, END: 60.5,
 }
 const { DROP, CC, SWAP, LIVE, CHAT, ASK, WAIT, FINAL, END } = T
 const $ = id => document.getElementById(id)
@@ -140,11 +158,11 @@ function setText(el, src, hl) {
   })
   el._spans = spans; return spans
 }
-function reveal(el, t, start, { stagger = .03, dur = .8, blur = 16, rise = 26, from = "#c084fc" } = {}) {
+function reveal(el, t, start, { stagger = .03, dur = .8, blur = 16, rise = 26, from = "#c084fc", bounce = false } = {}) {
   el._spans.forEach((s, i) => {
-    const a = start + i * stagger, p = eOut(prog(t, a, a + dur))
+    const a = start + i * stagger, raw = prog(t, a, a + dur), p = eOut(raw), py = bounce ? eBack(raw) : p
     s.style.opacity = clamp(p * 1.3); s.style.filter = blurF((1 - p) * blur)
-    s.style.transform = `translateY(${(1 - p) * rise}px)`
+    s.style.transform = `translateY(${(1 - py) * rise}px)`
     if (s._em) s.style.color = mix(from, s._hl, p)
   })
 }
@@ -298,6 +316,25 @@ function drawStars(t, a) { CS.clearRect(0, 0, W, H); if (a <= 0) return; for (co
 const CG = $("grain").getContext("2d")
 function grain(t) { const img = CG.createImageData(960, 540), d = img.data, r = rng(Math.floor(t * 30) + 1); for (let i = 0; i < d.length; i += 4) { const v = r() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255 } CG.putImageData(img, 0, 0) }
 
+// ---------- the end card's ordered-dither dot field (the Selah film's halftone) ----------
+const C10 = $("cv10").getContext("2d")
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+function dither(c, t, { col = "138,65,201", amp = .5, cx = W / 2, cy = H + 100, rx = 1300, ry = 700, gap = 12 } = {}) {
+  c.clearRect(0, 0, W, H)
+  c.fillStyle = `rgb(${col})`
+  for (let y = 0, j = 0; y < H; y += gap, j++) for (let x = 0, i = 0; x < W; x += gap, i++) {
+    const dx = (x - cx) / rx, dy = (y - cy) / ry
+    let v = Math.exp(-(dx * dx + dy * dy) * 1.6) * amp
+    v += .06 * Math.sin(x * .004 + t * .8) * Math.cos(y * .006 - t * .6)
+    if (v * 16 > BAYER[(j % 4) * 4 + (i % 4)]) c.fillRect(x, y, gap * .42, gap * .42)
+  }
+}
+setText($("t10"), "Pillar[.]", "#e5cbff")
+const PRESS = FINAL + 3.6
+// where the mark settles: the lockup's placeholder, measured once
+let LOCK = [960 - 150, 990]
+const measureLock = () => { const s = $("s10"), d = s.style.display; s.style.display = "block"; const r = document.querySelector("#lock .ph").getBoundingClientRect(); LOCK = [r.left + r.width / 2, r.top + r.height / 2]; s.style.display = d }
+
 // ---------- seek ----------
 window.BEAT = { pulse: 0, n: 0 }
 window.seek = function (t, beat) {
@@ -419,26 +456,40 @@ window.seek = function (t, beat) {
       style($(`d${d}`), { left: `${55 + d * 56}px`, transform: `translateY(${-hop * 14}px)`, opacity: d === 1 && t >= FINAL ? 0 : .45 + hop * .55 })
     }
   }
-  // the middle dot swells, blurred, and settles as the mark
-  const mk = $("mark"), mkOn = t >= FINAL
-  mk.style.display = mkOn ? "block" : "none"
-  if (mkOn) {
-    const dx = 540 + 55 + 56 + 14, dy = 600 + 48 + 14
-    const grow = eOut(prog(t, FINAL, FINAL + .45)), settle = eIO(prog(t, FINAL + .3, FINAL + 1.3))
-    const size = 220 * lerp(lerp(28 / 220, 2.2, grow), 1, settle)
-    const x = lerp(dx, 960, settle), y = lerp(dy, 470, settle)
-    style(mk, { width: `${size}px`, height: `${size}px`, transform: `translate(${x - size / 2}px, ${y - size / 2}px)`, opacity: Math.min(1, .3 + grow), filter: `blur(${(1 - settle) * lerp(6, 28, grow)}px) drop-shadow(0 0 ${18 * (1 - settle) + 10}px #c084fc88)` })
+  // the end card: night again; the middle dot swells, blurred, into the mark and settles into the lockup
+  const s10 = $("s10"), endOn = t >= FINAL
+  s10.style.display = endOn ? "block" : "none"
+  if (endOn) {
+    s10.style.opacity = eOut(prog(t, FINAL, FINAL + .45))
+    dither(C10, t, { amp: lerp(.2, .5, eOut(prog(t, FINAL, FINAL + 1.5))), cy: H + 70 })
+    reveal($("t10"), t, FINAL + .4, { stagger: .055, dur: .9, blur: 20, rise: 50, bounce: true })
+    const sb = eOut(prog(t, FINAL + 1.05, FINAL + 1.75))
+    style($("sub10"), { opacity: sb, filter: blurF((1 - sb) * 10), transform: `translateY(${(1 - sb) * 18}px)` })
+    const c = eOut(prog(t, FINAL + 1.4, FINAL + 2.2)), cb = eBack(prog(t, FINAL + 1.4, FINAL + 2.2))
+    // a cursor comes in and presses it: the ledge sinks to 1px, like the real button
+    const press = Math.max(0, 1 - Math.abs(t - PRESS) / .12)
+    style($("cta10"), { opacity: c, transform: `translate(-50%,${(1 - cb) * 30 + press * 11}px)`, filter: blurF((1 - c) * 10), "--ledge": `${12 - press * 11}px` })
+    const ci = eOut(prog(t, PRESS - .8, PRESS - .1)), co = eIn(prog(t, PRESS + .5, PRESS + 1.1))
+    style($("cursor10"), { transform: `translate(${lerp(1500, 1090, ci) + co * 260}px,${lerp(1000, 735, ci) + co * 200 + press * 8}px) scale(${1 - press * .12})`, opacity: ci * (1 - co) })
+    const lp = eOut(prog(t, FINAL + 1.0, FINAL + 1.7))
+    style($("lockname"), { opacity: lp, filter: blurF((1 - lp) * 12), transform: `translateX(${(1 - lp) * -20}px)` })
   }
-  const nm = eOut(prog(t, FINAL + 1.05, FINAL + 1.8)), ul = eBack(prog(t, FINAL + 1.7, FINAL + 2.3))
-  $("name").style.display = $("url").style.display = t >= FINAL + 1 ? "" : "none"
-  style($("name"), { opacity: nm, filter: blurF((1 - nm) * 14), transform: `translateY(${(1 - nm) * 20}px)` })
-  style($("url"), { opacity: clamp(prog(t, FINAL + 1.7, FINAL + 1.95)), transform: `translateY(${(1 - ul) * 40}px) scale(${lerp(.9, 1, ul)})` })
+  const m = $("morph")
+  m.style.display = endOn ? "block" : "none"
+  if (endOn) {
+    // from the waiting bubble's middle dot, to the middle of the frame, swollen; then into the lockup
+    const dx = 540 + 55 + 56 + 14, dy = 600 + 48 + 14
+    const grow = eOut(prog(t, FINAL, FINAL + .5)), settle = eIO(prog(t, FINAL + .5, FINAL + 1.5))
+    const size = 60 * lerp(lerp(.47, 9, grow), 1, settle)
+    const x = lerp(lerp(dx, W / 2, grow), LOCK[0], settle), y = lerp(lerp(dy, H / 2, grow), LOCK[1], settle)
+    style(m, { width: `${size}px`, height: `${size}px`, transform: `translate(${x - size / 2}px,${y - size / 2}px)`, opacity: Math.min(1, .4 + grow), filter: `blur(${(1 - settle) * lerp(4, 26, grow)}px) drop-shadow(0 0 ${12 * (1 - settle) + 6}px #c084fc)` })
+  }
 }
 
 // Captures are CSS backgrounds that swap per frame, so decode them all up front; the renderer waits for `ready`.
 const NAMES = [...new Set(SCREENS.map(s => s[1]).concat(["cc-0", "cc-1", "cc-1b", "cc-2"]))]
 const PRELOAD = NAMES.map(n => { const i = new Image(); i.src = `assets/app/${n}.webp`; return i })
-Promise.all([document.fonts.ready, ...[...document.images, ...PRELOAD].map(i => i.decode().catch(() => console.warn("missing", i.src)))]).then(() => { window.ready = true; seek(0) })
+Promise.all([document.fonts.ready, ...[...document.images, ...PRELOAD].map(i => i.decode().catch(() => console.warn("missing", i.src)))]).then(() => { measureLock(); window.ready = true; seek(0) })
 if (location.search.includes("play")) {
   const t0 = performance.now(); const loop = () => { seek(((performance.now() - t0) / 1000) % END); requestAnimationFrame(loop) }; document.fonts.ready.then(loop)
 }

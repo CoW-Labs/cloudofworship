@@ -61,7 +61,7 @@ sec = lambda s: int(round(s * SR))
 DROP = 15.9            # the groove's drums come in (track 21.293s)
 OUT = 52.2             # the groove has faded out under the message to Pillar
 FINAL = 54.7           # the track's final chord (132.25s) as the dot becomes the mark
-END = 59.5
+END = 60.5
 T_DROP, T_FINAL = 21.293, 132.25
 BUZZ = [2.35, 5.6, 6.35, 9.05]
 TO_PHONE = [2.05, 5.4, 8.8]                                           # the camera goes to the phone
@@ -137,7 +137,10 @@ put(clip("riser", 4.6), FINAL - (S["riser"].shape[1] / SR - 4.6) - .02, -10, fin
 put(clip("dah"), FINAL - .03, -2)
 put(clip("gospel", T_FINAL - .03, T_FINAL + (END - FINAL)), FINAL - .03, 2, fin=.02, fout=1.5)
 put(clip("sparkle", 0, 1.6), FINAL + .3, -13, fout=.6)
-put(clip("pop"), FINAL + 1.7, -9)                                # the address
+put(clip("gust", 0, 1.2), FINAL - .1, -11, fin=.05, fout=.5)    # the mark swells out of the dark
+put(clip("pop"), FINAL + 1.5, -10)                               # the button rises
+put(tap, FINAL + 3.6 - .02, -6)                                  # the cursor presses it: a click
+put(clip("pop"), FINAL + 3.6, -6)
 
 peak = np.max(np.abs(bed))
 bed *= db(-1) / peak
