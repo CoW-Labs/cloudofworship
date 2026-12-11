@@ -251,6 +251,8 @@ describe("describePreviewItem, slides that aren't songs", () => {
       name: "Great Is Thy Faithfulness",
       desc: "Add hymn 1138 · At the end",
     })
+    // A passage in a version they asked for is named with that version.
+    expect(describePreviewItem({ opId: "op_9", kind: "slide", slideId: "s", slide: { kind: "scripture", ref: "43:3:16", label: "John 3:16", version: "NIV" }, position }).name).toBe("John 3:16 (NIV)")
     expect(describePreviewItem({ opId: "op_6", kind: "slide", slideId: "s", slide: { kind: "video", provider: "vimeo", url: "https://vimeo.com/1" }, position })).toEqual({
       name: "Vimeo video",
       desc: "Add video · At the end",

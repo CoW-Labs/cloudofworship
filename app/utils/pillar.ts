@@ -129,7 +129,7 @@ export type PillarPassage = { label: string; version: string; verses: { verse: n
 /** What the app needs to build a slide that isn't a song. Scripture is a reference ("book:chapter:verses"), never verse text. */
 export type PillarSlideSpec =
   | { kind: "text"; heading?: string; body?: string }
-  | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
+  | { kind: "scripture"; ref: string; label: string; version?: string; passage?: PillarPassage }
   | { kind: "hymn"; number: string; title: string }
   | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
   | { kind: "time"; label?: string }
@@ -176,7 +176,7 @@ const firstWords = (text: string, count = 6) => {
 
 /** A slide's name in the preview: its heading, reference, or the start of its text. */
 export function slideTitle(slide: PillarSlideSpec): string {
-  if (slide.kind === "scripture") return slide.label
+  if (slide.kind === "scripture") return slide.version ? `${slide.label} (${slide.version})` : slide.label
   if (slide.kind === "hymn") return slide.title
   if (slide.kind === "video") return slide.provider === "vimeo" ? "Vimeo video" : "YouTube video"
   if (slide.kind === "time") return slide.label || "Live time"

@@ -2011,9 +2011,10 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       return slide
     }
     case "scripture": {
-      // The church's own Bible version; Pillar only chose the reference.
-      const scripture = await useScripture(spec.ref)
+      // The church's own Bible version, unless they asked Pillar for another.
+      const scripture = await useScripture(spec.ref, spec.version)
       if (!scripture) {
+        if (spec.version) throw new PillarApplyError(`Couldn't add ${spec.label} from ${spec.version}. Download ${spec.version} in Bible settings, then select Try again.`, "scripture_unavailable")
         const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
         throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
       }
