@@ -28,9 +28,8 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 /* copy: one line at a time, in the middle of the frame */
 .line{inset:0;display:flex;align-items:center;justify-content:center;z-index:30;pointer-events:none}
 .copy{color:#fff;font-size:150px;text-align:center;text-shadow:0 6px 50px #12082a88}
-.line.inv{mix-blend-mode:difference}
-.line.inv .copy{text-shadow:none}
-#leak{inset:0;z-index:29;mix-blend-mode:screen;opacity:0;pointer-events:none}
+#ov{inset:0;z-index:28;background:#140a26;opacity:0;pointer-events:none}
+#leak{inset:0;z-index:27;mix-blend-mode:screen;opacity:0;pointer-events:none}
 
 /* the phone; transform-origin 0 0, the camera places it */
 #phone{left:0;top:0;width:449px;height:976px;border-radius:70px;background:#0b0b0f;padding:14px;transform-origin:0 0;z-index:20;
@@ -100,6 +99,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
 <div class="abs" id="phone"><div class="scr"><div class="bar"><span id="clockTxt">11:48</span><i></i></div><div class="isl"></div><div class="shot" id="shotA"></div><div class="shot" id="shotB"></div>
   <div id="lockscr"><div class="date">Saturday, December 13</div><div class="time">11:48</div><div id="notes"></div></div></div></div>
 <div class="abs" id="leak"></div>
+<div class="abs" id="ov"></div>
 <div class="abs" id="chat">
   <div class="bub" id="ask">Hey Pillar, let’s plan services for tomorrow, shall we?</div>
   <div class="abs" id="ava"><img src="../../public/images/pillar-mascot.svg" alt=""></div>
@@ -180,12 +180,11 @@ const LINES = [
   [34.3, 35.6, "Paste the\n[new song.]"],
   [40.95, 42.3, "Just like that,\n[Sunday’s ready.]"],
   [46.35, 47.8, "Right where you\n[run the service.]", 2],
-  [49.95, 51.3, "Now go get\n[some sleep.]", 2],
+  [49.6, 51.35, "It does the prep.\n[You lead the service.]", 2],
 ]
 LINES.forEach(L => {
   const w = document.createElement("div"); w.className = "abs line"
   const el = document.createElement("div"); el.className = "copy hd"
-  if (L[3]) w.classList.add("inv")
   setText(el, L[2], "#e5cbff"); w.appendChild(el); document.body.insertBefore(w, $("chat")); L.w = w; L.el = el
 })
 const lineOn = t => LINES.some(L => t >= L[0] && t < L[1])
@@ -267,8 +266,7 @@ const CARDS = [
 const STACK_X = 1700, STACK_Y = 930, STACK_STEP = 30, STACK_K = .62
 
 // ---------- the control center camera: [time, x, y, scale, dur], in the app's css px (1600 x 1000) ----------
-// the copy's first cut jumps close on the dark editor, so the inverted words sit on one soft, dark field
-const CCAM = [[CC, 746, 240, 1.9, 0], [SWAP + .1, 800, 500, 1.0, 1.2], [46.35, 746, 700, 2.2, 0], [47.8, 800, 500, 1.0, 0], [LIVE, 1369, 214, 2.35, 1.2]]
+const CCAM = [[CC, 746, 240, 1.9, 0], [SWAP + .1, 800, 500, 1.0, 1.2], [LIVE, 1369, 214, 2.35, 1.2]]
 const ccMap = ([fx, fy, s], x, y) => [960 + (x - fx) * s, 540 + (y - fy) * s]
 
 // ---------- the pillar of cloud: soft puffs on a canvas ----------
@@ -371,20 +369,20 @@ window.seek = function (t, beat) {
     L.w.style.display = on ? "flex" : "none"
     if (!on) continue
     L.el.style.color = "#fff"
-    reveal(L.el, t, a + .02, { stagger: .026, dur: .65, blur: 18, rise: 30, from: L[3] ? "#c084fc" : "#c084fc" })
+    reveal(L.el, t, a + .02, { stagger: Math.min(.026, .42 / L.el._spans.length), dur: .65, blur: 18, rise: 30, from: L[3] ? "#c084fc" : "#c084fc" })
     const o = eIn(prog(t, b - .34, b))
     style(L.el, { opacity: 1 - o, filter: blurF(o * 22), transform: `translateY(${o * -24}px) scale(${1 + (t - a) * .012 + P * .008})` })
   }
 
   // over the control center: hard cuts in and out, and a light leak that flares on the cut and drifts across
   {
-    const leakOn = [[46.35, 47.8], [49.95, 51.3]].find(([a, b]) => t >= a && t < b)
+    const leakOn = [[46.35, 47.8], [49.6, 51.35]].find(([a, b]) => t >= a && t < b)
     $("leak").style.display = leakOn ? "block" : "none"
     if (leakOn) {
       const [a, b] = leakOn, k = (t - a) / (b - a), flare = Math.exp(-(t - a) / .12) + .9 * Math.exp(-(b - t) / .1)
       const x = lerp(-10, 110, k), y = lerp(70, 30, k)
       $("leak").style.background = `radial-gradient(60% 90% at ${x}% ${y}%, #ff9a5ccc, #ff6aa055 40%, #0000 70%), radial-gradient(40% 60% at ${100 - x * .6}% ${100 - y}%, #ffd59a99, #0000 70%)`
-      $("leak").style.opacity = clamp(.55 + flare * .6)
+      $("leak").style.opacity = clamp(.35 + flare * .5)
     }
   }
 
@@ -419,12 +417,14 @@ window.seek = function (t, beat) {
   // the control center: comes up at dawn; Pillar's slides land in it; then it is Sunday morning, a hymn live
   const cc = $("cc"), ccOn = t >= CC && t < CHAT + .6
   cc.style.display = ccOn ? "block" : "none"
+  $("ov").style.opacity = 0
   const C3 = camAt(CCAM, t)
   if (ccOn) {
     const inP = eOut(prog(t, CC, CC + .55)), outP = eIn(prog(t, CHAT, CHAT + .6))
-    const soft = Math.max(win(t, 46.35, 47.8, .01, .01), win(t, 49.95, 51.3, .01, .01))
+    const soft = Math.max(win(t, 46.35, 47.8, .01, .01), win(t, 49.6, 51.35, .01, .01))
     const s = C3[2] * lerp(.9, 1, inP)
-    style(cc, { transform: `translate(${960 - C3[0] * s}px, ${540 - C3[1] * s}px) scale(${s})`, opacity: inP * (1 - outP), filter: blurF((1 - inP) * 20 + soft * 70 + outP * 20) + (soft > .5 ? ` saturate(1.5)` : "") })
+    style(cc, { transform: `translate(${960 - C3[0] * s}px, ${540 - C3[1] * s}px) scale(${s})`, opacity: inP * (1 - outP), filter: blurF((1 - inP) * 20 + soft * 26 + outP * 20) })
+    $("ov").style.opacity = soft * .62
     const ccImg = t < SWAP ? "cc-0" : t < LIVE ? "cc-1" : "cc-2", ccPrev = t < SWAP ? "cc-0" : t < LIVE ? "cc-0" : "cc-1"
     const sw = t < SWAP ? 1 : clamp((t - (t < LIVE ? SWAP : LIVE)) / .18)
     $("ccA").style.backgroundImage = SHOT(ccImg); $("ccB").style.backgroundImage = SHOT(ccPrev); $("ccA").style.opacity = sw

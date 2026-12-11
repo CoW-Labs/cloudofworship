@@ -7,7 +7,7 @@ The arc, in video time (stage.html is authored in the same seconds):
   10.45  Silence. Everything stops for a breath.
   11.15  A heavenly choir swells and a riser climbs as a pillar of cloud rises: "Meet Pillar."
   15.9   The drop: a choir hit, and the gospel groove comes in where its drums start. Pillar
-         works on the beat: taps as the request is typed, a pop as it is sent, a sparkle for
+         works on the beat: soft phone-keyboard taps as the text appears, a pop as it is sent, a sparkle for
          each step, a whoosh as the changes fly to the stack, a camera shutter for the notes,
          a swoosh for the pasted lyrics.
   42.35  The control center comes up at dawn: a gust, and a pop as each slide lands in it; a
@@ -65,7 +65,7 @@ END = 60.5
 T_DROP, T_FINAL = 21.293, 132.25
 BUZZ = [0.05, 3.55, 4.3, 6.9]
 TO_PHONE = [3.35, 6.65]                                           # the camera goes to the phone
-TYPING = [(19.0, 21.9, 91), (29.5, 30.6, 33), (36.15, 37.2, 33)]      # start, end, characters
+TYPING = [(19.0, 21.9, 91, 6), (29.5, 30.6, 33, 5), (36.15, 37.2, 33, 5)]   # start, end, characters, a capture every
 SENDS = [21.95, 30.65, 37.25]
 STEPS = [22.55, 22.9, 23.25, 23.6, 31.35, 31.7, 32.05, 37.95, 38.3, 38.65]
 STACK = [25.6, 32.45, 39.05]                                          # the changes fly to the stack
@@ -110,10 +110,26 @@ put(clip("dah"), DROP - .03, -6)
 put(clip("gospel", T_DROP - .02, T_DROP + (OUT - DROP)), DROP - .02, -3, fin=.02, fout=.8)
 
 # Pillar at work, on the beat
-tap = highpass(clip("clock", .05, .14), 1800)
-for a, b, n in TYPING:
-    for i in range(n // 3):
-        put(tap, a + (b - a) * i / max(1, n // 3 - 1), -19 - 3 * (i % 2))
+# A phone keyboard's tap: a soft, short tick, not a mechanical key. Made here: a few
+# milliseconds of band-passed noise over a quick high "tock", each one a little different.
+rng = np.random.default_rng(3)
+def key_tap(seed):
+    r = np.random.default_rng(seed); n = sec(.022); tt = np.arange(n) / SR
+    noise = sosfilt(butter(2, [2600, 7000], "band", fs=SR, output="sos"), r.standard_normal(n)) * np.exp(-tt / .0025)
+    tock = np.sin(2 * np.pi * r.uniform(1500, 1750) * tt) * np.exp(-tt / .006) * .35
+    y = (noise * .55 + tock).astype(np.float32); y /= np.max(np.abs(y))
+    return np.vstack([y, y])
+def shot_times(a, b, n, every):
+    # the stage swaps to a new capture of the composer at these times (stage.html: types() and seq())
+    marks = list(range(every, n, every)) + [n]
+    return [a + (b - a) * i / max(1, len(marks) - 1) for i in range(len(marks))]
+for a, b, n, every in TYPING:
+    ts = shot_times(a, b, n, every)
+    # a tap as each new piece of text appears, and one between: a quick thumb, in step with the screen
+    taps = [t for i, t in enumerate(ts) for t in ([t] if i == 0 else [(ts[i - 1] + t) / 2, t])]
+    for i, t in enumerate(taps):
+        put(key_tap(i + int(a * 10)), t - .005 + rng.uniform(-.008, .008), -8 - rng.uniform(0, 4))
+tap = key_tap(99)
 for t in SENDS: put(clip("pop"), t - .1, -3)
 for t in STEPS: put(clip("sparkle", 0, .45), t, -17, fout=.2)
 for t in STACK: put(clip("gust", 0, .9), t - .3, -12, fin=.15, fout=.3)
@@ -126,7 +142,7 @@ for i, t in enumerate(LANDS): put(clip("pop"), t - .08, -13 - 2 * (i % 3))
 put(clip("sparkle", 0, 1.2), SWAP, -12, fout=.5)
 put(clip("pop"), LIVE - .06, -5)                                 # the hymn goes live
 put(clip("angel", 0, 5.5), LIVE, -12, fin=.6, fout=1.4)
-for t in (46.35, 49.95): put(clip("gust", 0, .5), t - .12, -13, fin=.05, fout=.25)   # the cuts to the copy
+for t in (46.35, 49.6): put(clip("gust", 0, .5), t - .12, -13, fin=.05, fout=.25)   # the cuts to the copy
 
 # 51.4 · the message to Pillar, and the wait: near silence, three ticks
 put(clip("pop"), 51.6 - .08, -4)
