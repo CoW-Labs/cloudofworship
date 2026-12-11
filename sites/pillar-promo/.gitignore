@@ -1,0 +1,8 @@
+frames/
+frames-v/
+stills/
+*.mp4
+music/bed.wav
+music/_tmp/
+music/*.mp3
+music/src/
