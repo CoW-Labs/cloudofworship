@@ -1,19 +1,21 @@
 """The Pillar launch film's soundtrack, and the beat map the picture follows.
 
-The arc, in video time (the picture is authored in the same seconds):
-  0      Saturday, 11:48pm. A clock ticks once a second; the phone buzzes as the minister,
-         the song leader and the announcer each send something for Sunday.
-  8.4    Silence. Everything stops for a breath.
-  9.2    A heavenly choir swells and a riser climbs as a pillar of cloud rises; a gust of
-         wind as it gathers the messages up.
-  13.93  The drop: a choir hit, and the gospel groove comes in where its drums start. Pillar
-         works on the beat: a pop as each message is sent, a sparkle for each step, a
-         whoosh as each change lands, a camera shutter for the notes, a swoosh for the
-         pasted lyrics.
-  33.43  The groove cuts dead on a bar line. One clock tick in the silence.
-  33.9   Dawn. An angel choir, warm and slow: relief.
-  39.9   The groove's last bars return under Pillar's reply, and its final chord lands as
-         the reply finishes (44.72), then rings out under the address.
+The arc, in video time (stage.html is authored in the same seconds):
+  0      Saturday, 11:48pm. A clock ticks once a second under each line of copy; the phone
+         buzzes (and the frame shakes) as the minister, the song leader and the announcer
+         each send something for Sunday. A soft whoosh each time the camera goes to the phone.
+  10.45  Silence. Everything stops for a breath.
+  11.15  A heavenly choir swells and a riser climbs as a pillar of cloud rises: "Meet Pillar."
+  15.9   The drop: a choir hit, and the gospel groove comes in where its drums start. Pillar
+         works on the beat: taps as the request is typed, a pop as it is sent, a sparkle for
+         each step, a whoosh as the changes fly to the stack, a camera shutter for the notes,
+         a swoosh for the pasted lyrics.
+  42.35  The control center comes up at dawn: a gust, and a pop as each slide lands in it; a
+         sparkle as the schedule fills. A hymn goes live (47.9) under an angel choir.
+  51.4   The groove fades out. A message to Pillar pops in; then the wait, in near silence,
+         three clock ticks while the dots bounce.
+  54.7   One dot becomes the mark: choir hit, and the track's final chord, ringing out under
+         the name and the address.
 
 Sources are from Pixabay (Pixabay Content License) and are fetched into music/src, not committed.
 Writes music/bed.wav and music/timing.json (anchors, beats, stop, end) for render.mjs.
@@ -55,19 +57,20 @@ S = {k: load(k) for k in FILES}
 db = lambda d: 10 ** (d / 20)
 sec = lambda s: int(round(s * SR))
 
-# ── the timeline, in video seconds ──
-DROP = 13.93           # the groove's drums come in (track 21.293s)
-CUT = 33.43            # seven bars later the groove stops dead
-DAWN = 33.9
-FINAL = 44.72          # the track's final chord (132.25s) lands as Pillar's reply finishes
-END = 48.6
+# ── the timeline, in video seconds (the same as stage.html's) ──
+DROP = 15.9            # the groove's drums come in (track 21.293s)
+OUT = 52.2             # the groove has faded out under the message to Pillar
+FINAL = 54.7           # the track's final chord (132.25s) as the dot becomes the mark
+END = 59.5
 T_DROP, T_FINAL = 21.293, 132.25
-BACK_IN = 39.9         # the groove's last bars come back
-TYPING = [(15.32, 18.11, 91), (22.6, 23.68, 33), (26.8, 27.86, 33)]   # start, end, characters
-SENDS = [18.11, 23.68, 27.86]
-STEPS = [18.8, 19.15, 19.5, 19.85, 24.38, 24.73, 25.08, 28.56, 28.9, 29.25]
-LANDS = [20.2, 25.43, 29.6]
-BUZZ = [1.9, 3.5, 5.0, 6.3]
+BUZZ = [2.35, 5.6, 6.35, 9.05]
+TO_PHONE = [2.05, 5.4, 8.8]                                           # the camera goes to the phone
+TYPING = [(19.0, 21.9, 91), (29.5, 30.6, 33), (36.15, 37.2, 33)]      # start, end, characters
+SENDS = [21.95, 30.65, 37.25]
+STEPS = [22.55, 22.9, 23.25, 23.6, 31.35, 31.7, 32.05, 37.95, 38.3, 38.65]
+STACK = [25.6, 32.45, 39.05]                                          # the changes fly to the stack
+CC, SWAP, LIVE = 42.35, 44.3, 47.9
+LANDS = [CC + .25 + i * .1 + .55 for i in range(13)]
 
 bed = np.zeros((2, sec(END + .5)), dtype=np.float32)
 
@@ -91,39 +94,50 @@ def lowpass(y, hz):
 def highpass(y, hz):
     return sosfilt(butter(2, hz, "high", fs=SR, output="sos"), y, axis=1).astype(np.float32)
 
-# 0 · Saturday night: the clock, and the phone buzzing
-put(clip("clock", 0, 8.35), 0.0, -4, fin=.05, fout=.06)
-for t in BUZZ: put(clip("buzz", 0, .72), t, -5, fout=.12)
+# 0 · Saturday night: the clock, the phone buzzing, a breath of air each time we go to the phone
+put(clip("clock", 0, 8.11), 0.0, -4, fin=.05, fout=.05)
+put(clip("clock", 1.0, 3.5), 8.05, -4, fin=.05, fout=.04)       # the clock goes on until the silence
+for t in BUZZ: put(clip("buzz", 0, .72), t, -3, fout=.12)
+for t in TO_PHONE: put(clip("gust", .2, .9), t - .15, -17, fin=.1, fout=.3)
 
-# 9.2 · the pillar of cloud: choir swell, riser, a gust
-put(clip("choir", 0, 7.0), 9.2, -9, fin=.9, fout=1.6)
+# 11.15 · the pillar of cloud: choir swell, riser, a gust
+put(clip("choir", 0, 6.5), 11.15, -9, fin=.9, fout=1.4)
 put(clip("riser", 1.5), DROP - (S["riser"].shape[1] / SR - 1.5) - .04, -5, fin=.4)
-put(clip("gust", 0, 3.0), 9.9, -8, fin=.2, fout=1.0)
+put(clip("gust", 0, 3.0), 11.6, -8, fin=.2, fout=1.0)
 
-# 13.93 · the drop: the groove from where its drums start, to the cut
+# 15.9 · the drop: the groove from where its drums start, through the control center
 put(clip("dah"), DROP - .03, -6)
-put(clip("gospel", T_DROP - .02, T_DROP + (CUT - DROP)), DROP - .02, -3, fin=.02, fout=.03)
+put(clip("gospel", T_DROP - .02, T_DROP + (OUT - DROP)), DROP - .02, -3, fin=.02, fout=.8)
 
 # Pillar at work, on the beat
 tap = highpass(clip("clock", .05, .14), 1800)
 for a, b, n in TYPING:
     for i in range(n // 3):
-        put(tap, a + (b - a) * i / max(1, n // 3 - 1), -21 - 3 * (i % 2))
+        put(tap, a + (b - a) * i / max(1, n // 3 - 1), -19 - 3 * (i % 2))
 for t in SENDS: put(clip("pop"), t - .1, -3)
 for t in STEPS: put(clip("sparkle", 0, .45), t, -17, fout=.2)
-for t in LANDS: put(clip("gust", .0, .9), t - .35, -12, fin=.15, fout=.3)
-put(clip("shutter"), 22.27, -2)
-put(clip("gust", 0, .8), 26.3, -10, fin=.1, fout=.3)
+for t in STACK: put(clip("gust", 0, .9), t - .3, -12, fin=.15, fout=.3)
+put(clip("shutter"), 29.05, -2)
+put(clip("gust", 0, .8), 35.6, -10, fin=.1, fout=.3)
 
-# 33.43 · the cut: one tick in the silence, then dawn
-put(clip("clock", 0, .5), 33.6, -6, fout=.2)
-put(clip("angel", 0, 7.4), DAWN, -7, fin=.8, fout=1.6)
+# 42.35 · the control center: a gust as it comes up, a pop for each slide that lands
+put(clip("gust", 0, 2.2), CC - .3, -8, fin=.2, fout=.8)
+for i, t in enumerate(LANDS): put(clip("pop"), t - .08, -13 - 2 * (i % 3))
+put(clip("sparkle", 0, 1.2), SWAP, -12, fout=.5)
+put(clip("pop"), LIVE - .06, -5)                                 # the hymn goes live
+put(clip("angel", 0, 5.5), LIVE, -12, fin=.6, fout=1.4)
 
-# 39.9 · the groove's last bars under Pillar's reply; the final chord as it finishes
-a = T_FINAL - (FINAL - BACK_IN)
-put(clip("gospel", a, a + (END - BACK_IN)), BACK_IN, -3, fin=.6, fout=1.2)
-put(clip("pop"), 40.5, -5)
-put(clip("pop"), FINAL - .08, -4)
+# 51.4 · the message to Pillar, and the wait: near silence, three ticks
+put(clip("pop"), 51.6 - .08, -4)
+put(clip("pop"), 52.3 - .08, -8)
+for t in (52.8, 53.5, 54.0): put(clip("clock", 0, .45), t, -9, fout=.2)
+put(clip("riser", 4.6), FINAL - (S["riser"].shape[1] / SR - 4.6) - .02, -10, fin=.3)
+
+# 54.7 · the mark: the choir hit and the track's final chord
+put(clip("dah"), FINAL - .03, -2)
+put(clip("gospel", T_FINAL - .03, T_FINAL + (END - FINAL)), FINAL - .03, 2, fin=.02, fout=1.5)
+put(clip("sparkle", 0, 1.6), FINAL + .3, -13, fout=.6)
+put(clip("pop"), FINAL + 1.7, -9)                                # the address
 
 peak = np.max(np.abs(bed))
 bed *= db(-1) / peak
@@ -132,8 +146,6 @@ sf.write(here / "bed.wav", bed.T, SR)
 # beats of the groove, in video time, for the picture's on-beat pulses
 y, sr = librosa.load(SRC / "gospel.mp3", sr=22050, mono=True)
 _, tb = librosa.beat.beat_track(y=y, sr=sr, units="time", start_bpm=86)
-beats = [round(float(b - T_DROP + DROP), 3) for b in tb if DROP - .01 <= b - T_DROP + DROP < CUT]
-# the tracker loses the beat as the song winds down, so count back from the final chord instead
-beats += sorted(round(FINAL - k * 60 / 86.13, 3) for k in range(0, 8) if FINAL - k * 60 / 86.13 >= BACK_IN + .4)
+beats = [round(float(b - T_DROP + DROP), 3) for b in tb if DROP - .01 <= b - T_DROP + DROP < OUT - .8]
 json.dump({"anchors": [[0, 0], [END, END]], "beats": beats, "stop": END, "end": END}, open(here / "timing.json", "w"))
 print(f"bed.wav {bed.shape[1] / SR:.2f}s peak {peak:.2f}; {len(beats)} beats")

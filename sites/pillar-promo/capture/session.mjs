@@ -59,9 +59,9 @@ const streamHook = () => {
   }
 }
 
-export async function openSession({ width = 390, height = 844, scale = 3 } = {}) {
+export async function openSession({ width = 390, height = 844, scale = 3, mobile = true } = {}) {
   const browser = await chromium.launch()
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: true, hasTouch: true })
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: mobile, hasTouch: mobile })
   await ctx.addCookies([{ name: "token", value: "demo", domain: "localhost", path: "/" }])
   await ctx.addInitScript(([u, c]) => {
     // One-time feature intros would cover the panel; this church has seen them.

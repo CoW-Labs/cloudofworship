@@ -2,89 +2,114 @@
 <meta charset="utf-8">
 <title>Pillar · launch film stage</title>
 <!--
-  Pillar launch film. 1920x1080, about 48.6s, 30fps. "By day, a pillar of cloud" (Exodus 13:21).
+  Pillar launch film. 1920x1080, about 59.5s, 30fps.
   Deterministic: nothing animates on its own. render.mjs calls seek(t) once per frame, in video seconds.
   Preview in real time: open stage.html?play in Chrome (serve the folder, or allow file access).
-  The phone shows the real Pillar panel: captures of the app, made by capture/capture.mjs
-  (assets/app/*.webp). The cloud, the messages and the light are the film's own.
+  The phone shows the real Pillar panel (capture/capture.mjs) and the control center is the real
+  desktop app (capture/desk.mjs): assets/app/*.webp. The lock screen, the cloud, the copy and the
+  closing chat bubbles are the film's own.
+  The copy and the phone take turns, always centred; a camera follows whatever is happening on
+  the phone (the typing, the reply, the changes) so it is legible at every moment.
 -->
 <style>
 @font-face{font-family:BricoC;src:url(../../public/fonts/BricolageGrotesque48ptCondensed-Bold.woff2);font-weight:700}
 @font-face{font-family:BricoC;src:url(../../public/fonts/BricolageGrotesque48ptCondensed-ExtraBold.woff2);font-weight:800}
 @font-face{font-family:Brico;src:url(../../public/fonts/BricolageGrotesque-latin.woff2);font-weight:200 800}
 @font-face{font-family:Geist;src:url(../../public/fonts/Geist-latin.woff2);font-weight:100 900}
-:root{--night:#0c0f19;--snow:#f8f9fb;--ink:#101828;--lilac:#e5cbff;--lilac2:#d0bfee;--p200:#e9d5ff;--p500:#a855f7;--p800:#6b21a8;--brand:#8a41c9;--gold:#f6d08e}
+:root{--night:#0c0f19;--ink:#101828;--lilac:#e5cbff;--brand:#8a41c9}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);font-family:Geist,sans-serif;-webkit-font-smoothing:antialiased}
 .abs{position:absolute}
 .hd{font-family:BricoC,sans-serif;font-weight:800;letter-spacing:-.025em;line-height:.9}
 .u{display:inline-block;will-change:transform,filter,opacity}
-#bg{inset:0}
+#bg,#stars{inset:0}
 #cloud{left:0;top:0}
-#stars{inset:0}
 
-/* copy, left of the phone */
-.copy{left:150px;width:760px;color:#fff;font-size:118px}
-.copy.sm{font-size:96px}
-.cap{color:#ffffffaa;font:500 30px/1.2 Geist;letter-spacing:.01em}
+/* copy: one line at a time, in the middle of the frame */
+.line{inset:0;display:flex;align-items:center;justify-content:center;z-index:30;pointer-events:none}
+.copy{color:#fff;font-size:150px;text-align:center;text-shadow:0 6px 50px #12082a88}
+.copy.ink{text-shadow:none}
 
-/* the phone */
-#phone{left:0;top:0;width:449px;height:976px;border-radius:70px;background:#0b0b0f;padding:14px;transform-origin:50% 50%;
+/* the phone; transform-origin 0 0, the camera places it */
+#phone{left:0;top:0;width:449px;height:976px;border-radius:70px;background:#0b0b0f;padding:14px;transform-origin:0 0;z-index:20;
   box-shadow:0 0 0 2px #2a2a33,0 0 0 4px #0b0b0f,0 50px 120px #000a,0 0 160px #8a41c955}
 #phone .scr{position:relative;width:421px;height:948px;border-radius:56px;overflow:hidden;background:#fff}
 #phone .bar{position:absolute;left:0;right:0;top:0;height:37px;background:#fff;z-index:3;display:flex;align-items:center;justify-content:space-between;padding:6px 34px 0 42px;font:600 17px/1 Geist;color:#101828}
 #phone .bar i{display:inline-block;width:27px;height:12px;border:2px solid #101828;border-radius:4px;position:relative}
 #phone .bar i:after{content:"";position:absolute;inset:1px;right:5px;background:#101828;border-radius:1px}
-#phone .isl{position:absolute;left:50%;top:9px;width:118px;height:30px;margin-left:-59px;border-radius:20px;background:#0b0b0f;z-index:4}
+#phone .isl{position:absolute;left:50%;top:9px;width:118px;height:30px;margin-left:-59px;border-radius:20px;background:#0b0b0f;z-index:8}
 #phone .shot{position:absolute;left:0;top:37px;width:421px;height:911px;background-size:421px 911px;background-repeat:no-repeat}
-#phone .dim{position:absolute;inset:0;background:#000;opacity:0;z-index:5}
 
-/* Saturday night's messages: the film's own notification cards */
-.note{left:0;top:0;width:500px;padding:20px 24px;border-radius:28px;background:#1d2130ee;color:#fff;display:flex;gap:16px;align-items:flex-start;
-  box-shadow:0 24px 60px #000b,inset 0 0 0 1px #ffffff14;backdrop-filter:blur(8px)}
-.note .av{flex:none;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:700 21px/1 Geist;color:#101828}
-.note b{font:600 21px/1.2 Geist}
-.note small{float:right;font:500 17px/1.6 Geist;color:#ffffff88}
-.note p{margin-top:5px;font:400 21px/1.3 Geist;color:#ffffffd9}
+/* Saturday night's lock screen and its messages (the film's own) */
+#lockscr{position:absolute;inset:0;z-index:6;background:radial-gradient(120% 80% at 50% 0%,#3a2470,#17122e 60%,#0b0a18);color:#fff;text-align:center}
+#lockscr .date{position:absolute;left:0;right:0;top:86px;font:500 20px/1 Geist;color:#ffffffcc}
+#lockscr .time{position:absolute;left:0;right:0;top:110px;font:600 104px/1 Geist;letter-spacing:-.03em}
+.note{position:absolute;left:12px;top:0;width:397px;padding:12px 14px;border-radius:22px;background:#f3eefcde;color:#101828;display:flex;gap:11px;align-items:center;text-align:left;
+  box-shadow:0 10px 26px #0007}
+.note .av{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 15px/1 Geist;color:#101828}
+.note b{font:600 15.5px/1.2 Geist}
+.note small{float:right;font:500 13px/1.5 Geist;color:#667085}
+.note p{margin-top:2px;font:400 15.5px/1.28 Geist;color:#344054}
 
-/* the pillar of slides: real slide cards from the schedule */
-.card{left:0;top:0;width:256px;height:142px;border-radius:16px;background-repeat:no-repeat;box-shadow:0 14px 34px #000a,0 0 0 1px #ffffff1c;transform-origin:50% 50%}
+/* the slides Pillar adds: real cards, cropped from the desktop control center (2x) */
+.card{left:0;top:0;width:352.6px;height:198.2px;border-radius:12px;background-repeat:no-repeat;background-size:3200px 2000px;box-shadow:0 14px 34px #000a;transform-origin:0 0}
+
+/* the control center: the real desktop app */
+#cc{left:0;top:0;width:1600px;height:1000px;border-radius:22px;overflow:hidden;transform-origin:0 0;background:#f9fafb;box-shadow:0 40px 140px #2b0b4a66,0 0 0 1px #0000000f}
+#cc div{position:absolute;inset:0;background-size:1600px 1000px}
+#ccards{left:0;top:0}
 
 /* dawn and the end */
 #sun{left:960px;top:1180px;width:2600px;height:2000px;margin:-1000px 0 0 -1300px;background:radial-gradient(closest-side,#ffe7c2,#ffc98f88 35%,#f6a96b33 60%,#0000);opacity:0}
-#endcard{left:960px;top:470px;width:900px;margin-left:-450px;border-radius:40px;background:#fff;overflow:hidden;box-shadow:0 40px 120px #6b21a855,0 0 0 1px #e9d5ff}
-#endcard .row{position:relative;width:900px;height:168px;background-size:900px auto;background-repeat:no-repeat;background-position:0 -38px}
-#url{left:0;right:0;top:790px;text-align:center}
+#chat{inset:0;z-index:25}
+#scrim{left:360px;top:190px;width:1200px;height:700px;background:radial-gradient(closest-side,#0b0818e6,#0b081899 55%,#0b081800);z-index:29;opacity:0}
+.bub{position:absolute;font:500 54px/1.25 Geist;color:#101828;background:#fff;border-radius:48px;padding:34px 50px;box-shadow:0 30px 80px #6b21a840,0 0 0 1px #e9d5ff}
+#ask{right:380px;top:300px;width:1000px;border-bottom-right-radius:14px;background:#f2f4f7}
+#wait{left:540px;top:600px;width:250px;height:124px;border-bottom-left-radius:14px;padding:0}
+#wait i{position:absolute;top:48px;width:28px;height:28px;border-radius:50%;background:#a855f7}
+#ava{left:400px;top:614px;width:120px;height:120px;border-radius:50%;background:#f3e8ff;box-shadow:0 0 0 1px #e9d5ff}
+#ava img{width:100%;height:100%}
+#mark{left:0;top:0;width:220px;height:220px;z-index:40}
+#name{left:0;right:0;top:640px;text-align:center;font:700 64px/1 Brico;color:#3b0764;letter-spacing:-.02em;z-index:40}
+#url{left:0;right:0;top:760px;text-align:center;z-index:40}
 .pillbtn{display:inline-flex;align-items:center;gap:14px;height:84px;padding:0 44px;border-radius:99px;background:var(--brand);color:#fff;font:600 34px/1 Geist;box-shadow:0 7px 0 #6b17a9,0 20px 50px #8a41c966}
 .pillbtn svg{width:30px;height:30px}
-#lock{left:0;right:0;top:950px;display:flex;justify-content:center;align-items:center;gap:14px;font:700 32px/1 Brico;color:#3b0764}
-#lock img{width:44px}
-#grain{opacity:.07;mix-blend-mode:overlay}
-#vig{inset:0;background:radial-gradient(120% 100% at 50% 45%,#0000 55%,#0008)}
-#black{inset:0;background:#000;opacity:0}
+#grain{opacity:.07;mix-blend-mode:overlay;z-index:60}
+#vig{inset:0;background:radial-gradient(120% 100% at 50% 45%,#0000 55%,#0008);z-index:59}
+#black{inset:0;background:#000;opacity:0;z-index:70}
 </style>
 
 <div class="abs" id="bg"></div>
 <canvas class="abs" id="stars" width="1920" height="1080"></canvas>
 <div class="abs" id="sun"></div>
 <canvas class="abs" id="cloud" width="960" height="540" style="width:1920px;height:1080px;filter:blur(.6px)"></canvas>
+<div class="abs" id="cc"><div id="ccB"></div><div id="ccA"></div></div>
+<div class="abs" id="ccards"></div>
 <div class="abs" id="cards"></div>
-<div class="abs" id="notes"></div>
-<div class="abs" id="phone"><div class="scr"><div class="bar"><span id="clockTxt">11:48</span><i></i></div><div class="isl"></div><div class="shot" id="shotA"></div><div class="shot" id="shotB"></div><div class="dim" id="dim"></div></div></div>
-<div class="abs copy hd" id="c1"></div>
-<div class="abs copy hd" id="c2"></div>
-<div class="abs cap" id="cap"></div>
-<div class="abs" id="endcard"><div class="row" id="rowA"></div></div>
-<div class="abs" id="url"><span class="pillbtn">app.cloudofworship.com<svg viewBox="0 0 256 256" fill="#fff"><path d="M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm-24 104a8 8 0 0 1-16 0v-28.69l-50.34 50.35a8 8 0 0 1-11.32-11.32L156.69 96H128a8 8 0 0 1 0-16h48a8 8 0 0 1 8 8Z"/></svg></span></div>
-<div class="abs" id="lock"><img src="../../design-system/assets/logos/cow-mark.svg" alt="">Cloud of Worship</div>
+<div class="abs" id="phone"><div class="scr"><div class="bar"><span id="clockTxt">11:48</span><i></i></div><div class="isl"></div><div class="shot" id="shotA"></div><div class="shot" id="shotB"></div>
+  <div id="lockscr"><div class="date">Saturday, December 13</div><div class="time">11:48</div><div id="notes"></div></div></div></div>
+<div class="abs" id="scrim"></div>
+<div class="abs" id="chat">
+  <div class="bub" id="ask">Hey Pillar, let’s plan services for tomorrow, shall we?</div>
+  <div class="abs" id="ava"><img src="../../public/images/pillar-mascot.svg" alt=""></div>
+  <div class="bub" id="wait"><i id="d0"></i><i id="d1"></i><i id="d2"></i></div>
+</div>
+<img class="abs" id="mark" src="../../design-system/assets/logos/cow-mark.svg" alt="">
+<div class="abs" id="name">Cloud of Worship</div>
+<div class="abs" id="url"><span class="pillbtn">app.cloudofworship.com<svg viewBox="0 0 256 256" fill="#fff"><path d="M208 32H48a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h160a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Zm-24 104a8 8 0 0 1-16 0v-28.690l-50.340 50.350a8 8 0 0 1-11.320-11.320L156.690 96H128a8 8 0 0 1 0-16h48a8 8 0 0 1 8 8Z"/></svg></span></div>
 <div class="abs" id="vig"></div>
 <canvas class="abs" id="grain" width="960" height="540" style="width:1920px;height:1080px"></canvas>
 <div class="abs" id="black"></div>
 
 <script>
 const W = 1920, H = 1080
-const TIMING = { END: 48.6, DROP: 13.93, CUT: 33.43, DAWN: 33.9, BACK: 39.9, FINAL: 44.72 }
-const { END, DROP, CUT, DAWN, FINAL } = TIMING
+// The film's clock; music/score.py places every sound on these same seconds.
+const T = {
+  N: [2.35, 5.6, 6.35, 9.05],   // the phone buzzes
+  BLACK: 10.45, CLOUD: 11.15, DROP: 15.9,
+  CC: 42.35, SWAP: 44.3, LIVE: 47.9, CHAT: 51.4, ASK: 51.6, WAIT: 52.3, FINAL: 54.7, END: 59.5,
+}
+const { DROP, CC, SWAP, LIVE, CHAT, ASK, WAIT, FINAL, END } = T
 const $ = id => document.getElementById(id)
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const prog = (t, a, b) => clamp((t - a) / (b - a))
@@ -96,9 +121,10 @@ const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 const mix = (a, b, p) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], p))).join(",")})` }
 const style = (el, o) => { for (const k in o) k.startsWith("--") ? el.style.setProperty(k, o[k]) : el.style[k] = o[k] }
 const blurF = b => b > .05 ? `blur(${b}px)` : "none"
+const win = (t, a, b, fin = .3, fout = .3) => t < a || t >= b ? 0 : Math.min(eOut(prog(t, a, a + fin)), 1 - eIn(prog(t, b - fout, b)))
 
-// ---------- text: "[part]" is highlighted; the brand's blur-into-focus reveal ----------
-function setText(el, src, hl = "#e5cbff") {
+// ---------- copy: "[part]" is highlighted; the brand's blur-into-focus reveal ----------
+function setText(el, src, hl) {
   el.innerHTML = ""; const spans = []
   src.split("\n").forEach((line, li) => {
     if (li) el.appendChild(document.createElement("br"))
@@ -107,7 +133,7 @@ function setText(el, src, hl = "#e5cbff") {
       if (part === "[") { em = true; continue } if (part === "]") { em = false; continue }
       for (const u of [...part]) {
         const s = document.createElement("span"); s.className = "u"
-        s.textContent = u === " " ? "\u00a0" : u
+        s.textContent = u === " " ? " " : u
         s._em = em; s._hl = hl; el.appendChild(s); if (u !== " ") spans.push(s)
       }
     }
@@ -122,87 +148,110 @@ function reveal(el, t, start, { stagger = .03, dur = .8, blur = 16, rise = 26, f
     if (s._em) s.style.color = mix(from, s._hl, p)
   })
 }
-function out(el, t, start, { dur = .45, blur = 22, rise = -22 } = {}) {
-  const p = eIn(prog(t, start, start + dur))
-  el.style.opacity = 1 - p; el.style.filter = blurF(p * blur); el.style.transform = `translateY(${p * rise}px)`
-}
-// One line of copy at a time: [start, end, text, top, highlight, size class]
+// [start, end, text, ink?]: ink lines sit on the morning light, in the brand's dark purple
 const LINES = [
-  [0.35, 2.55, "Saturday,\n[11:48pm.]", 330],
-  [2.75, 4.85, "Sunday is\n[coming.]", 330],
-  [5.05, 8.4, "Everyone has\n[something\nto add.]", 270],
-  [10.05, 12.45, "By day,\n[a pillar\nof cloud.]", 270, "#ffffff"],
-  [DROP, 15.2, "Meet\n[Pillar.]", 360],
-  [15.32, 18.05, "Just\n[ask.]", 360],
-  [18.25, 20.1, "It doesn’t\njust answer.", 360],
-  [20.2, 22.15, "[It gets\nit done.]", 360],
-  [22.29, 26.3, "Notes in\na [photo.]", 360],
-  [26.47, 30.5, "Lyrics in\na [paste.]", 360],
-  [30.65, CUT, "Sunday,\n[built.]", 360],
-  [34.35, 36.55, "Sunday’s\n[ready.]", 360, "#6b21a8"],
-  [36.75, 39.4, "Rest on\n[Saturday.]", 360, "#6b21a8"],
+  [0.3, 2.0, "Saturday,\n[11:48pm.]"],
+  [3.9, 5.35, "Sunday is\n[coming.]"],
+  [7.2, 8.75, "Everyone has\n[something to add.]"],
+  [12.0, 13.7, "Meet\n[Pillar.]"],
+  [13.8, 15.5, "Your planning\n[partner.]"],
+  [17.5, 18.85, "Just\n[ask.]"],
+  [23.95, 25.4, "It doesn’t just answer.\n[It gets it done.]"],
+  [27.6, 28.9, "Notes in\na [photo.]"],
+  [34.3, 35.6, "Lyrics in\na [paste.]"],
+  [40.95, 42.3, "Sunday,\n[built.]"],
+  [46.35, 47.8, "Built into your\n[control center.]", 1],
+  [49.95, 51.3, "Sunday’s\n[ready.]", 1],
 ]
-LINES.forEach(L => { const el = document.createElement("div"); el.className = "abs copy hd"; setText(el, L[2], L[4] || "#e5cbff"); el.style.top = `${L[3]}px`; el.style.display = "none"; document.body.insertBefore(el, $("c1")); L.el = el })
-setText($("cap"), "Exodus 13:21")
+LINES.forEach(L => {
+  const w = document.createElement("div"); w.className = "abs line"
+  const el = document.createElement("div"); el.className = "copy hd" + (L[3] ? " ink" : "")
+  setText(el, L[2], L[3] ? "#7e22ce" : "#e5cbff"); w.appendChild(el); document.body.insertBefore(w, $("chat")); L.w = w; L.el = el
+})
+const lineOn = t => LINES.some(L => t >= L[0] && t < L[1])
 
 // ---------- the phone's screen: real captures of the Pillar panel ----------
 const SHOT = n => `url(assets/app/${n}.webp)`
 const seq = (prefix, names, a, b) => names.map((n, i) => [a + (b - a) * i / Math.max(1, names.length - 1), `${prefix}${n}`])
 const pad = n => String(n).padStart(3, "0")
-const types = (p, n, every) => { const r = []; for (let i = every; i < n; i += every) r.push(pad(i)); r.push(pad(n)); return r }
+const types = (n, every) => { const r = []; for (let i = every; i < n; i += every) r.push(pad(i)); r.push(pad(n)); return r }
+const SAY = ["000", "003", "006", "009", "012", "015"]
 const SCREENS = [
-  [0, "home"], [12.4, "open"],
-  ...seq("a-type", types("a", 91, 6), 15.32, 18.05), [18.11, "a-sent"], [18.4, "a-ack"],
-  [18.8, "a-step0"], [19.15, "a-step1"], [19.5, "a-step2"], [19.85, "a-step3"], [20.2, "a-draft"],
-  ...seq("a-say", ["000", "003", "006", "009", "012", "015"], 20.55, 21.4), [21.75, "a-done"],
-  [22.29, "b-photo"], ...seq("b-type", types("b", 33, 5), 22.6, 23.62), [23.68, "b-sent"], [23.95, "b-ack"],
-  [24.38, "b-step0"], [24.73, "b-step1"], [25.08, "b-step2"], [25.43, "b-draft"],
-  ...seq("b-say", ["000", "003", "006", "009", "012", "015"], 25.6, 26.15), [26.3, "b-done"],
-  [26.47, "c-paste"], ...seq("c-type", types("c", 33, 5), 26.8, 27.8), [27.86, "c-sent"], [28.15, "c-ack"],
-  [28.56, "c-step0"], [28.9, "c-step1"], [29.25, "c-step2"], [29.6, "c-draft"],
-  ...seq("c-say", ["000", "003", "006", "009", "012", "015"], 29.85, 30.35), [30.5, "c-done"],
-  [31.15, "schedule-top"],
+  [0, "home"], [15.5, "open"],
+  ...seq("a-type", types(91, 6), 19.0, 21.9), [21.95, "a-sent"], [22.25, "a-ack"],
+  [22.55, "a-step0"], [22.9, "a-step1"], [23.25, "a-step2"], [23.6, "a-step3"], [25.45, "a-draft"],
+  ...seq("a-say", SAY, 26.2, 26.9), [27.1, "a-done"],
+  [29.0, "b-photo"], ...seq("b-type", types(33, 5), 29.5, 30.6), [30.65, "b-sent"], [30.95, "b-ack"],
+  [31.35, "b-step0"], [31.7, "b-step1"], [32.05, "b-step2"], [32.4, "b-draft"],
+  ...seq("b-say", SAY, 33.0, 33.6), [33.8, "b-done"],
+  [35.7, "c-paste"], ...seq("c-type", types(33, 5), 36.15, 37.2), [37.25, "c-sent"], [37.55, "c-ack"],
+  [37.95, "c-step0"], [38.3, "c-step1"], [38.65, "c-step2"], [39.0, "c-draft"],
+  ...seq("c-say", SAY, 39.5, 40.05), [40.3, "c-done"],
 ]
-const ROWS = [[40.5, "end-typing"], ...seq("end-say", ["00", "01", "02", "03", "04", "05", "06", "07", "08"], 41.25, 44.4), [FINAL, "end-said"]]
 const at = (list, t) => { let k = 0; for (let i = 0; i < list.length; i++) if (list[i][0] <= t) k = i; return k }
 
-// ---------- the pillar of slides: real cards from the finished schedule, landing as Pillar adds them ----------
-// [shot, col, row-top (css px)] in the 390-wide capture; each card is 160 x 89 there.
-const CW = 160, CH = 89, K = 1.6
-const C = (shot, col, y) => ({ shot, x: col ? 201 : 29, y })
-const rowY = k => 119 + 102 * k
-const CARDS = [
-  // Welcome is already there; then, as each reply lands: the service, the notes, the song; Announcements caps it
-  { ...C("schedule-top", 0, rowY(0)), at: DROP + .35 },
-  ...[[1, 0], [0, 1], [1, 1], [0, 2], [1, 2]].map(([c, r], i) => ({ ...C("schedule-top", c, rowY(r)), at: 20.25 + i * .13 })),
-  ...[[0, 3], [1, 3], [0, 4], [1, 4], [0, 5], [1, 5]].map(([c, r], i) => ({ ...C("schedule-top", c, rowY(r)), at: 25.48 + i * .12 })),
-  { ...C("schedule", 0, 555), at: 25.48 + 6 * .12 },
-  { ...C("schedule", 1, 555), at: 29.65 },
-  { ...C("schedule", 0, 657), at: 30.9 },
-]
-const STEP = 44, BASE_Y = 936, COL_X = 1575
-CARDS.forEach((c, i) => {
-  const el = document.createElement("div"); el.className = "abs card"
-  style(el, { backgroundImage: SHOT(c.shot), backgroundSize: `${390 * K}px auto`, backgroundPosition: `${-c.x * K}px ${-c.y * K}px` })
-  $("cards").appendChild(el); c.el = el
-  const r = rng(40 + i); c.jx = (r() - .5) * 16; c.rot = (r() - .5) * 3.4
-})
+// When the phone is on screen: it takes turns with the copy
+const PHONE_WIN = [[2.05, 3.85], [5.4, 7.15], [8.8, 10.45], [15.55, 17.45], [18.9, 23.9], [25.45, 27.55], [28.95, 34.25], [35.65, 40.9]]
 
-// ---------- Saturday night's messages ----------
+// The camera on the phone: [time, x, y, scale], x and y in the phone's own px (449 x 976).
+// C() turns a point of a capture (390 x 844 css px) into the phone's px.
+const C = (x, y) => [14 + x * 911 / 844, 51 + y * 911 / 844]
+const cam = (t0, [x, y], s, dur = .55) => [t0, x, y, s, dur]
+const PCAM = [
+  // Saturday night: close on the messages as they come in, then the whole phone
+  cam(0, [224, 270], 2.4, 0), cam(5.4, [224, 330], 2.2, 0), cam(8.8, [224, 365], 2.05, 0), cam(9.55, [224, 488], .86, .75),
+  // Pillar: the greeting; the typing; what was sent and the steps; the changes; the reply
+  cam(15.5, C(195, 380), 1.9, 0),
+  cam(18.9, C(195, 730), 2.4, 0), cam(21.95, C(195, 175), 2.4),
+  cam(25.45, C(195, 410), 1.45, 0), cam(26.15, C(195, 645), 2.3),
+  cam(28.95, C(195, 740), 2.4, 0), cam(30.65, C(195, 625), 2.3), cam(32.4, C(195, 380), 1.45), cam(32.95, C(195, 660), 2.3),
+  cam(35.65, C(195, 740), 2.4, 0), cam(37.25, C(195, 625), 2.3), cam(39.0, C(195, 400), 1.6), cam(39.45, C(195, 660), 2.3),
+]
+function camAt(keys, t) {
+  const k = at(keys, t), K = keys[k], P = keys[Math.max(0, k - 1)]
+  const p = K[4] ? eIO(prog(t, K[0], K[0] + K[4])) : 1
+  return [lerp(P[1], K[1], p), lerp(P[2], K[2], p), lerp(P[3], K[3], p) * (1 + (t - K[0]) * .006)]
+}
+
+// ---------- Saturday night's messages, on the lock screen ----------
 const NOTES = [
-  [1.9, "PS", "#e9d5ff", "Pastor Sam", "Sermon notes for Sunday. Took a photo 📷", 1290, 110, -3],
-  [3.5, "TL", "#defff3", "Tobi · worship", "New song for the close! Lyrics below 🎶", 1420, 300, 2.5],
-  [5.0, "GA", "#ffd5d5", "Grace · announcements", "Two hymns before the sermon, please 🙏", 1250, 520, -1.5],
-  [6.3, "PS", "#e9d5ff", "Pastor Sam", "Title is “Walk by faith” 🙌", 1400, 720, 3],
+  [T.N[0], "PS", "#e9d5ff", "Pastor Sam", "Sermon notes for Sunday. Took a photo 📷"],
+  [T.N[1], "TL", "#defff3", "Tobi · worship", "New song for the close! Lyrics below 🎶"],
+  [T.N[2], "GA", "#ffd5d5", "Grace · announcements", "Two hymns before the sermon, please 🙏"],
+  [T.N[3], "PS", "#e9d5ff", "Pastor Sam", "Title is “Walk by faith” 🙌"],
 ]
 NOTES.forEach(n => {
-  const el = document.createElement("div"); el.className = "abs note"
-  el.innerHTML = `<div class="av" style="background:${n[2]}">${n[1]}</div><div><small>now</small><b>${n[3]}</b><p>${n[4]}</p></div>`
+  const el = document.createElement("div"); el.className = "note"
+  el.innerHTML = `<div class="av" style="background:${n[2]}">${n[1]}</div><div style="flex:1"><small>now</small><b>${n[3]}</b><p>${n[4]}</p></div>`
   $("notes").appendChild(el); n.el = el
 })
+const buzz = t => T.N.reduce((s, a) => s + (t >= a && t < a + .55 ? (1 - (t - a) / .55) : 0), 0)
+
+// ---------- the slides Pillar adds: real cards from the finished control center ----------
+// slot k of the control center's grid: k < 8 from cc-1 (scrolled to the top), the rest from cc-1b (scrolled to the end)
+const GX = [376, 564.3, 752.5, 940.8], CW = 176.3, CH = 99.1
+const slot = k => k < 8 ? { shot: "cc-1", x: GX[k % 4], y: [119, 230.1][k >> 2] } : { shot: "cc-1b", x: GX[(k - 8) % 4], y: [148.3, 259.4][(k - 8) >> 2] }
+// where each lands in the control center shown at CC (cc-0 at the top of its grid; rows below 367 are scrolled out of view)
+const target = k => ({ x: GX[k % 4], y: [119, 230.1, 341.3, 452.4][k >> 2] })
+const CARDS = [
+  ...[0, 1, 2, 3, 4].map(i => 25.65 + i * .12),            // the service
+  ...[0, 1, 2, 3, 4, 5, 6].map(i => 32.5 + i * .1),        // the sermon notes
+  39.1,                                                   // the new song
+].map((t0, i) => {
+  const k = i + 1, s = slot(k), el = document.createElement("div"); el.className = "abs card"
+  style(el, { backgroundImage: SHOT(s.shot), backgroundPosition: `${-s.x * 2}px ${-s.y * 2}px` })
+  $("cards").appendChild(el)
+  const r = rng(40 + i)
+  return { k, el, at: t0, land: CC + .25 + i * .1, jx: (r() - .5) * 18, rot: (r() - .5) * 3.6 }
+})
+const STACK_X = 1700, STACK_Y = 930, STACK_STEP = 30, STACK_K = .62
+
+// ---------- the control center camera: [time, x, y, scale, dur], in the app's css px (1600 x 1000) ----------
+const CCAM = [[CC, 746, 240, 1.9, 0], [SWAP + .1, 800, 500, 1.0, 1.2], [LIVE, 1369, 214, 2.35, 1.2]]
+const ccMap = ([fx, fy, s], x, y) => [960 + (x - fx) * s, 540 + (y - fy) * s]
 
 // ---------- the pillar of cloud: soft puffs on a canvas ----------
-const CC = $("cloud").getContext("2d")
+const CX = $("cloud").getContext("2d")
 const sprite = (inner, outer) => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128); gr.addColorStop(0, inner); gr.addColorStop(.62, outer); gr.addColorStop(1, outer.replace(/[\d.]+\)$/, "0)")) /* fade to clear in the same colour, never through black */; g.fillStyle = gr; g.fillRect(0, 0, 256, 256); return c }
 const PUFF = { lilac: sprite("rgba(246,240,255,.9)", "rgba(214,196,250,.45)"), shade: sprite("rgba(70,48,120,.7)", "rgba(40,28,80,.35)"), gold: sprite("rgba(255,244,226,.95)", "rgba(255,206,150,.45)"), white: sprite("rgba(255,255,255,.95)", "rgba(255,255,255,.5)") }
 const PUFFS = []
@@ -213,13 +262,11 @@ const PUFFS = []
     PUFFS.push({ u: r(), dx: g * 175, s: 55 + r() * r() * 150, ph: r() * 6.28, f: .25 + r() * .5, sp: .016 + r() * .018 })
   }
 }
-// cx: the column's centre; grow: how much of it has risen (0..1); alpha; warm: 0 lilac .. 1 gold
 function drawCloud(t, { cx = 960, grow = 1, alpha = 1, warm = 0, spread = 1, pulse = 0, shade = 1, white = 0 } = {}) {
-  CC.setTransform(.5, 0, 0, .5, 0, 0)
-  CC.clearRect(0, 0, W, H)
+  CX.setTransform(.5, 0, 0, .5, 0, 0)
+  CX.clearRect(0, 0, W, H)
   if (alpha <= 0) return
   const topY = lerp(H + 200, -260, grow)
-  // where each puff is now: the column rises slowly, billowing in and out along its height
   const pts = []
   for (const p of PUFFS) {
     const u = (p.u + t * p.sp) % 1
@@ -231,23 +278,20 @@ function drawCloud(t, { cx = 960, grow = 1, alpha = 1, warm = 0, spread = 1, pul
     const s = p.s * (1 + .16 * Math.sin(t * .4 + p.ph)) * (1 + pulse * .05)
     pts.push([x, y, s, alpha * edge])
   }
-  // a faint glow around the column, as if it gives off its own light
-  const glow = CC.createLinearGradient(cx - 700, 0, cx + 700, 0)
+  const glow = CX.createLinearGradient(cx - 700, 0, cx + 700, 0)
   const gc = white > 0 ? "255,255,255" : warm > 0 ? "255,214,170" : "190,160,255"
   glow.addColorStop(0, `rgba(${gc},0)`); glow.addColorStop(.5, `rgba(${gc},${.16 * alpha})`); glow.addColorStop(1, `rgba(${gc},0)`)
-  CC.globalAlpha = 1; CC.fillStyle = glow; CC.fillRect(cx - 700, Math.max(topY, -100), 1400, H + 200)
-  // shadows first, below and to the right of each puff; then the lit puffs over them, so every billow has a rim
-  if (shade > 0) for (const [x, y, s, a] of pts) { CC.globalAlpha = a * .34 * shade; CC.drawImage(PUFF.shade, x - s * .86, y - s * .72, s * 2, s * 2) }
+  CX.globalAlpha = 1; CX.fillStyle = glow; CX.fillRect(cx - 700, Math.max(topY, -100), 1400, H + 200)
+  if (shade > 0) for (const [x, y, s, a] of pts) { CX.globalAlpha = a * .34 * shade; CX.drawImage(PUFF.shade, x - s * .86, y - s * .72, s * 2, s * 2) }
   const lil = (1 - warm) * (1 - white)
   for (const [x, y, s, a] of pts) {
-    if (lil > 0) { CC.globalAlpha = a * .5 * lil; CC.drawImage(PUFF.lilac, x - s, y - s, s * 2, s * 2) }
-    if (warm > 0) { CC.globalAlpha = a * .5 * warm * (1 - white); CC.drawImage(PUFF.gold, x - s, y - s, s * 2, s * 2) }
-    if (white > 0) { CC.globalAlpha = a * .5 * white; CC.drawImage(PUFF.white, x - s, y - s, s * 2, s * 2) }
+    if (lil > 0) { CX.globalAlpha = a * .5 * lil; CX.drawImage(PUFF.lilac, x - s, y - s, s * 2, s * 2) }
+    if (warm > 0) { CX.globalAlpha = a * .5 * warm * (1 - white); CX.drawImage(PUFF.gold, x - s, y - s, s * 2, s * 2) }
+    if (white > 0) { CX.globalAlpha = a * .5 * white; CX.drawImage(PUFF.white, x - s, y - s, s * 2, s * 2) }
   }
-  CC.globalAlpha = 1
+  CX.globalAlpha = 1
 }
 
-// faint stars on the night sky, and film grain
 const CS = $("stars").getContext("2d")
 const STARS = (() => { const r = rng(3); return [...Array(120)].map(() => [r() * W, r() * H * .8, r() * 1.6 + .3, r() * 6.28]) })()
 function drawStars(t, a) { CS.clearRect(0, 0, W, H); if (a <= 0) return; for (const [x, y, s, ph] of STARS) { CS.globalAlpha = a * (.35 + .35 * Math.sin(t * 1.3 + ph)); CS.fillStyle = "#e9e3ff"; CS.beginPath(); CS.arc(x, y, s, 0, 6.29); CS.fill() } CS.globalAlpha = 1 }
@@ -261,116 +305,140 @@ window.seek = function (t, beat) {
   const P = window.BEAT.pulse
   grain(t)
 
-  // the sky: night, black for the breath, night again, dawn, then the light end
-  const dawn = eIO(prog(t, DAWN, DAWN + 1.6)), light = eIO(prog(t, 39.5, 40.3))
+  // the sky: night; dawn as the control center comes up; the light end
+  const dawn = eIO(prog(t, CC, CC + 1.8)), light = eIO(prog(t, 51.3, 52.1))
   $("bg").style.background = light > 0
-    ? `radial-gradient(90% 90% at 50% 40%, ${mix("#ffe9d0", "#efe4ff", light)}, ${mix("#f3c9a8", "#b99ae6", light)})`
+    ? `radial-gradient(90% 90% at 50% 40%, ${mix("#ffe9d0", "#f7f1ff", light)}, ${mix("#f3c9a8", "#d9c6f5", light)})`
     : `radial-gradient(120% 100% at 50% 110%, ${mix("#1b1336", "#ffcf9e", dawn)}, ${mix("#0c0f19", "#a98bd6", dawn)} 70%)`
-  drawStars(t, (1 - dawn) * (t < 8.4 ? .5 : .8))
+  drawStars(t, (1 - dawn) * .7)
   $("sun").style.opacity = dawn * (1 - light)
   $("sun").style.transform = `translateY(${(1 - dawn) * 220}px)`
   $("vig").style.opacity = 1 - light
 
-  // the breath of silence (8.4 to 9.2), and the cut before dawn
-  const blk = t >= 8.4 && t < 9.2 ? 1 : t >= 9.2 && t < 9.6 ? 1 - eOut(prog(t, 9.2, 9.6)) : t >= CUT && t < DAWN ? 1 : t >= DAWN && t < DAWN + .5 ? 1 - prog(t, DAWN, DAWN + .5) : 0
-  $("black").style.opacity = blk
+  // the breath of silence before the cloud
+  const blk = t >= T.BLACK && t < T.CLOUD ? 1 : t >= T.CLOUD && t < T.CLOUD + .4 ? 1 - eOut(prog(t, T.CLOUD, T.CLOUD + .4)) : 0
+  $("black").style.opacity = Math.max(blk, eIn(prog(t, END - .5, END)))
 
-  // the cloud: rises in the silence after the messages, stays behind the phone, warms at dawn, pales at the end
-  const grow = t < 9.2 ? 0 : eOut(prog(t, 9.25, 11.9))
-  const cx = t < DROP ? 960 : lerp(960, 1010, eIO(prog(t, DROP, DROP + .8)))
-  const cAlpha = t < 9.2 ? 0 : t < DROP ? 1 : t < CUT ? lerp(1, .55, eOut(prog(t, DROP, DROP + 1))) : t < 39.5 ? lerp(.55, .9, dawn) : lerp(.9, .5, light)
-  drawCloud(t, { cx, grow: t >= DROP ? 1 : grow, alpha: cAlpha, warm: t < CUT ? 0 : dawn * (1 - light), white: light, spread: lerp(1, 1.25, dawn), pulse: t >= DROP && t < CUT ? P : 0, shade: 1 - light })
+  // the pillar of cloud: rises in the silence, stays behind Pillar's work, warms at dawn, pales at the end
+  const grow = eOut(prog(t, T.CLOUD + .05, 14.0))
+  const cAlpha = t < T.CLOUD ? 0 : t < DROP ? 1 : t < CC ? lerp(1, .5, eOut(prog(t, DROP, DROP + 1))) : t < 51.3 ? lerp(.5, .75, dawn) : lerp(.75, .55, light)
+  drawCloud(t, { grow, alpha: cAlpha, warm: dawn * (1 - light), white: light, spread: lerp(1, 1.25, dawn), pulse: t >= DROP && t < CHAT ? P : 0, shade: 1 - light })
 
   // copy
   for (const L of LINES) {
     const [a, b] = L, on = t >= a - .01 && t < b
-    L.el.style.display = on ? "block" : "none"
+    L.w.style.display = on ? "flex" : "none"
     if (!on) continue
-    L.el.style.color = L[4] === "#6b21a8" ? "#2b0b4a" : "#fff"
-    reveal(L.el, t, a + .02, { stagger: .028, dur: .7, blur: 16, rise: 28 })
-    if (t > b - .38) out(L.el, t, b - .38, { dur: .36 })
-    else style(L.el, { opacity: 1, filter: "none", transform: `scale(${1 + (t - a) * .01 + P * .006})`, transformOrigin: "0 50%" })
+    L.el.style.color = L[3] ? "#2b0b4a" : "#fff"
+    reveal(L.el, t, a + .02, { stagger: .026, dur: .65, blur: 18, rise: 30, from: L[3] ? "#c084fc" : "#c084fc" })
+    const o = eIn(prog(t, b - .34, b))
+    style(L.el, { opacity: 1 - o, filter: blurF(o * 22), transform: `translateY(${o * -24}px) scale(${1 + (t - a) * .012 + P * .008})` })
   }
-  const capOn = t >= 10.9 && t < 12.45
-  $("cap").style.display = capOn ? "block" : "none"
-  if (capOn) { style($("cap"), { left: "154px", top: "600px" }); reveal($("cap"), t, 10.9, { stagger: .02, dur: .6, blur: 10, rise: 10, from: "#ffffff" }); if (t > 12.07) out($("cap"), t, 12.07, { dur: .36 }) }
 
-  // messages: each drops in with a buzz, then the cut takes them
-  for (const [i, n] of NOTES.entries()) {
-    const on = t >= n[0] && t < 8.4
-    n.el.style.display = on ? "flex" : "none"
-    if (!on) continue
-    const p = eBack(prog(t, n[0], n[0] + .5)), sh = t - n[0] < .45 ? Math.sin((t - n[0]) * 90) * 6 * (1 - (t - n[0]) / .45) : 0
-    const drift = (t - n[0]) * 6
-    style(n.el, { opacity: clamp(p * 1.4), filter: blurF((1 - clamp(p)) * 10), transform: `translate(${n[5] - 250 + sh}px, ${n[6] - (1 - p) * 80 - drift}px) rotate(${n[7]}deg) scale(${lerp(.9, 1, clamp(p))})` })
-    n.el.style.zIndex = 10 + i
-  }
+  // over the bright cloud the copy sits on a soft dark scrim
+  $("scrim").style.opacity = Math.max(win(t, 12.0, 13.7, .3, .34), win(t, 13.8, 15.5, .3, .34), win(t, 17.5, 18.85, .3, .34), win(t, 23.95, 25.4, .3, .34), win(t, 27.6, 28.9, .3, .34), win(t, 34.3, 35.6, .3, .34), win(t, 40.95, 42.3, .3, .34)) * .9
+
+  // the screen shakes with every buzz
+  const bz = buzz(t)
+  document.body.style.transform = bz > 0 ? `translate(${Math.sin(t * 97) * 12 * bz}px, ${Math.cos(t * 83) * 9 * bz}px)` : "none"
 
   // the phone
   const ph = $("phone")
-  let px = 1250, py = 540, ps = .92, pr = 0, pa = 1, pb = 0
-  if (t < 8.4) {
-    // Saturday night: a sparse schedule, buzzing with every message
-    const buzz = NOTES.reduce((s, n) => s + (t >= n[0] && t < n[0] + .4 ? Math.sin((t - n[0]) * 110) * 7 * (1 - (t - n[0]) / .4) : 0), 0)
-    px = 1250 + buzz; py = 560 + (1 - eOut(prog(t, 0, 1.2))) * 60; ps = .86 + t * .004; pr = -4 + t * .2
-    pa = eOut(prog(t, .1, .9)); $("dim").style.opacity = .35
-  } else if (t < DROP) {
-    // the phone comes out of the cloud
-    const e = eOut(prog(t, 12.2, 13.6)); pa = e; pb = (1 - e) * 26; px = 960; py = lerp(620, 548, e); ps = lerp(.78, .86, e); pr = 0
-    $("dim").style.opacity = 0
-  } else if (t < CUT) {
-    const e = eIO(prog(t, DROP, DROP + .7))
-    px = lerp(960, 1040, e); py = 540; ps = lerp(.86, .97, e) + P * .006 + (t - DROP) * .001; pr = 0
-    // lean in on the typing, the photo and the paste
-    const lean = Math.max(eIO(prog(t, 15.2, 15.7)) * (1 - eIO(prog(t, 18.0, 18.5))), eIO(prog(t, 22.1, 22.5)) * (1 - eIO(prog(t, 23.6, 24.0))), eIO(prog(t, 26.3, 26.7)) * (1 - eIO(prog(t, 27.8, 28.2))))
-    ps += lean * .07; py += lean * -24
-  } else if (t < 39.5) {
-    px = lerp(1040, 1010, eOut(prog(t, DAWN, DAWN + 2))); py = 540 - (t - DAWN) * 2; ps = .97 - (t - DAWN) * .003; pr = 0
-  } else {
-    const e = eIn(prog(t, 39.5, 40.2)); px = 1010; py = 540 + e * 700; ps = .94; pa = 1 - e; pb = e * 12
+  const vis = Math.max(...PHONE_WIN.map(([a, b]) => win(t, a, b, .28, .28)))
+  ph.style.display = vis > .01 ? "block" : "none"
+  if (vis > .01) {
+    let [fx, fy, s] = camAt(PCAM, t)
+    s *= lerp(.92, 1, vis) * (1 + (t >= DROP ? P * .004 : 0))
+    const rot = Math.sin(t * 120) * 1.6 * bz, jx = Math.sin(t * 131) * 18 * bz, jy = Math.cos(t * 109) * 10 * bz
+    style(ph, { transform: `translate(${960 + jx}px, ${540 + jy}px) rotate(${rot}deg) scale(${s}) translate(${-fx}px, ${-fy}px)`, opacity: vis, filter: blurF((1 - vis) * 24) })
+    // Saturday night's lock screen; the messages stack newest first
+    $("lockscr").style.display = t < T.CLOUD ? "block" : "none"
+    if (t < T.CLOUD) {
+      let y = 250
+      for (let i = NOTES.length - 1; i >= 0; i--) {
+        const n = NOTES[i], p = eBack(prog(t, n[0], n[0] + .45)), ap = clamp(prog(t, n[0], n[0] + .25))
+        style(n.el, { top: `${y}px`, opacity: ap, transform: `translateY(${(1 - p) * -40}px) scale(${lerp(.9, 1, clamp(p))})`, filter: blurF((1 - ap) * 8) })
+        y += 82 * eOut(prog(t, n[0], n[0] + .4))
+      }
+    }
+    $("clockTxt").textContent = t < 30 ? "11:49" : "11:52"
+    const k = at(SCREENS, t), [t0, cur] = SCREENS[k], prev = k ? SCREENS[k - 1][1] : cur
+    $("shotA").style.backgroundImage = SHOT(cur); $("shotB").style.backgroundImage = SHOT(prev); $("shotB").style.opacity = 1 - clamp((t - t0) / .07)
   }
-  style(ph, { transform: `translate(${px - 224.5}px, ${py - 488}px) scale(${ps}) rotate(${pr}deg)`, opacity: pa, filter: blurF(pb), display: pa > .01 ? "block" : "none" })
-  $("clockTxt").textContent = t < 33.43 ? "11:48" : "7:02"
-  const k = at(SCREENS, t), [t0, cur] = SCREENS[k], prev = k ? SCREENS[k - 1][1] : cur
-  const xf = clamp((t - t0) / .07)
-  $("shotA").style.backgroundImage = SHOT(cur); $("shotB").style.backgroundImage = SHOT(prev); $("shotB").style.opacity = 1 - xf
 
-  // the pillar of slides: each card condenses out of the cloud by the phone and flies to its place
-  const capY = BASE_Y - (CARDS.length - 1) * STEP
+  // the control center: comes up at dawn; Pillar's slides land in it; then it is Sunday morning, a hymn live
+  const cc = $("cc"), ccOn = t >= CC && t < CHAT + .6
+  cc.style.display = ccOn ? "block" : "none"
+  const C3 = camAt(CCAM, t)
+  if (ccOn) {
+    const inP = eOut(prog(t, CC, CC + .55)), outP = eIn(prog(t, CHAT, CHAT + .6))
+    const soft = Math.max(win(t, 46.3, 47.85, .3, .35), win(t, 49.9, 51.35, .3, .1))
+    const s = C3[2] * lerp(.9, 1, inP)
+    style(cc, { transform: `translate(${960 - C3[0] * s}px, ${540 - C3[1] * s}px) scale(${s})`, opacity: inP * (1 - outP) * lerp(1, .32, soft), filter: blurF((1 - inP) * 20 + soft * 16 + outP * 20) })
+    const ccImg = t < SWAP ? "cc-0" : t < LIVE ? "cc-1" : "cc-2", ccPrev = t < SWAP ? "cc-0" : t < LIVE ? "cc-0" : "cc-1"
+    const sw = t < SWAP ? 1 : clamp((t - (t < LIVE ? SWAP : LIVE)) / .18)
+    $("ccA").style.backgroundImage = SHOT(ccImg); $("ccB").style.backgroundImage = SHOT(ccPrev); $("ccA").style.opacity = sw
+  }
+
+  // Pillar's slides: out of the phone onto a stack, then from the stack into the control center
+  const stackDim = lineOn(t) ? .55 : 1
   CARDS.forEach((c, i) => {
-    const on = t >= c.at && t < 39.5 + .6
+    const on = t >= c.at && t < SWAP + .2
     c.el.style.display = on ? "block" : "none"
     if (!on) return
-    const raw = prog(t, c.at, c.at + .75), e = eOut(raw), ey = eBack(raw)
-    const tx = COL_X + c.jx - 128, ty = BASE_Y - i * STEP - 71
-    const sx = 1040 - 120, sy = 620 - 67
-    const fall = t > 39.5 ? eIn(prog(t, 39.5, 40.1)) : 0
-    const x = lerp(sx, tx, e), y = lerp(sy, ty, ey) + fall * (900 - i * 20)
-    const bob = Math.sin(t * 1.1 + i * .6) * 2 + (t >= DROP && t < CUT ? P * -3 : 0)
-    style(c.el, { transform: `translate(${x}px, ${y + bob}px) rotate(${lerp(0, c.rot, e)}deg) scale(${lerp(.55, 1, e)})`, opacity: clamp(raw * 3) * (1 - fall), filter: blurF((1 - e) * 14), zIndex: 100 - i })
+    const raw = prog(t, c.at, c.at + .7), e = eOut(raw)
+    const sx = STACK_X + c.jx - 352.6 * STACK_K / 2, sy = STACK_Y - i * STACK_STEP - 198.2 * STACK_K / 2
+    let x = lerp(960 - 110, sx, e), y = lerp(560 - 62, sy, eBack(raw)), s = lerp(.3, STACK_K, e), r = lerp(0, c.rot, e), o = clamp(raw * 3) * stackDim, b = (1 - e) * 14
+    let clip = "none"
+    if (t >= c.land) {
+      // into its place in the real grid, following the camera
+      const l = eIO(prog(t, c.land, c.land + .6)), tg = target(c.k), [tx, ty] = ccMap(C3, tg.x, tg.y)
+      x = lerp(sx, tx, l); y = lerp(sy, ty, l) - Math.sin(l * Math.PI) * 120; s = lerp(STACK_K, C3[2] / 2, l); r = lerp(c.rot, 0, l)
+      o = 1; b = Math.sin(l * Math.PI) * 4
+      // the grid scrolls: a card in the third row shows only what the panel shows; one below it slides out of sight
+      const cut = clamp((tg.y + CH - 367) / CH)
+      if (cut > 0) { clip = `inset(0 0 ${cut * 100 * l}% 0)`; if (cut >= 1) o = 1 - eIn(prog(t, c.land + .35, c.land + .6)) }
+    }
+    style(c.el, { transform: `translate(${x}px, ${y}px) rotate(${r}deg) scale(${s})`, opacity: o, filter: blurF(b), zIndex: 10 + i, clipPath: clip })
   })
-  // the column's capital, lit at dawn
-  $("cards").style.filter = t >= DAWN ? `drop-shadow(0 0 ${30 * dawn}px #ffd9a8aa)` : "none"
-  void capY
+  $("cards").style.zIndex = t >= CC ? 22 : 15
 
-  // the end: Pillar's own reply, typing dots first, on the panel's white
-  const ec = $("endcard"), ue = $("url"), lk = $("lock")
-  const endOn = t >= 40.4
-  ec.style.display = ue.style.display = lk.style.display = endOn ? "" : "none"
-  if (endOn) {
-    const e = eBack(prog(t, 40.45, 41.0)), r = at(ROWS, t)
-    style(ec, { opacity: clamp(prog(t, 40.45, 40.7)), transform: `translateY(${(1 - e) * 60}px) scale(${lerp(.86, 1, e) + (t > FINAL ? eOut(prog(t, FINAL, FINAL + .25)) * .03 * (1 - prog(t, FINAL + .25, FINAL + .8)) : 0)})`, filter: blurF((1 - clamp(e)) * 10) })
-    $("rowA").style.backgroundImage = SHOT(ROWS[r][1])
-    const ul = eBack(prog(t, 45.15, 45.75)); style(ue, { opacity: clamp(prog(t, 45.15, 45.4)), transform: `translateY(${(1 - ul) * 40}px) scale(${lerp(.9, 1, ul)})` })
-    const ll = eOut(prog(t, 45.9, 46.6)); style(lk, { opacity: ll, filter: blurF((1 - ll) * 10) })
+  // the end: a message to Pillar, and the wait for its answer; one dot becomes the mark
+  const chat = $("chat"), chatOn = t >= CHAT && t < FINAL + .9
+  chat.style.display = chatOn ? "block" : "none"
+  if (chatOn) {
+    const gone = eIn(prog(t, FINAL, FINAL + .6))
+    chat.style.filter = blurF(gone * 24); chat.style.opacity = 1 - gone
+    const a = eBack(prog(t, ASK, ASK + .5)), ao = clamp(prog(t, ASK, ASK + .2))
+    style($("ask"), { opacity: ao, transform: `translateY(${(1 - a) * 60}px) scale(${lerp(.85, 1, clamp(a))})`, filter: blurF((1 - ao) * 12), transformOrigin: "100% 100%" })
+    const w = eBack(prog(t, WAIT, WAIT + .45)), wo = clamp(prog(t, WAIT, WAIT + .2))
+    style($("wait"), { opacity: wo, transform: `scale(${lerp(.6, 1, clamp(w))})`, transformOrigin: "0 100%" })
+    style($("ava"), { opacity: wo, transform: `scale(${lerp(.6, 1, clamp(w))})` })
+    for (let d = 0; d < 3; d++) {
+      const ph2 = (t - WAIT) * 4.2 - d * .45, hop = Math.max(0, Math.sin(ph2 * Math.PI)) * (t < FINAL - .25 ? 1 : 0)
+      style($(`d${d}`), { left: `${55 + d * 56}px`, transform: `translateY(${-hop * 14}px)`, opacity: d === 1 && t >= FINAL ? 0 : .45 + hop * .55 })
+    }
   }
-  $("black").style.opacity = Math.max(blk, eIn(prog(t, END - .5, END)))
+  // the middle dot swells, blurred, and settles as the mark
+  const mk = $("mark"), mkOn = t >= FINAL
+  mk.style.display = mkOn ? "block" : "none"
+  if (mkOn) {
+    const dx = 540 + 55 + 56 + 14, dy = 600 + 48 + 14
+    const grow = eOut(prog(t, FINAL, FINAL + .45)), settle = eIO(prog(t, FINAL + .3, FINAL + 1.3))
+    const size = 220 * lerp(lerp(28 / 220, 2.2, grow), 1, settle)
+    const x = lerp(dx, 960, settle), y = lerp(dy, 470, settle)
+    style(mk, { width: `${size}px`, height: `${size}px`, transform: `translate(${x - size / 2}px, ${y - size / 2}px)`, opacity: Math.min(1, .3 + grow), filter: `blur(${(1 - settle) * lerp(6, 28, grow)}px) drop-shadow(0 0 ${18 * (1 - settle) + 10}px #c084fc88)` })
+  }
+  const nm = eOut(prog(t, FINAL + 1.05, FINAL + 1.8)), ul = eBack(prog(t, FINAL + 1.7, FINAL + 2.3))
+  $("name").style.display = $("url").style.display = t >= FINAL + 1 ? "" : "none"
+  style($("name"), { opacity: nm, filter: blurF((1 - nm) * 14), transform: `translateY(${(1 - nm) * 20}px)` })
+  style($("url"), { opacity: clamp(prog(t, FINAL + 1.7, FINAL + 1.95)), transform: `translateY(${(1 - ul) * 40}px) scale(${lerp(.9, 1, ul)})` })
 }
 
 // Captures are CSS backgrounds that swap per frame, so decode them all up front; the renderer waits for `ready`.
-const NAMES = [...new Set([...SCREENS, ...ROWS].map(s => s[1]).concat(CARDS.map(c => c.shot)))]
+const NAMES = [...new Set(SCREENS.map(s => s[1]).concat(["cc-0", "cc-1", "cc-1b", "cc-2"]))]
 const PRELOAD = NAMES.map(n => { const i = new Image(); i.src = `assets/app/${n}.webp`; return i })
-Promise.all([document.fonts.ready, ...[...document.images, ...PRELOAD].map(i => i.decode().catch(e => console.warn("missing", i.src)))]).then(() => { window.ready = true; seek(0) })
+Promise.all([document.fonts.ready, ...[...document.images, ...PRELOAD].map(i => i.decode().catch(() => console.warn("missing", i.src)))]).then(() => { window.ready = true; seek(0) })
 if (location.search.includes("play")) {
   const t0 = performance.now(); const loop = () => { seek(((performance.now() - t0) / 1000) % END); requestAnimationFrame(loop) }; document.fonts.ready.then(loop)
 }
