@@ -163,12 +163,13 @@ const toggleItem = (id: string) => {
 }
 // The same line icons the slide chip shows, so a card matches the slide it makes.
 const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn, video: slideTypes.media, time: slideTypes.time }
+const libraryType = (item: PillarPreviewItem) => (item.kind === "slide" && item.slide.kind === "library" ? item.slide.type : undefined)
 const iconFor = (item: PillarPreviewItem) => {
   if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
   if (item.kind !== "slide") return getIconBySlideType(slideTypes.song) ?? undefined
-  return getIconBySlideType(SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
+  return getIconBySlideType(libraryType(item) ?? SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
 }
-const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", video: "i-ph-video", time: "i-ph-clock", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
+const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", video: "i-ph-video", time: "i-ph-clock", library: "i-ph-bookmark-simple", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
 const songAction = (item: PillarPreviewItem): QuickAction => ({
   icon: item.kind === "slide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
   action: "",

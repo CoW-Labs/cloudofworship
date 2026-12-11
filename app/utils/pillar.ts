@@ -133,6 +133,7 @@ export type PillarSlideSpec =
   | { kind: "hymn"; number: string; title: string }
   | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
   | { kind: "time"; label?: string }
+  | { kind: "library"; slideId: string; name: string; type: string }
   | { kind: "countdown"; minutes: number; label: string }
   | { kind: "interlude"; heading: string; subtitle?: string }
 
@@ -165,6 +166,7 @@ const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
   hymn: "Add hymn",
   video: "Add video",
   time: "Add live time",
+  library: "Add from your library",
   countdown: "Add countdown",
   interlude: "Add interlude",
 }
@@ -200,6 +202,7 @@ export function slideTitle(slide: PillarSlideSpec): string {
   if (slide.kind === "hymn") return slide.title
   if (slide.kind === "video") return slide.provider === "vimeo" ? "Vimeo video" : "YouTube video"
   if (slide.kind === "time") return slide.label || "Live time"
+  if (slide.kind === "library") return slide.name
   if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
   if (slide.kind === "interlude") return slide.heading
   return slide.heading || firstWords(slide.body ?? "")
@@ -368,6 +371,15 @@ export const splitPaste = (pasted: string) => ({
  * the other slides Pillar makes belong to the schedule alone.
  */
 export const savesToLibrary = (slide: { type?: string }) => slide.type === "song"
+
+/**
+ * A copy of a Library slide for the schedule. It must not keep the saved
+ * slide's `saved` flag: uploaded with it, the copy became a second Library entry.
+ */
+export function libraryCopy<S extends { saved?: boolean }>(saved: S | undefined, duplicate: (slide?: S) => S | null): S | null {
+  const copy = duplicate(saved)
+  return copy ? { ...copy, saved: false } : null
+}
 
 type ApplyResult = {
   songs: Song[]

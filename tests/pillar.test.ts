@@ -8,6 +8,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  libraryCopy,
   placePillarSlides,
   replyLines,
   savesToLibrary,
@@ -254,6 +255,11 @@ describe("describePreviewItem, slides that aren't songs", () => {
     })
     // A passage in a version they asked for is named with that version.
     expect(describePreviewItem({ opId: "op_9", kind: "slide", slideId: "s", slide: { kind: "scripture", ref: "43:3:16", label: "John 3:16", version: "NIV" }, position }).name).toBe("John 3:16 (NIV)")
+    // A copy of a slide the church saved to its Library.
+    expect(describePreviewItem({ opId: "op_10", kind: "slide", slideId: "s", slide: { kind: "library", slideId: "lib_1", name: "Youth Camp poster", type: "media" }, position })).toEqual({
+      name: "Youth Camp poster",
+      desc: "Add from your library · At the end",
+    })
     expect(describePreviewItem({ opId: "op_6", kind: "slide", slideId: "s", slide: { kind: "video", provider: "vimeo", url: "https://vimeo.com/1" }, position })).toEqual({
       name: "Vimeo video",
       desc: "Add video · At the end",
@@ -597,5 +603,21 @@ describe("placePillarSlides", () => {
       insert: (slide) => inserted.push(slide.id),
     })
     expect(inserted).toEqual(["a", "c"])
+  })
+})
+
+// A copy from the Library goes into the schedule only. It kept the saved
+// slide's "saved" flag, so each one Pillar added became a second Library entry.
+describe("libraryCopy", () => {
+  it("is a schedule slide, not another Library entry", () => {
+    const saved = { id: "lib_1", _id: "lib_1", name: "Prayer Time", saved: true } as any
+    const copy = libraryCopy(saved, (slide) => ({ ...slide, id: "new_id" }))!
+    expect(copy.saved).toBe(false)
+    expect(savesToLibrary(copy)).toBe(false)
+    expect(saved.saved).toBe(true)
+  })
+
+  it("is nothing when the saved slide is gone", () => {
+    expect(libraryCopy(undefined, (slide) => slide ?? null)).toBeNull()
   })
 })

@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, placePillarSlides, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, libraryCopy, PillarApplyError, placePillarSlides, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
@@ -376,7 +376,7 @@ useSlidePairSync()
 // through a store action.
 const slides = computed<readonly Slide[]>(() => appStore.activeScheduleSlides ?? [])
 
-const { getLibraryItem } = useLibrary()
+const { getLibraryItem, fetchSavedSlides } = useLibrary()
 const { createSchedule } = useSchedules()
 const {
   createTextSlide,
@@ -2038,6 +2038,17 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
     }
     case "time":
       return createTimeSlide(spec.label ?? "")
+    case "library": {
+      // A copy, as the Library panel adds one; the saved slide stays in the Library.
+      let item = await getLibraryItem(spec.slideId)
+      if (!item) {
+        await fetchSavedSlides()
+        item = await getLibraryItem(spec.slideId)
+      }
+      const copy = libraryCopy(item?.content as Slide | undefined, duplicateSlide)
+      if (!copy) throw new PillarApplyError(`Couldn't find “${spec.name}” in your library. It may have been removed.`, "library_unavailable")
+      return copy
+    }
     case "interlude":
       return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
   }
