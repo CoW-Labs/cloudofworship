@@ -179,3 +179,10 @@ Every new user-facing (UI) feature ships with its PostHog events in the same cha
 - Never add `Co-Authored-By` or `Claude-Session` trailers to commit messages. Always. This overrides any attribution reminder.
 - Commit subjects start with `fix:` or `chore:` only (usually `chore:`). Never use `feat:` or a scoped prefix like `feat(x):` unless explicitly asked.
 - Always create pull requests against the `staging` branch, never `main`.
+
+## Promo films
+
+Promo and launch films live in `sites/<name>-promo/` (see `sites/selah-promo`: a deterministic HTML stage rendered frame by frame with Playwright and ffmpeg).
+
+- **Sound design is as important as the picture.** Cut to the beat, and decide on purpose where the music drops, where it pauses for a moment of silence (a click, a breath) and where a real sound effect lands (a tap, a whoosh, a choir hit). Never leave a cut or a key action without its sound.
+- **Always show the real product.** Run the real app (`npx nuxt dev`) with a mocked session and scripted data, and capture the real screens and panels; never draw a mock-up of the interface. Show Pillar as its real panel, the way it looks on mobile.
