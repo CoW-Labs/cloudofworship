@@ -128,8 +128,8 @@ export type PillarPassage = { label: string; version: string; verses: { verse: n
 
 /** What the app needs to build a slide that isn't a song. Scripture is a reference ("book:chapter:verses"), never verse text. */
 export type PillarSlideSpec =
-  | { kind: "text"; heading?: string; body?: string }
-  | { kind: "scripture"; ref: string; label: string; version?: string; passage?: PillarPassage }
+  | { kind: "text"; heading?: string; body?: string; template?: string; templateName?: string }
+  | { kind: "scripture"; ref: string; label: string; version?: string; template?: string; templateName?: string; passage?: PillarPassage }
   | { kind: "hymn"; number: string; title: string }
   | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
   | { kind: "time"; label?: string }
@@ -153,7 +153,9 @@ export function describePreviewItem(item: PillarPreviewItem): { name: string; de
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
   if (item.kind === "slide") {
-    const action = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
+    const base = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
+    const templateName = "templateName" in item.slide ? item.slide.templateName : undefined
+    const action = templateName ? `${base} in “${templateName}”` : base
     return { name: slideTitle(item.slide), desc: `${action} · ${item.position.label}` }
   }
   const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
@@ -371,6 +373,16 @@ export const splitPaste = (pasted: string) => ({
  * the other slides Pillar makes belong to the schedule alone.
  */
 export const savesToLibrary = (slide: { type?: string }) => slide.type === "song"
+
+/**
+ * A slide Pillar added in one of the church's templates: built as usual, then
+ * given the template's look. A template that's gone (renamed in the app since
+ * Pillar offered it) or can't style the slide leaves it plain, so it still goes in.
+ */
+export function withTemplateLook<S, T extends { _id: string }>(slide: S, templateId: string | undefined, templates: T[], applyLook: (slide: S, template: T) => S | null): S {
+  const template = templateId ? templates.find((candidate) => candidate._id === templateId) : undefined
+  return (template && applyLook(slide, template)) || slide
+}
 
 /**
  * A copy of a Library slide for the schedule. It must not keep the saved

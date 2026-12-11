@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, libraryCopy, PillarApplyError, placePillarSlides, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
+import { countdownTime, escapeHtml, insertionIndex, libraryCopy, withTemplateLook, PillarApplyError, placePillarSlides, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
 import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
@@ -2054,8 +2054,16 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
   }
 }
 
+// The church's templates and the starters, read once per Apply that needs them.
+const { loadStarters, loadChurchTemplates } = useTemplates()
+const pillarTemplates = async () => [...(await loadChurchTemplates()), ...(await loadStarters())]
+
 const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
-  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
+  if ("slide" in toAdd) {
+    const slide = await buildPillarSpecSlide(toAdd.slide)
+    const templateId = "template" in toAdd.slide ? toAdd.slide.template : undefined
+    return templateId ? withTemplateLook(slide, templateId, await pillarTemplates(), applyLook) : slide
+  }
   if ("song" in toAdd) {
     const resolved = await useSong({ ...toAdd.song })
     return createSongSlide(resolved || toAdd.song, "pillar")

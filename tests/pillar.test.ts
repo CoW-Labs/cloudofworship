@@ -9,6 +9,7 @@ import {
   finishReply,
   insertionIndex,
   libraryCopy,
+  withTemplateLook,
   placePillarSlides,
   replyLines,
   savesToLibrary,
@@ -619,5 +620,23 @@ describe("libraryCopy", () => {
 
   it("is nothing when the saved slide is gone", () => {
     expect(libraryCopy(undefined, (slide) => slide ?? null)).toBeNull()
+  })
+})
+
+// Pillar's slide in a template: built as usual, then given the template's look.
+// A template that's gone, or can't style the slide, leaves it plain.
+describe("withTemplateLook", () => {
+  const slide = { id: "s1", name: "Youth camp" } as any
+  const template = { _id: "starter:announce", name: "This Sunday" } as any
+
+  it("gives the slide the template's look", () => {
+    const styled = withTemplateLook(slide, "starter:announce", [template], (s: any, t: any) => ({ ...s, look: t.name }))
+    expect(styled).toEqual({ id: "s1", name: "Youth camp", look: "This Sunday" })
+  })
+
+  it("leaves the slide plain when the template is gone or can't style it", () => {
+    expect(withTemplateLook(slide, "starter:gone", [template], () => ({ id: "x" }) as any)).toBe(slide)
+    expect(withTemplateLook(slide, "starter:announce", [template], () => null)).toBe(slide)
+    expect(withTemplateLook(slide, undefined, [template], () => ({ id: "x" }) as any)).toBe(slide)
   })
 })
