@@ -40,6 +40,9 @@ export const appWideActions = {
   newSongSetlist: 'new-song-setlist',
   newSlide: 'new-slide',
   newMedia: 'new-media',
+  // A slide's background file reached the cloud (payload: { slideId, key }), so
+  // the editor saves the slide again with the cloud address.
+  backgroundUploadUpdated: 'background-upload-updated',
   newYouTubeVideo: 'new-youtube-video',
   newVimeoVideo: 'new-vimeo-video',
   newLibrary: 'new-library',

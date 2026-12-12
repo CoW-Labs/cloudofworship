@@ -36,7 +36,7 @@
       >
         <DeferredSlidePreview
           preview-class="slide-preview h-full text-white overflow-hidden md-preview"
-          :slide="slide"
+          :slide="backgroundPreviewSlide"
           :slide-label="slide?.name"
           :slide-styles="currentState.settings.slideStyles"
           :eager="selected"
@@ -58,7 +58,7 @@
              Clicks pass through; a teammate's card ignores them anyway while it
              is locked (see isLockedByUpload). -->
         <div
-          v-if="isUploading"
+          v-if="showUploadStatus"
           class="upload-status absolute bottom-2 right-12 z-[5] flex flex-col gap-1 pointer-events-none"
           :class="editingBy ? 'left-11' : 'left-2'"
           role="status"
@@ -165,7 +165,7 @@
          that owns the files can send them again; nobody else has them. A real
          button, so it sits outside the card's own button. -->
     <div
-      v-if="deviceOnlyLabel && !isUploading"
+      v-if="deviceOnlyLabel && !showUploadStatus"
       class="absolute bottom-2 right-12 z-[5] flex items-center gap-1.5 pointer-events-none"
       :class="editingBy ? 'left-11' : 'left-2'"
     >
@@ -284,7 +284,7 @@
   >
     <DeferredSlidePreview
       preview-class="slide-preview w-24 min-w-24 slide-preview-ratio text-white overflow-hidden sm-preview relative"
-      :slide="slide"
+      :slide="backgroundPreviewSlide"
       :slide-label="slide?.name"
       :slide-styles="currentState.settings.slideStyles"
     />
@@ -301,7 +301,7 @@
         :slide-mode="slide?.slideMode"
         class="mt-1"
       />
-      <div v-if="isUploading" class="mt-1 w-28" role="status">
+      <div v-if="showUploadStatus" class="mt-1 w-28" role="status">
         <p class="mb-1 text-xs leading-none text-gray-500 dark:text-gray-400">
           {{ uploadLabel }}
         </p>
@@ -669,11 +669,37 @@ const isUploadQuiet = computed(() => {
 })
 
 const isUploading = computed(() => upload.value?.state === "uploading")
-const uploadPercent = computed(() => uploadPercentFor(props.slide?.id))
+
+// A background file on its way to the cloud. Shown with the same bar and labels
+// as a media slide's upload, but it is only this device's own state: the slide
+// stays usable for everyone, so it never locks and never dims the thumbnail.
+const { backgroundUploadFor, withBackgroundPreview } = useBackgroundUploadState()
+const backgroundUpload = computed(() => backgroundUploadFor(props.slide))
+const backgroundPreviewSlide = computed(() => withBackgroundPreview(props.slide))
+const isBackgroundUploading = computed(
+  () => backgroundUpload.value?.state === "uploading"
+)
+const isBackgroundFailed = computed(
+  () => backgroundUpload.value?.state === "failed"
+)
+const showUploadStatus = computed(
+  () => isUploading.value || isBackgroundUploading.value
+)
+
+const uploadPercent = computed(() =>
+  isBackgroundUploading.value && !isUploading.value
+    ? Math.round((backgroundUpload.value?.progress ?? 0) * 100)
+    : uploadPercentFor(props.slide?.id)
+)
 const ownerName = computed(() => upload.value?.ownerName || "a teammate")
 
 // The sender is uploading; everyone else is syncing what the sender uploads.
 const uploadLabel = computed(() => {
+  if (isBackgroundUploading.value && !isUploading.value) {
+    return uploadPercent.value
+      ? `Uploading ${uploadPercent.value}%`
+      : "Uploading"
+  }
   if (!isUploading.value) return null
   if (!isOwnUpload.value && isUploadQuiet.value) {
     return `Waiting for ${ownerName.value}`
@@ -686,7 +712,11 @@ const uploadLabel = computed(() => {
 // media is only on its owner's device, but "Stayed behind" says it in two words
 // from either side of the screen.
 const deviceOnlyLabel = computed(() =>
-  upload.value?.state === "device-only" ? "Stayed behind" : null
+  upload.value?.state === "device-only"
+    ? "Stayed behind"
+    : isBackgroundFailed.value
+    ? "Stayed behind"
+    : null
 )
 
 // Whether this device is the one holding the files. Being the same account is
@@ -695,8 +725,18 @@ const deviceOnlyLabel = computed(() =>
 // cloud copy is the proof.
 const canRetryHere = ref(false)
 watch(
-  () => [props.slide?.id, upload.value?.state] as const,
+  () =>
+    [
+      props.slide?.id,
+      upload.value?.state,
+      backgroundUpload.value?.state,
+    ] as const,
   async ([slideId, state]) => {
+    // A background that failed here is saved on this device by definition.
+    if (slideId && isBackgroundFailed.value && state !== "device-only") {
+      canRetryHere.value = true
+      return
+    }
     if (!slideId || state !== "device-only") {
       canRetryHere.value = false
       return
@@ -723,6 +763,28 @@ const retryUpload = async () => {
   }
   if (!props.slide._id) {
     toast.add({ title: "Saving this slide first", description: "Try again in a moment.", icon: "i-bx-cloud" })
+    return
+  }
+  if (isBackgroundFailed.value && upload.value?.state !== "device-only") {
+    isRetrying.value = true
+    try {
+      const outcome = await useBackgroundUpload().retryBackgroundUpload(
+        props.slide.id
+      )
+      usePosthogCapture("BACKGROUND_UPLOAD_RETRIED", {
+        outcome: outcome === "uploaded" ? "completed" : outcome === "failed" ? "failed" : "no-files",
+      })
+      if (outcome === "no-file") {
+        toast.add({
+          title: "Can't find the file here",
+          description: "Retry from the device that added it.",
+          icon: "i-bx-cloud",
+          color: "amber",
+        })
+      }
+    } finally {
+      isRetrying.value = false
+    }
     return
   }
   isRetrying.value = true

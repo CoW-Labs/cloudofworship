@@ -117,6 +117,10 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_UPLOAD_FAILED` | `slideType`, `count`, `reason` | Some files could not upload, so the slide stays on this device. `reason`: `offline`, `quota`, `disabled`, `upload-error`, `save-failed` | ✅ Added |
 | `PENDING_SLIDE_RECEIVED` | `slideType` | A teammate's slide arrived while its files were still uploading | ✅ Added |
 | `SLIDE_UPLOAD_RETRIED` | `slideType`, `outcome` | Retry tapped on a slide that stayed behind. `outcome`: `completed`, `failed`, `quota`, `no-files` | ✅ Added |
+| `BACKGROUND_UPLOAD_STARTED` | `kind`, `source` | A file was added as a slide background and shown on the slide. `kind`: `image`, `video`. `source`: `panel`, `preview-drop` | ✅ Added |
+| `BACKGROUND_UPLOAD_COMPLETED` | `kind`, `source`, `durationMs` | The background file reached the cloud and the slide was saved with its cloud URL | ✅ Added |
+| `BACKGROUND_UPLOAD_FAILED` | `kind`, `source`, `reason` | The background stayed on this device or could not be saved. `reason`: `save-failed`, `offline`, `quota`, `upload-error`. `source` is also `picker` for the background list's own upload | ✅ Added |
+| `BACKGROUND_UPLOAD_RETRIED` | `outcome` | Retry tapped on a slide card whose background stayed behind. `outcome`: `completed`, `failed`, `no-files` | ✅ Added |
 
 ---
 

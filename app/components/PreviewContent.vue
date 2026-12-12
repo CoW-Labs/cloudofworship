@@ -218,6 +218,8 @@ import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
 import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
 import { defaultInterludeData } from "~/utils/interlude/slide"
+import type { BackgroundUploadEvent } from "~/composables/useBackgroundUpload"
+import { slideBackgroundKey } from "~/composables/useBackgroundUploadState"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -1495,6 +1497,22 @@ onBeforeUnmount(() => {
   emitterHandlers.forEach(([type, handler]) => sharedEmitter.off(type, handler))
   emitterHandlers.length = 0
 })
+const { commitPreview: commitBackgroundPreview } = useBackgroundUploadState()
+emitter.on(
+  appWideActions.backgroundUploadUpdated,
+  ({ slideId, key, localUrl }: BackgroundUploadEvent) => {
+    const latest = appStore.activeSlidesById.get(slideId)
+    if (!latest) return
+    if (localUrl) {
+      const updated = commitBackgroundPreview(latest, key, localUrl)
+      if (updated) onUpdateInactiveSlide(updated)
+    } else if (slideBackgroundKey(latest) === key) {
+      // Reuse the editor's save so revision tracking sees the hosted URL update.
+      applySlideVersion({ ...latest, updatedAt: new Date().toISOString() })
+    }
+  }
+)
+
 emitter.on("new-slide", () => {
   const newSlide = createTextSlide()
   makeSlideActive(newSlide, { goLive: false, newlyCreated: true })
