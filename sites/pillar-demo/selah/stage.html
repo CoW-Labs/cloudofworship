@@ -39,7 +39,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--night);fon
   <div id="win" class="abs">
     <div class="bar"><i class="dot" style="background:#ff5f57"></i><i class="dot" style="background:#febc2e"></i><i class="dot" style="background:#28c840"></i>
       <div class="url"><svg width="12" height="14" viewBox="0 0 12 14" fill="#9ba3b2"><path d="M3 5V4a3 3 0 016 0v1h1v8H2V5h1zm1.5 0h3V4a1.5 1.5 0 00-3 0v1z"/></svg>app.cloudofworship.com/selah</div></div>
-    <div id="view"><img id="s0"><img id="s1"><img id="s2"><img id="s3"><img id="s4"><img id="s5"></div>
+    <div id="view"><img id="s0"><img id="s1"><img id="s2"><img id="s3"><img id="s4"><img id="s5"><img id="s6"><img id="s7"><img id="s8"></div>
   </div>
   <div id="end">
     <div class="abs cond" style="left:0;right:0;top:230px"><span class="l1 cue" id="e1">Send this to<br><em>another church.</em></span></div>
@@ -57,16 +57,16 @@ function bez(x1,y1,x2,y2){return x=>{if(x<=0)return 0;if(x>=1)return 1;let t=x;f
 const eSel=bez(.18,.76,.24,1), eInOut=bez(.45,0,.12,1)
 function cue(el,t,a,b,{rise=40,dur=.98}={}){const pin=eSel(prog(t,a,a+dur));let op=pin,y=(1-pin)*rise,bl=(1-pin)*12;if(b!=null){const o=eInOut(prog(t,b,b+.55));op*=1-o;y-=o*50;bl+=o*14}el.style.opacity=op;el.style.transform=`translateY(${y}px)`;el.style.filter=bl>.05?`blur(${bl}px)`:"none"}
 // [folder, frames, start, rate, wipe]
-const L=[["start",54,2.3,1.4,"none"],["opening",15,4.0,0,"fade"],["made",198,4.9,2.4,"wipe"],["songs",126,7.0,1.8,"wipe"],["live",198,8.9,2.4,"wipe"],["scripture",126,10.7,2.3,"wipe"]]
+const L=[["start",66,2.7,1,"none"],["opening",108,5.2,1,"fade"],["quiz",102,8.2,1,"wipe"],["made",198,11.2,1.2,"wipe"],["songs",156,16.4,1.1,"wipe"],["live",198,20.8,1.2,"wipe"],["scripture",144,26.0,1,"wipe"],["moments",138,30.5,1,"wipe"],["team",156,34.8,1.5,"wipe"]]
 async function setImg(el,src){if(el.getAttribute("src")===src)return;el.src=src;try{await el.decode()}catch{}}
 window.seek=async function(t){
   $("glow").style.opacity=.75+.25*Math.sin(t*.9)
-  $("intro").style.display=t<2.6?"block":"none"
-  cue($("i1"),t,.2,1.7,{rise:60,dur:1.1});cue($("i2"),t,.8,1.7,{rise:24})
-  const rin=eInOut(prog(t,1.5,2.4)), rout=eInOut(prog(t,12.3,13.1))
-  $("win").style.display=(t<1.45||t>13.2)?"none":"block"
+  $("intro").style.display=t<2.8?"block":"none"
+  cue($("i1"),t,.2,2.0,{rise:60,dur:1.1});cue($("i2"),t,.8,2.0,{rise:24})
+  const rin=eInOut(prog(t,1.8,2.7)), rout=eInOut(prog(t,38.4,39.2))
+  $("win").style.display=(t<1.75||t>39.3)?"none":"block"
   $("win").style.transform=`translateY(${(1-rin)*1100+rout*1200}px) scale(${.94+.06*rin})`
-  cue($("c1"),t,5.1,6.8,{rise:40});cue($("c2"),t,7.2,8.8,{rise:40});cue($("c3"),t,9.1,10.6,{rise:40});cue($("c4"),t,10.9,12.2,{rise:40})
+  cue($("c1"),t,13.0,16.3,{rise:40});cue($("c2"),t,17.0,20.6,{rise:40});cue($("c3"),t,22.0,25.9,{rise:40});cue($("c4"),t,27.0,30.4,{rise:40})
   for(let i=0;i<L.length;i++){
     const [name,n,S,rate,mode]=L[i],el=$("s"+i)
     let a=1,clip="none"
@@ -75,17 +75,17 @@ window.seek=async function(t){
     el.style.display=(t>=S)?"block":"none"
     el.style.zIndex=i;el.style.opacity=a;el.style.clipPath=clip
     // the start sequence is gone once the opening has fully faded in
-    if(name==="start"&&t>4.5)el.style.display="none"
+    if(name==="start"&&t>5.7)el.style.display="none"
     const hold=name==="start"?.6:0
     const f=clamp(Math.floor(Math.max(0,t-S-hold)*FPS*(rate||1)),0,n-1)
     await setImg(el,`cap/${name}/${f}.jpg`)
   }
-  const endOn=t>=12.5
+  const endOn=t>=38.9
   $("end").style.display=endOn?"block":"none"
   if(endOn){
-    cue($("e1"),t,12.7,null,{rise:50});cue($("e2"),t,13.2,null,{rise:24})
-    cue($("cta"),t,13.6,null,{rise:24});$("cta").style.transform=`translate(-50%,${(1-eSel(prog(t,13.6,14.6)))*24}px)`
-    cue($("brand"),t,14.0,null,{rise:16})
+    cue($("e1"),t,39.1,null,{rise:50});cue($("e2"),t,39.7,null,{rise:24})
+    cue($("cta"),t,40.2,null,{rise:24});$("cta").style.transform=`translate(-50%,${(1-eSel(prog(t,40.2,41.2)))*24}px)`
+    cue($("brand"),t,40.6,null,{rise:16})
   }
 }
 </script>

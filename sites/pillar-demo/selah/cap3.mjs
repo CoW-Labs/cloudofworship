@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
 import { launch } from "./cdp.mjs"
 const FPS = 30
-const scenes = [["made", 6.6], ["live", 6.6]]
+const scenes = [["quiz", 3.0], ["team", 4.4]]
 const { command, evaluate, close } = await launch(1560, 836)
 async function grab(dir, f) {
   const { data } = await command("Page.captureScreenshot", { format: "jpeg", quality: 92 })

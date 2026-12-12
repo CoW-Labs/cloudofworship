@@ -177,7 +177,7 @@
       </div>
     </template>
 
-    <div class="flex h-full min-h-0 flex-col overflow-hidden">
+    <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
       <UTabs
         :items="panelTabs"
         :model-value="activeTabIndex"
@@ -346,13 +346,13 @@
           </div>
         </div>
 
-        <!-- Shown only after scrolling up; follows the viewport's bottom edge -->
+        <!-- On mobile, anchor to the panel so the scroller's padding applies only to rows. -->
         <div
           v-if="!followLatest && (segments.length > 0 || currentTranscript)"
-          class="jump-to-latest sticky flex h-0 justify-center"
+          class="flex justify-center"
+          :class="mobile ? 'jump-to-latest-mobile pointer-events-none absolute inset-x-0 z-10' : 'sticky bottom-10 h-0'"
         >
-          <!-- The lift sits on this wrapper: CowButton moves itself on press -->
-          <div class="-translate-y-full">
+          <div :class="mobile ? 'pointer-events-auto' : '-translate-y-full'">
             <CowButton
               variant="secondary"
               size="sm"
@@ -939,8 +939,8 @@ const handleScriptureClick = (result: ScriptureResult) => {
 .transcript-content {
   scrollbar-width: thin;
 }
-.jump-to-latest {
-  bottom: var(--mobile-bar-space, 2.5rem);
+.jump-to-latest-mobile {
+  bottom: var(--mobile-bar-space, 1rem);
 }
 .transcript-content::-webkit-scrollbar {
   width: 4px;
