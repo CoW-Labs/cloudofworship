@@ -266,6 +266,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
 | `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
+| `SELAH_SIGNIN_PROMPTED` | `reason` (`no_credentials`, `expired`) | Someone reached the Selah site signed out, or with a rejected link, and was asked to sign in. A normal first visit, not a failure (selah repo) | ✅ Added |
+| `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
 | `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
