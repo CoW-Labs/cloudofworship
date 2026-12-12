@@ -163,6 +163,11 @@
       class="flex flex-col gap-3.5 come-up-2"
       @submit.prevent="handleStep4"
     >
+      <CowTeamsPreviewNotice
+        v-if="!canInviteNow"
+        :feature="appWideActions.openInviteModal"
+        title="Add them now. Invites go out once you're on Teams."
+      />
       <!-- items-stretch matches the button's height to the input; mb-1 leaves
            room for the button's 4px bottom ledge so both bottoms line up -->
       <div class="flex gap-2 items-stretch">
@@ -307,6 +312,8 @@ const { checkRedirectResult } = useTauriGoogleAuth()
 const desktopSignin = useDesktopSignin()
 const { user } = storeToRefs(authStore)
 const { sendEmailInvitations } = useUser()
+const { hasAccessToFeature } = useSubscription()
+const { holdInvites } = useHeldInvites()
 const { initUTMTracking, getUTMParams } = useUTMParams()
 const toast = useToast()
 const emitter = useNuxtApp().$emitter as any
@@ -415,6 +422,21 @@ const entityName = computed(() => churchName.value.trim())
 const step3Disabled = computed(
   () => !(entityName.value && churchType.value && ministryHead.value)
 )
+
+// A free church has one seat, taken by the person signing up, so the API
+// refuses invites. Those are held and sent once the church is on Teams.
+const canInviteNow = computed(() =>
+  hasAccessToFeature(appWideActions.openInviteModal)
+)
+
+watch(step, (current) => {
+  if (current === 4 && !canInviteNow.value) {
+    usePosthogCapture("TEAMS_FEATURE_PREVIEWED", {
+      feature: appWideActions.openInviteModal,
+      location: "signup",
+    })
+  }
+})
 
 const step4Disabled = computed(
   () => !addedEmails.value.length && !useValidEmail(inviteInput.value)
@@ -735,10 +757,20 @@ const removeInvite = (index: number) => {
 const handleStep4 = async () => {
   addInvite()
 
-  if (addedEmails.value.length && authStore.user?.churchId) {
-    loading.value = true
-    await sendEmailInvitations(authStore.user.churchId, addedEmails.value)
-    loading.value = false
+  const churchId = authStore.user?.churchId
+  if (addedEmails.value.length && churchId) {
+    if (canInviteNow.value) {
+      loading.value = true
+      await sendEmailInvitations(churchId, addedEmails.value)
+      loading.value = false
+    } else {
+      holdInvites(churchId, addedEmails.value)
+      toast.add({
+        icon: "i-bx-time-five",
+        title: "Saved. Your team gets invited when you move to Teams.",
+        color: "green",
+      })
+    }
   }
   step.value = 5
 }

@@ -1,7 +1,19 @@
 import { useAuthStore } from "~/store/auth"
 import { hasPendingSelah, rememberSelah } from "~/composables/useOpenSelah"
 
+// A handoff link (see useLaptopHandoff) opened in this tab. Once per page load:
+// the query stays on "/" across later navigations and through sign-in.
+let handoffOpenedSent = false
+
 export default defineNuxtRouteMiddleware((to, from) => {
+  if (import.meta.client && !handoffOpenedSent && to.path === "/" && to.query.handoff === "1") {
+    handoffOpenedSent = true
+    const isPhone =
+      window.matchMedia("(max-width: 767px)").matches &&
+      window.matchMedia("(pointer: coarse)").matches
+    usePosthogCapture("LAPTOP_HANDOFF_OPENED", { deviceType: isPhone ? "phone" : "computer" })
+  }
+
   const { isTauri } = useTauri()
   const authStore = useAuthStore()
 

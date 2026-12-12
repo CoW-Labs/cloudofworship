@@ -83,6 +83,10 @@ const ACTION_TIER_MAP: Record<string, 'free' | 'teams'> = {
   // Two slides on the live screen at once. Building a pair is the preview;
   // taking one live is the commit.
   [appWideActions.slidePair]: 'teams',
+  // A phone driving another computer's live screen (Live tab on /mobile). The
+  // rest of the mobile app is open to every plan; seeing the screens is the
+  // preview, connecting to one is the commit.
+  'mobile-remote-control': 'teams',
 
   // Free tier features
   'new-slide': 'free',
@@ -128,6 +132,7 @@ export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
   appWideActions.newSongSearch,
   appWideActions.newTranscribe,
   appWideActions.slidePair,
+  'mobile-remote-control',
 ])
 
 export default function useSubscription() {

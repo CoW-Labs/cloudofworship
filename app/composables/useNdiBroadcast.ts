@@ -31,6 +31,8 @@ export interface NdiStatus {
   source?: NdiSource
   phase: NdiPhase
   warning?: string | null
+  /** Windows in-app NDI: a live YouTube/Vimeo slide's sound couldn't be recorded. */
+  embedAudioFailed?: boolean
   sourceName: string
   runtimeAvailable: boolean
   runtimeVersion?: string | null

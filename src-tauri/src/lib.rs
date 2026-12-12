@@ -9,6 +9,18 @@ mod desktop_update;
 mod easyworship;
 mod stream;
 
+/// WebView2 flags for every window of the app. They must be the same on all
+/// of them: windows with different flags get separate browser processes, and
+/// the in-app NDI renderer relies on sharing one (so a camera is opened once).
+/// Keep in step with `additionalBrowserArgs` in tauri.conf.json and
+/// `WEBVIEW2_BROWSER_ARGS` in app/utils/constants.ts.
+///
+/// The first three and the autoplay switch are wry's defaults, which a custom
+/// value replaces. `CalculateNativeWinOcclusion` is turned off so a window
+/// parked off-screen (each NDI output) still draws.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --autoplay-policy=no-user-gesture-required";
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MediaStorageStats {
@@ -208,6 +220,13 @@ pub fn run() {
       Ok(())
     })
     .on_window_event(|window, event| {
+      // An NDI output's hidden window closes only when its output stops.
+      if let WindowEvent::CloseRequested { api, .. } = event {
+        if ndi::NdiSource::ALL.iter().any(|source| source.renderer_label() == window.label()) {
+          api.prevent_close();
+          return;
+        }
+      }
       // Never let an FFmpeg stream outlive the app: stop it when the main
       // window closes.
       if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
@@ -236,6 +255,11 @@ pub fn run() {
       ndi::ndi_status,
       ndi::ndi_open_capture_settings,
       ndi::ndi_tiers,
+      ndi::ndi_scene_snapshot,
+      ndi::ndi_playback,
+      ndi::ndi_audio,
+      ndi::ndi_audio_error,
+      ndi::ndi_embed_live,
       stream::stream_start,
       stream::stream_stop,
       stream::stream_status,

@@ -142,7 +142,12 @@ let ackTimer: ReturnType<typeof setTimeout> | null = null
 export const useLiveOutputControl = () => {
   const appStore = useAppStore()
   const authStore = useAuthStore()
-  const { requireSlideAccess, hasAccessToSlide } = useSubscription()
+  const {
+    requireSlideAccess,
+    hasAccessToSlide,
+    requireFeatureAccess,
+    isPlanKnown,
+  } = useSubscription()
   const toast = useToast()
 
   // Shared by every caller in this window.
@@ -337,9 +342,21 @@ export const useLiveOutputControl = () => {
 
   // ── Controller side ────────────────────────────────────────────────────────
 
+  /**
+   * Driving another computer's screen is on Teams. Checked here, the one
+   * place every connect and every command passes through, rather than in the
+   * buttons: a plan that loads after connecting, or lapses mid-session, is
+   * caught on the next command instead of being trusted for the rest of the
+   * session. An unknown plan is refused rather than guessed: the Connect
+   * buttons are disabled until it loads, which is a moment on a cold start.
+   */
+  const canRemoteControl = () =>
+    isPlanKnown.value && requireFeatureAccess("mobile-remote-control")
+
   const connectToHost = (hostId: string) => {
     const host = hosts.value[hostId]
     if (!host) return
+    if (!canRemoteControl()) return
 
     // A device with its own projector drives that, full stop. Controlling a
     // second output from it would put the same operator on two screens at once.
@@ -387,6 +404,10 @@ export const useLiveOutputControl = () => {
   ) => {
     const host = targetHost.value
     if (!host) return false
+    if (!canRemoteControl()) {
+      stopControlling({ silent: true })
+      return false
+    }
 
     const connection = socket()
     if (!connection?.connected) {

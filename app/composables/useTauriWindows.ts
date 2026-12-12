@@ -1,5 +1,6 @@
 import type { BackgroundThrottlingPolicy } from '@tauri-apps/api/window'
 import { useAppStore } from '~/store/app'
+import { WEBVIEW2_WINDOW_OPTIONS } from '~/utils/constants'
 
 /**
  * Composable for managing multiple windows in Tauri
@@ -122,6 +123,7 @@ export const useTauriWindows = () => {
       // Create the window
       const liveWindow = new WebviewWindow(liveWindowLabel, {
         url: '/live',
+        ...WEBVIEW2_WINDOW_OPTIONS,
         title: 'Cloud of Worship - Live Output',
         fullscreen: isFullscreen,
         alwaysOnTop: false,

@@ -121,6 +121,9 @@ pub struct NdiStatus {
   pub stalled: bool,
   pub error: Option<NdiErrorInfo>,
   pub warning: Option<String>,
+  /// Windows in-app NDI: a YouTube or Vimeo slide is live and its sound
+  /// could not be recorded, so it is silent on this output.
+  pub embed_audio_failed: bool,
 }
 
 impl Default for NdiStatus {
@@ -143,6 +146,7 @@ impl Default for NdiStatus {
       stalled: false,
       error: None,
       warning: None,
+      embed_audio_failed: false,
     }
   }
 }
@@ -173,6 +177,17 @@ impl StatusSink {
       .read()
       .unwrap_or_else(|poisoned| poisoned.into_inner())
       .clone()
+  }
+
+  /// NDI receivers connected, as the sender last reported (about once a
+  /// second). Read without copying the whole status.
+  #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+  pub fn connection_count(&self) -> u32 {
+    self
+      .status
+      .read()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+      .connection_count
   }
 
   pub fn update(&self, mutate: impl FnOnce(&mut NdiStatus)) -> NdiStatus {

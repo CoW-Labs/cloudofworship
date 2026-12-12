@@ -29,6 +29,32 @@ impl NdiSource {
     }
   }
 
+  /// The hidden window the in-app NDI renderer (Windows) draws this source in.
+  /// Never a display window, so closing a display never touches it.
+  #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+  pub fn renderer_label(self) -> &'static str {
+    match self {
+      Self::Live => "ndi-live",
+      Self::Stage => "ndi-stage",
+      Self::Slides => "ndi-slides",
+    }
+  }
+
+  /// The `source` query value `/ndi-output` reads.
+  #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+  pub fn key(self) -> &'static str {
+    match self {
+      Self::Live => "live",
+      Self::Stage => "stage",
+      Self::Slides => "slides",
+    }
+  }
+
+  #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+  pub fn from_renderer_label(label: &str) -> Option<Self> {
+    Self::ALL.into_iter().find(|source| source.renderer_label() == label)
+  }
+
   pub fn window_title(self) -> &'static str {
     match self {
       Self::Live => "Cloud of Worship - Live Output",
@@ -64,8 +90,12 @@ mod tests {
       assert_eq!(source.index(), index);
       for other in &NdiSource::ALL[index + 1..] {
         assert_ne!(source.window_label(), other.window_label());
+        assert_ne!(source.renderer_label(), other.renderer_label());
         assert_ne!(source.name(), other.name());
       }
+      assert_eq!(NdiSource::from_renderer_label(source.renderer_label()), Some(*source));
+      assert_ne!(source.renderer_label(), source.window_label());
+      assert_eq!(serde_json::to_string(source).unwrap(), format!("\"{}\"", source.key()));
       assert_eq!(
         serde_json::from_str::<NdiSource>(&serde_json::to_string(source).unwrap()).unwrap(),
         *source

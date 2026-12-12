@@ -101,7 +101,7 @@ import type {
   Countdown,
 } from "~/types"
 import { useOnline } from "@vueuse/core"
-import { appWideActions, backgroundTypes } from "~/utils/constants"
+import { appWideActions, backgroundTypes, WEBVIEW2_WINDOW_OPTIONS } from "~/utils/constants"
 import { isRetryableMediaDownloadError } from "~/utils/mediaDownloadErrors"
 import { safeDBOperation } from "~/composables/useIndexedDB"
 import { invalidateHymnCache } from "~/composables/useHymn"
@@ -169,6 +169,15 @@ const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
 const { hasAccessToFeature } = useSubscription()
+// Invites a free church typed in at signup go out once it can invite.
+const { sendHeldInvitesIfAllowed } = useHeldInvites()
+watch(
+  () => hasAccessToFeature(appWideActions.openInviteModal),
+  (canInvite) => {
+    if (canInvite) sendHeldInvitesIfAllowed()
+  },
+  { immediate: true }
+)
 const { enabled: ndiOnlySetting } = useNdiOnlyMode()
 // Stage, Slides and NDI-only Go Live are behind `ndi-offscreen-outputs`.
 // Off, NDI is Live only and captures the open live window, as it always did.
@@ -1570,6 +1579,7 @@ async function openTauriLiveWindow() {
     // Create new window on the target monitor
     const liveWindow = new WebviewWindow("live-output", {
       url: "/live",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Live Output",
       alwaysOnTop: false,
       decorations: !isFullscreen, // Show decorations only when not fullscreen
@@ -1893,6 +1903,7 @@ async function openTauriStageWindow() {
 
     const stageWindow = new WebviewWindow("stage-display", {
       url: "/stage",
+      ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Stage Display",
       alwaysOnTop: false,
       resizable: true,
@@ -2025,6 +2036,7 @@ async function openTauriSlidesWindow(targetId: string): Promise<boolean> {
   const scale = monitor.scaleFactor || 1
   const slidesWindow = new WebviewWindow("slides-output", {
     url: SLIDES_OUTPUT_PATH,
+    ...WEBVIEW2_WINDOW_OPTIONS,
     title: "Cloud of Worship - Slides Display",
     alwaysOnTop: false,
     resizable: true,

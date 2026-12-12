@@ -25,6 +25,7 @@ import type {NdiRenderScene} from "~/utils/ndiScene"
 import {ndiSlidesPayload} from "~/utils/ndiScene"
 import {isPairPayload} from "~/utils/slidePairs"
 import {publicStylesheet} from "~/utils/publicStylesheet"
+import {startInAppNdiAudio} from "~/utils/ndiInAppAudio"
 
 definePageMeta({layout:"live"})
 useHead({meta:[{name:"robots",content:"noindex"}],link:[{rel:"stylesheet",href:publicStylesheet("/css/fonts.css")},{rel:"stylesheet",href:publicStylesheet("/css/main.css")}]})
@@ -40,14 +41,37 @@ const stageClock=computed(()=>scene.value ? {
   timer:scene.value.stage.timer,countdown:scene.value.stage.countdown,slideName:scene.value.stage.slideName,sentAt:scene.value.stage.sentAt,offsetMs:0,
 } : null)
 let disposed=false
+let stopAudio:(()=>void)|undefined
 onMounted(()=>{
-  window.cowNdi?.onScene(next=>{
+  const bridge=window.cowNdi
+  bridge?.onScene(next=>{
     if(disposed || !next?.state || !next.stage) return
     app.$patch({currentState:next.state})
     scene.value=next
   })
+  // In the Windows app the page sends its own sound; Electron captures its
+  // tab instead. Stage is silent on NDI either way.
+  if(bridge?.inApp && bridge.audio && bridge.audioError && source !== "stage"){
+    const sink={audio:bridge.audio,audioError:bridge.audioError}
+    startInAppNdiAudio(sink)
+      .then(stop=>{ if(disposed) stop(); else stopAudio=stop })
+      .catch(error=>sink.audioError(error instanceof Error ? error.message : String(error)))
+  }
 })
-onBeforeUnmount(()=>{disposed=true})
+// Windows records this app's sound while a YouTube or Vimeo slide is live,
+// because the page cannot read those players itself.
+const embedLive=computed(()=>{
+  const members=pair.value ?? (single.value ? [single.value] : [])
+  return members.some(slide=>["youtube","vimeo"].includes((slide?.data as any)?.type))
+})
+watch(embedLive,live=>{
+  if(source !== "stage") window.cowNdi?.embedLive?.(live)
+})
+onBeforeUnmount(()=>{
+  disposed=true
+  stopAudio?.()
+  if(embedLive.value && source !== "stage") window.cowNdi?.embedLive?.(false)
+})
 </script>
 
 <style>

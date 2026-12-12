@@ -121,6 +121,14 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `BACKGROUND_UPLOAD_COMPLETED` | `kind`, `source`, `durationMs` | The background file reached the cloud and the slide was saved with its cloud URL | ✅ Added |
 | `BACKGROUND_UPLOAD_FAILED` | `kind`, `source`, `reason` | The background stayed on this device or could not be saved. `reason`: `save-failed`, `offline`, `quota`, `upload-error`. `source` is also `picker` for the background list's own upload | ✅ Added |
 | `BACKGROUND_UPLOAD_RETRIED` | `outcome` | Retry tapped on a slide card whose background stayed behind. `outcome`: `completed`, `failed`, `no-files` | ✅ Added |
+| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser` | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_FIRST_RUN_SHOWN` | - | First-Sunday card shown to a new phone signup, once per device | ✅ Added |
+| `MOBILE_FIRST_RUN_STEP_COMPLETED` | `step` (`schedule`, `song`, `scripture`) | A first-run step done: service named, or a song / scripture slide added from the panel it opened | ✅ Added |
+| `MOBILE_FIRST_RUN_SKIPPED` | `step`, `closed` (true when the card was closed rather than one step skipped) | A first-run step skipped, or the card closed before the end | ✅ Added |
+| `MOBILE_FIRST_RUN_COMPLETED` | `slideCount` | Reached the "Sunday's ready" handoff screen | ✅ Added |
+| `LAPTOP_HANDOFF_SENT` | `method` (`email`, `copy`) | Phone sent its schedule to the laptop: emailed to the user's own address or link copied | ✅ Added |
+| `LAPTOP_HANDOFF_FAILED` | `method`, `status` | The handoff email could not be sent. `status` 404: schedule not saved yet; 429: already sent three times today for that schedule | ✅ Added |
+| `LAPTOP_HANDOFF_OPENED` | `deviceType` (`computer`, `phone`) | A handoff link (`/?schedule=…&handoff=1`) was opened, once per page load | ✅ Added |
 
 ---
 
@@ -175,6 +183,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `NDI_QUALITY_CHANGED` | `source`, `quality`, `fps`, `height` | Operator picked an NDI size and frame rate in settings; only fires on a real change to an available tier | ✅ Added |
 | `NDI_STARTED` | `source`, `quality`, `retry` | NDI broadcasting started (`retry` is true when it was a Retry after an error) | ✅ Added |
 | `NDI_START_FAILED` | `source`, `quality`, `error`, `errorMessage`, `errorDetail` | NDI could not start; `error` is the app's error code (e.g. `runtimeNotInstalled`, `capturePermissionDenied`) and `errorMessage` is the capture error text (OS or renderer detail), cut to 300 characters; `errorDetail` (only when the offscreen renderer process died) is its exit code and last stderr lines, cut to 600 characters | ✅ Added |
+| `NDI_EMBED_AUDIO_FAILED` | `embedType` | Windows in-app NDI: a YouTube or Vimeo slide went live on Live or Slides, but Windows could not record the app's sound for it, so the operator was told it is silent on NDI (once per slide); `embedType` is `youtube` or `vimeo` | ✅ Added |
 
 ---
 
@@ -184,6 +193,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `UPGRADE_MODAL_OPENED` | `source`, `feature` | Upgrade modal displayed | ✅ Exists |
 | `UPGRADE_MODAL_OPENED_AFTER_VERIFICATION` | `source` | Upgrade prompt post-verification | ✅ Exists |
 | `UPGRADE_PROMPT_SHOWN` | `feature`, `location`, `currentCount`, `limit` | Feature limit hit | ✅ Exists |
+| `TEAMS_FEATURE_PREVIEWED` | `feature`, `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
 | `UPGRADE_INITIATED` | `plan` | User clicks upgrade button | ✅ Exists |
 | `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
 | `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
@@ -191,7 +201,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
 | `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
-| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature | ✅ Exists |
+| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |
 | `SUBSCRIPTION_RENEWED` | `plan` | Auto-renewal successful | ⚠️ Missing |
 

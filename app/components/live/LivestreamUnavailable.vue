@@ -35,7 +35,7 @@
  * Shown on /livestream/:code when the server refuses the socket because
  * the schedule's church is not on Teams.
  *
- * Deliberately not an upgrade wall. /mobile-upgrade opens the upgrade modal
+ * Deliberately not an upgrade wall. /stage-upgrade opens the upgrade modal
  * because the person looking at it is signed in and can act on it; whoever is
  * looking at this is an unauthenticated volunteer on the media desk with no
  * account, no card, and no way to complete that flow. Naming the plan tells

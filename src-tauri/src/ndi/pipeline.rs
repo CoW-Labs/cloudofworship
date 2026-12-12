@@ -70,10 +70,14 @@ pub struct FrameMailbox {
 }
 
 impl FrameMailbox {
+  // The Electron helper (macOS) only.
+  #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
   pub fn take_buffer(&self) -> Vec<u8> {
     self.state.lock().unwrap_or_else(|p|p.into_inner()).spare_buffers.pop().unwrap_or_default()
   }
 
+  // The Electron helper (macOS) only.
+  #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
   pub fn publish_owned_bgra(&self, width: u32, height: u32, pixels: Vec<u8>) {
     let mut state=self.state.lock().unwrap_or_else(|p|p.into_inner());
     if state.closed { return; }

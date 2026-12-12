@@ -22,9 +22,19 @@ export const ndiSlidesPayload = (payload: LivePayload): LivePayload => {
 
 declare global {
   interface Window {
+    /**
+     * Present only in an NDI renderer page: the Electron helper's preload
+     * (macOS), or the script the Windows app gives its hidden NDI windows.
+     */
     cowNdi?: {
       onScene(callback: (scene: NdiRenderScene) => void): void
       playback(payload: unknown): void
+      /** Windows: drawn in a hidden window of the app, not in Electron. */
+      inApp?: boolean
+      audio?(metadata: { channels: number; samples: number; sampleRate: number }, bytes: Uint8Array): Promise<unknown>
+      audioError?(message: string): void
+      /** Windows: a YouTube or Vimeo slide is live here, so record app sound. */
+      embedLive?(live: boolean): void
     }
   }
 }

@@ -39,9 +39,8 @@
 
 <script setup lang="ts">
 /**
- * Shown when `/stage` is opened but the church is not on Teams. Mirrors
- * `mobile-upgrade.vue`: the `auth` layout mounts `<UpgradePlanModal />`, so
- * this page only emits `show-upgrade-modal`, and the tier is called "Starter"
+ * Shown when `/stage` is opened but the church is not on Teams. The `auth`
+ * layout mounts `<UpgradePlanModal />`, so this page only emits `show-upgrade-modal`, and the tier is called "Starter"
  * to match that modal.
  */
 import { appWideActions } from "~/utils/constants"

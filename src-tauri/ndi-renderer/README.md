@@ -1,5 +1,15 @@
 # Offscreen NDI renderer
 
+**macOS only.** On Windows, NDI draws `/ndi-output` in hidden windows of the
+app itself and captures them with Windows Graphics Capture
+(`src/ndi/inapp.rs`). Those windows share the app's WebView2 browser process,
+so a camera slide opens the camera once for the preview, the projector and
+NDI; many USB webcams on Windows serve only one process, which this helper,
+a second process, could not share. Their sound comes from the page's own
+media elements through Web Audio. While a YouTube or Vimeo slide is live,
+Windows records the app's own sound instead (process loopback,
+`src/ndi/app_audio.rs`, Windows 10 2004 or newer). Windows builds do not download or bundle Electron.
+
 The desktop app has three independent Rust NDI sessions: Live, Stage, and Slides.
 They share one Chromium helper (Electron 41.2.1), started with the first NDI
 output and stopped with the last. Each source is its own offscreen window in its
