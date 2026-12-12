@@ -68,15 +68,15 @@
             <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place and look.</p>
           </template>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
-            <div v-if="localPassages[item.slide.ref]" class="space-y-1 text-xs">
-              <p v-for="verse in localPassages[item.slide.ref]!.verses.slice(0, OPENING_VERSES)" :key="verse.verse">
+            <div v-if="localPassages[passageKey(item.slide)]" class="space-y-1 text-xs">
+              <p v-for="verse in localPassages[passageKey(item.slide)]!.verses.slice(0, OPENING_VERSES)" :key="verse.verse">
                 <sup class="mr-0.5 text-[var(--ds-ink-muted)]">{{ verse.verse }}</sup>{{ verse.text }}
               </p>
               <p class="text-[var(--ds-ink-muted)]">
-                <template v-if="localPassages[item.slide.ref]!.verses.length > OPENING_VERSES">
-                  and {{ localPassages[item.slide.ref]!.verses.length - OPENING_VERSES }} more.
+                <template v-if="localPassages[passageKey(item.slide)]!.verses.length > OPENING_VERSES">
+                  and {{ localPassages[passageKey(item.slide)]!.verses.length - OPENING_VERSES }} more.
                 </template>
-                {{ localPassages[item.slide.ref]!.version }}
+                {{ localPassages[passageKey(item.slide)]!.version }}
               </p>
             </div>
             <div v-else-if="item.slide.passage" class="space-y-1 text-xs">
@@ -100,6 +100,12 @@
           </PillarSlides>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'hymn'">
             <p class="text-sm">Hymn {{ item.slide.number }} from your hymnal</p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'video'">
+            <p class="truncate text-sm text-[var(--ds-ink-muted)]">{{ item.slide.url }}</p>
+          </template>
+          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'time'">
+            <p class="text-sm">Shows the current time<span v-if="item.slide.label"> · {{ item.slide.label }}</span></p>
           </template>
           <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'" :item="item">
             <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes).slice(3) }}</span></p>
@@ -142,14 +148,16 @@ const collapsed = ref<string[]>([])
 // has it downloaded, so the preview matches the slide Apply makes. Otherwise
 // it falls back to the server's KJV opening verses.
 const OPENING_VERSES = 2
+// The same passage can be on the card in two versions.
+const passageKey = (slide: { ref: string; version?: string }) => `${slide.ref}|${slide.version ?? ""}`
 const localPassages = ref<Record<string, { version: string; verses: { verse: number; text: string }[] }>>({})
 watch(
   () => props.preview.items,
   async (items) => {
     for (const item of items) {
-      if (item.kind !== "slide" || item.slide.kind !== "scripture" || item.slide.ref in localPassages.value) continue
-      const passage = await readLocalPassage(item.slide.ref)
-      if (passage) localPassages.value = { ...localPassages.value, [item.slide.ref]: passage }
+      if (item.kind !== "slide" || item.slide.kind !== "scripture" || passageKey(item.slide) in localPassages.value) continue
+      const passage = await readLocalPassage(item.slide.ref, item.slide.version)
+      if (passage) localPassages.value = { ...localPassages.value, [passageKey(item.slide)]: passage }
     }
   },
   { immediate: true }
@@ -160,13 +168,14 @@ const toggleItem = (id: string) => {
     : [...collapsed.value, id]
 }
 // The same line icons the slide chip shows, so a card matches the slide it makes.
-const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn }
+const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn, video: slideTypes.media, time: slideTypes.time }
+const libraryType = (item: PillarPreviewItem) => (item.kind === "slide" && item.slide.kind === "library" ? item.slide.type : undefined)
 const iconFor = (item: PillarPreviewItem) => {
   if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
   if (item.kind !== "slide" && item.kind !== "editSlide") return getIconBySlideType(slideTypes.song) ?? undefined
-  return getIconBySlideType(SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
+  return getIconBySlideType(libraryType(item) ?? SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
 }
-const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
+const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", video: "i-ph-video", time: "i-ph-clock", library: "i-ph-bookmark-simple", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
 const songAction = (item: PillarPreviewItem): QuickAction => ({
   icon: item.kind === "slide" || item.kind === "editSlide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
   action: "",

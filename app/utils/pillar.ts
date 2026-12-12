@@ -130,9 +130,12 @@ export type PillarPassage = { label: string; version: string; verses: { verse: n
 
 /** What the app needs to build a slide that isn't a song. Scripture is a reference ("book:chapter:verses"), never verse text. */
 export type PillarSlideSpec =
-  | { kind: "text"; heading?: string; body?: string }
-  | { kind: "scripture"; ref: string; label: string; passage?: PillarPassage }
+  | { kind: "text"; heading?: string; body?: string; template?: string; templateName?: string }
+  | { kind: "scripture"; ref: string; label: string; version?: string; template?: string; templateName?: string; passage?: PillarPassage }
   | { kind: "hymn"; number: string; title: string }
+  | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
+  | { kind: "time"; label?: string }
+  | { kind: "library"; slideId: string; name: string; type: string }
   | { kind: "countdown"; minutes: number; label: string }
   | { kind: "interlude"; heading: string; subtitle?: string }
 
@@ -159,7 +162,9 @@ export function describePreviewItem(item: PillarPreviewItem): { name: string; de
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
   if (item.kind === "editSlide") return { name: item.slideName, desc: "Change the words" }
   if (item.kind === "slide") {
-    const action = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
+    const base = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
+    const templateName = "templateName" in item.slide ? item.slide.templateName : undefined
+    const action = templateName ? `${base} in “${templateName}”` : base
     return { name: slideTitle(item.slide), desc: `${action} · ${item.position.label}` }
   }
   const name = item.kind === "setlist" ? `Setlist of ${item.songs.length} songs` : item.song.title
@@ -170,6 +175,9 @@ const SLIDE_ACTIONS: Record<PillarSlideSpec["kind"], string> = {
   text: "Add text slide",
   scripture: "Add scripture",
   hymn: "Add hymn",
+  video: "Add video",
+  time: "Add live time",
+  library: "Add from your library",
   countdown: "Add countdown",
   interlude: "Add interlude",
 }
@@ -179,10 +187,33 @@ const firstWords = (text: string, count = 6) => {
   return words.length > count ? `${words.slice(0, count).join(" ")}…` : words.join(" ")
 }
 
+/**
+ * Puts the slides Pillar added into the schedule. Every slide is built first,
+ * so if one can't be (a Bible version that isn't downloaded) none goes in, and
+ * Try again adds the whole change. Each goes in under the id Pillar reserved;
+ * one already there (from an earlier try) is skipped.
+ */
+export async function placePillarSlides<T extends { slideId: string }, S extends { id: string }>(
+  items: T[],
+  { has, build, insert }: { has: (slideId: string) => boolean; build: (item: T) => Promise<S>; insert: (slide: S, item: T) => void }
+): Promise<void> {
+  const built: { slide: S; item: T }[] = []
+  for (const item of items) {
+    if (has(item.slideId)) continue
+    const slide = await build(item)
+    slide.id = item.slideId
+    built.push({ slide, item })
+  }
+  for (const { slide, item } of built) insert(slide, item)
+}
+
 /** A slide's name in the preview: its heading, reference, or the start of its text. */
 export function slideTitle(slide: PillarSlideSpec): string {
-  if (slide.kind === "scripture") return slide.label
+  if (slide.kind === "scripture") return slide.version ? `${slide.label} (${slide.version})` : slide.label
   if (slide.kind === "hymn") return slide.title
+  if (slide.kind === "video") return slide.provider === "vimeo" ? "Vimeo video" : "YouTube video"
+  if (slide.kind === "time") return slide.label || "Live time"
+  if (slide.kind === "library") return slide.name
   if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
   if (slide.kind === "interlude") return slide.heading
   return slide.heading || firstWords(slide.body ?? "")
@@ -376,6 +407,25 @@ export const splitPaste = (pasted: string) => ({
  * the other slides Pillar makes belong to the schedule alone.
  */
 export const savesToLibrary = (slide: { type?: string }) => slide.type === "song"
+
+/**
+ * A slide Pillar added in one of the church's templates: built as usual, then
+ * given the template's look. A template that's gone (renamed in the app since
+ * Pillar offered it) or can't style the slide leaves it plain, so it still goes in.
+ */
+export function withTemplateLook<S, T extends { _id: string }>(slide: S, templateId: string | undefined, templates: T[], applyLook: (slide: S, template: T) => S | null): S {
+  const template = templateId ? templates.find((candidate) => candidate._id === templateId) : undefined
+  return (template && applyLook(slide, template)) || slide
+}
+
+/**
+ * A copy of a Library slide for the schedule. It must not keep the saved
+ * slide's `saved` flag: uploaded with it, the copy became a second Library entry.
+ */
+export function libraryCopy<S extends { saved?: boolean }>(saved: S | undefined, duplicate: (slide?: S) => S | null): S | null {
+  const copy = duplicate(saved)
+  return copy ? { ...copy, saved: false } : null
+}
 
 type ApplyResult = {
   songs: Song[]

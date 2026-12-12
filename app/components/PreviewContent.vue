@@ -223,15 +223,19 @@ import {
   countdownTime,
   escapeHtml,
   insertionIndex,
+  libraryCopy,
   PillarApplyError,
+  placePillarSlides,
   pillarTextEditContents,
   savesToLibrary,
   slideTitle,
   textSlideHtml,
+  withTemplateLook,
   type PillarSlideSpec,
   type SlideToEdit,
   type SlideToSwap,
 } from "~/utils/pillar"
+import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -389,7 +393,7 @@ useSlidePairSync()
 // through a store action.
 const slides = computed<readonly Slide[]>(() => appStore.activeScheduleSlides ?? [])
 
-const { getLibraryItem } = useLibrary()
+const { getLibraryItem, fetchSavedSlides } = useLibrary()
 const { createSchedule } = useSchedules()
 const {
   createTextSlide,
@@ -2039,9 +2043,10 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       return slide
     }
     case "scripture": {
-      // The church's own Bible version; Pillar only chose the reference.
-      const scripture = await useScripture(spec.ref)
+      // The church's own Bible version, unless they asked Pillar for another.
+      const scripture = await useScripture(spec.ref, spec.version)
       if (!scripture) {
+        if (spec.version) throw new PillarApplyError(`Couldn't add ${spec.label} from ${spec.version}. Download ${spec.version} in Bible settings, then select Try again.`, "scripture_unavailable")
         const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
         throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
       }
@@ -2058,13 +2063,39 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       // A countdown's label goes into the slide's HTML as it is, so escape it.
       return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
     }
+    case "video": {
+      // Named and pictured the way Add Media does it.
+      const { title, thumbnail } = await fetchExternalVideoDetails(spec.url, spec.provider)
+      return createMediaSlide({ isExternal: true, url: spec.url, type: spec.provider, name: title, thumbnail } as unknown as ExtendedFileT & { isExternal: boolean })
+    }
+    case "time":
+      return createTimeSlide(spec.label ?? "")
+    case "library": {
+      // A copy, as the Library panel adds one; the saved slide stays in the Library.
+      let item = await getLibraryItem(spec.slideId)
+      if (!item) {
+        await fetchSavedSlides()
+        item = await getLibraryItem(spec.slideId)
+      }
+      const copy = libraryCopy(item?.content as Slide | undefined, duplicateSlide)
+      if (!copy) throw new PillarApplyError(`Couldn't find “${spec.name}” in your library. It may have been removed.`, "library_unavailable")
+      return copy
+    }
     case "interlude":
       return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
   }
 }
 
+// The church's templates and the starters, read once per Apply that needs them.
+const { loadStarters, loadChurchTemplates } = useTemplates()
+const pillarTemplates = async () => [...(await loadChurchTemplates()), ...(await loadStarters())]
+
 const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
-  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
+  if ("slide" in toAdd) {
+    const slide = await buildPillarSpecSlide(toAdd.slide)
+    const templateId = "template" in toAdd.slide ? toAdd.slide.template : undefined
+    return templateId ? withTemplateLook(slide, templateId, await pillarTemplates(), applyLook) : slide
+  }
   if ("song" in toAdd) {
     const resolved = await useSong({ ...toAdd.song })
     return createSongSlide(resolved || toAdd.song, "pillar")
@@ -2188,17 +2219,18 @@ const editPillarSlide = async ({ slideId, edit }: SlideToEdit) => {
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], done }: PillarAddSlidesRequest) => {
   try {
     for (const { slideId, edit } of edits) buildPillarEdit(getPillarEditTarget(slideId).slide, edit)
+    // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
+    await placePillarSlides(toAdd, {
+      has: (slideId) => slides.value.some((slide) => slide.id === slideId),
+      build: buildPillarSlide,
+      insert: (newSlide, { position }) => {
+        insertSlideAt(newSlide, insertionIndex(slides.value, position))
+        if (savesToLibrary(newSlide)) saveSlide(newSlide)
+        broadcastSlideCreated(newSlide)
+      },
+    })
     for (const swap of swaps) await swapPillarSong(swap)
     for (const edit of edits) await editPillarSlide(edit)
-    for (const item of toAdd) {
-      const { slideId, position } = item
-      if (slides.value.some((slide) => slide.id === slideId)) continue
-      const newSlide = await buildPillarSlide(item)
-      newSlide.id = slideId
-      insertSlideAt(newSlide, insertionIndex(slides.value, position))
-      if (savesToLibrary(newSlide)) saveSlide(newSlide)
-      broadcastSlideCreated(newSlide)
-    }
     await uploadOfflineSlides()
     done()
   } catch (error) {
