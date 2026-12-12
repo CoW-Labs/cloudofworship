@@ -271,6 +271,17 @@
                         "
                       >
                         {{ tab.label }}
+                        <span
+                          v-if="tab.key === 'background' && backgroundStatusLabel"
+                          class="ml-1.5 text-xs font-normal"
+                          :class="
+                            backgroundUpload?.state === 'failed'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-primary-600 dark:text-primary-300'
+                          "
+                          role="status"
+                          >{{ backgroundStatusLabel }}</span
+                        >
                       </button>
                     </CowTooltip>
 
@@ -536,15 +547,15 @@
           class="h-full relative overflow-hidden rounded-b-2xl"
           :class="{
             'template-canvas-viewport': usesTemplateCanvas(slide),
-            'bg-black': usesTemplateCanvas(slide) && !slide?.slideStyle?.transparentBackground,
-            'transparent-slide-preview': slide?.slideStyle?.transparentBackground,
+            'bg-black': usesTemplateCanvas(slide) && !backgroundPreviewSlide?.slideStyle?.transparentBackground,
+            'transparent-slide-preview': backgroundPreviewSlide?.slideStyle?.transparentBackground,
           }"
         >
           <div
             class="h-[100%] relative text-white bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
             :class="{
               'template-canvas-frame': usesTemplateCanvas(slide),
-              'bg-[#222938]': !slide?.slideStyle?.transparentBackground,
+              'bg-[#222938]': !backgroundPreviewSlide?.slideStyle?.transparentBackground,
               'bg-center bg-cover':
                 slide?.slideStyle?.backgroundFillType ===
                   backgroundFillTypes.crop ||
@@ -564,7 +575,7 @@
               //   slide?.slideStyle?.backgroundFillType === backgroundFillTypes.center,
             }"
             :style="[
-              useSlideBackground(slide),
+              useSlideBackground(backgroundPreviewSlide ?? slide),
               {
                 containerType: 'inline-size',
                 '--template-gap-color': usesTemplateCanvas(slide)
@@ -614,12 +625,12 @@
                  toolbar's play starts it, and only while the slide is not live. -->
             <video
               v-else-if="
-                slide?.backgroundType === backgroundTypes.video &&
-                !slide?.slideStyle?.transparentBackground
+                backgroundPreviewSlide?.backgroundType === backgroundTypes.video &&
+                !backgroundPreviewSlide?.slideStyle?.transparentBackground
               "
               ref="previewVideo"
               :data-media-editor="slide?.id"
-              :src="slide?.background"
+              :src="backgroundPreviewSlide?.background"
               :loop="!!slide?.slideStyle?.repeatMedia"
               muted
               playsinline
@@ -631,7 +642,7 @@
               @ended="mediaPreview.report(false)"
             ></video>
             <div
-              v-if="!usesTemplateCanvas(slide) && !slide?.slideStyle?.transparentBackground"
+              v-if="!usesTemplateCanvas(slide) && !backgroundPreviewSlide?.slideStyle?.transparentBackground"
               class="bg-black opacity-30 absolute inset-0"
             ></div>
             <!-- Text slides keep typing in place, inside boxes that can be moved
@@ -699,10 +710,7 @@ import useScrollEdgeFade from "~/composables/useScrollEdgeFade"
 import { isSessionMediaUrl } from "~/utils/mediaTransport"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
-import {
-  mediaCloudFailureReason,
-  unavailableMediaCopy,
-} from "~/utils/mediaCloudSync"
+import { unavailableMediaCopy } from "~/utils/mediaCloudSync"
 import {
   withInterludeData,
   defaultInterludeData,
@@ -1849,22 +1857,19 @@ const removeSetlistSong = async (songIndex: number) => {
  * cannot see it because the panel's dropzone reports up to here rather than
  * into BgImageSelection.
  */
-let backgroundSelectionGeneration = 0
-const claimBackgroundSelection = () => ++backgroundSelectionGeneration
-const ownsBackgroundSelection = (generation: number) =>
-  generation === backgroundSelectionGeneration
+type BackgroundSelectionData =
+  | string
+  | { image: string; key?: string }
+  | { video: string; key?: string }
 
 const onSelectBackground = (
   backgroundType: string,
-  data:
-    | string
-    | { image: string; key?: string }
-    | { video: string; key?: string }
+  data: BackgroundSelectionData
 ) => {
   const slide = props.slide
   if (!slide) return
+  cancelPreview(slide.id)
 
-  claimBackgroundSelection()
   const isImage = typeof data !== "string" && "image" in data
   const isVideo = typeof data !== "string" && "video" in data
   const tempSlide: Slide = {
@@ -1883,7 +1888,7 @@ const onSelectBackground = (
 
 const onUpdateTransparentBackground = (enabled: boolean) => {
   if (!props.slide) return
-  claimBackgroundSelection()
+  cancelPreview(props.slide.id)
   if (!!props.slide.slideStyle?.transparentBackground === enabled) return
 
   onUpdateSlideStyle({
@@ -1919,129 +1924,38 @@ const onBgDragLeave = (event: DragEvent) => {
   if (bgDragCounter === 0) isDraggingBackgroundFile.value = false
 }
 
-const addDroppedBackgroundImage = async (file: File) => {
-  const generation = claimBackgroundSelection()
-  const online = useOnline()
-  try {
-    const compressedBlob = await useCompressedImage(file)
-    const compressedFile =
-      compressedBlob instanceof File
-        ? compressedBlob
-        : new File([compressedBlob], file.name, {
-            type: compressedBlob.type || file.type,
-            lastModified: file.lastModified,
-          })
+const { addBackgroundFile } = useBackgroundUpload()
+const { backgroundUploadFor, cancelPreview, withBackgroundPreview } = useBackgroundUploadState()
+const backgroundUpload = computed(() => backgroundUploadFor(props.slide))
+const backgroundPreviewSlide = computed(() =>
+  props.slide ? withBackgroundPreview(props.slide) : undefined
+)
+const backgroundStatusLabel = computed(() => {
+  const status = backgroundUpload.value
+  if (!status) return null
+  if (status.state === "failed") return "Stayed behind"
+  const percent = Math.round(status.progress * 100)
+  return percent ? `Uploading ${percent}%` : "Uploading"
+})
 
-    const id = `/custom-image-bg-${useID(6)}.${file.type?.split("/")?.[1]}`
-    await localMedia.saveBlob({
-      key: id,
-      groupId: id,
-      category: "background",
-      kind: "image",
-      blob: compressedFile,
-      originalName: file.name,
-      recoverable: false,
-      userInitiated: true,
-    })
-    if (online.value) {
-      try {
-        const uploadedFile = await useUploadImage(compressedFile)
-        await localMedia.setCloudSyncState(id, {
-          groupId: id,
-          status: "uploaded",
-          remoteUrl: uploadedFile.file.url,
-        })
-      } catch (error) {
-        await localMedia.setCloudSyncState(id, {
-          groupId: id,
-          status: "failed",
-          reason: mediaCloudFailureReason(error),
-          error,
-        })
-        console.warn("Background image cloud upload failed:", error)
-      }
-    }
-    const imageUrl = await localMedia.getPlaybackUrl(id)
-    if (!imageUrl) throw new Error("The saved image could not be opened.")
-    // The file is saved either way — only the selection is in question. A
-    // background chosen while these bytes were being written is the newer
-    // choice, so this one stays in the library without being applied.
-    if (!ownsBackgroundSelection(generation)) return
-    onSelectBackground(backgroundTypes.image, { image: imageUrl, key: id })
-  } catch (error) {
-    console.error("Failed to add dropped background image:", error)
-    useToast().add({
-      title: "Failed to add background image",
-      icon: "i-bx-error",
-      color: "red",
-    })
-  }
+const addDroppedBackground = (
+  file: File,
+  kind: "image" | "video",
+  source: "panel" | "preview-drop" = "panel"
+) => {
+  if (!props.slide) return
+  return addBackgroundFile(file, props.slide, kind, source)
 }
 
-const addDroppedBackgroundVideo = async (file: File) => {
-  const generation = claimBackgroundSelection()
-  try {
-    const id = `/custom-video-bg-${useID(6)}.${file.type?.split("/")?.[1]}`
-    await localMedia.saveBlob({
-      key: id,
-      groupId: id,
-      category: "background",
-      kind: "video",
-      blob: file,
-      originalName: file.name,
-      recoverable: false,
-      userInitiated: true,
-    })
-    if (navigator.onLine) {
-      try {
-        const uploaded = await useUploadFile(file, { name: file.name })
-        await localMedia.setCloudSyncState(id, {
-          groupId: id,
-          status: "uploaded",
-          remoteUrl: uploaded.file.url,
-        })
-      } catch (error) {
-        await localMedia.setCloudSyncState(id, {
-          groupId: id,
-          status: "failed",
-          reason: mediaCloudFailureReason(error),
-          error,
-        })
-        if (/quota|storage limit|storage full/i.test(String(error))) {
-          useToast().add({
-            title: isTeamsPlan.value
-              ? "Cloud storage full"
-              : "Free cloud storage full",
-            description: isTeamsPlan.value
-              ? "This video will only be available on this device until you free up cloud storage."
-              : "This video will only be available on this device. Upgrade to Teams for 5GB of synced cloud storage.",
-            icon: "i-bx-cloud",
-            color: "amber",
-          })
-        } else {
-          console.warn("Background video cloud upload failed:", error)
-        }
-      }
-    }
-    const videoUrl = await localMedia.getPlaybackUrl(id)
-    if (!videoUrl) throw new Error("The saved video could not be opened.")
-    // The file is saved either way — only the selection is in question. A
-    // background chosen while these bytes were being written is the newer
-    // choice, so this one stays in the library without being applied.
-    if (!ownsBackgroundSelection(generation)) return
-    onSelectBackground(backgroundTypes.video, {
-      video: videoUrl,
-      key: id,
-    })
-  } catch (error) {
-    console.error("Failed to add dropped background video:", error)
-    useToast().add({
-      title: "Failed to add background video",
-      icon: "i-bx-error",
-      color: "red",
-    })
-  }
-}
+const addDroppedBackgroundImage = (
+  file: File,
+  source: "panel" | "preview-drop" = "panel"
+) => addDroppedBackground(file, "image", source)
+
+const addDroppedBackgroundVideo = (
+  file: File,
+  source: "panel" | "preview-drop" = "panel"
+) => addDroppedBackground(file, "video", source)
 
 const onBgDrop = (event: DragEvent) => {
   if (!isFileDrag(event)) return
@@ -2062,7 +1976,7 @@ const onBgDrop = (event: DragEvent) => {
       })
       return
     }
-    addDroppedBackgroundImage(file)
+    addDroppedBackgroundImage(file, "preview-drop")
   } else if (file.type.startsWith("video")) {
     if (file.size > maxDroppedBgVideoSize.value * 1024 * 1024) {
       useToast().add({
@@ -2072,7 +1986,7 @@ const onBgDrop = (event: DragEvent) => {
       })
       return
     }
-    addDroppedBackgroundVideo(file)
+    addDroppedBackgroundVideo(file, "preview-drop")
   } else {
     useToast().add({
       title: "Unsupported file type",

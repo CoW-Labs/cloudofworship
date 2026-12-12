@@ -55,3 +55,6 @@ src-tauri/ndi-renderer/frontend/
 
 # Private roadmap notes; never commit to the public repo
 docs/ROADMAP*.md
+
+# Rendered demo videos
+sites/**/*.mp4

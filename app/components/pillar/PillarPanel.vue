@@ -276,10 +276,10 @@
                 <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-camera'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
                 <span class="max-sm:sr-only">Notes</span>
               </button>
+              <div v-if="dictation.supported" class="mr-auto flex items-center">
               <button
-                v-if="dictation.supported"
                 type="button"
-                class="pillar-quiet mr-auto grid size-10 place-items-center rounded-full"
+                class="pillar-quiet grid size-10 shrink-0 place-items-center rounded-full"
                 :class="{ 'text-[var(--ds-coral)]': dictation.listening.value }"
                 :disabled="!chatId || busy || dictation.transcribing.value"
                 :aria-label="dictation.listening.value ? 'Stop speaking' : 'Speak to Pillar'"
@@ -289,10 +289,14 @@
                 <UIcon
                   :name="dictation.transcribing.value ? 'i-ph-spinner-gap' : dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'"
                   class="size-5"
-                  :class="{ 'animate-pulse': dictation.listening.value, 'animate-spin': dictation.transcribing.value }"
+                  :class="{ 'animate-spin': dictation.transcribing.value }"
                   aria-hidden="true"
                 />
               </button>
+              <Transition name="pillar-waveform-fade">
+                <PillarWaveform v-if="dictation.analyser.value" :analyser="dictation.analyser.value" class="text-[var(--ds-coral)]" />
+              </Transition>
+              </div>
               <CowButton type="submit" size="sm" flat class="pillar-send !size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
@@ -310,6 +314,7 @@ import type { Emitter } from "mitt"
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
+import PillarWaveform from "./PillarWaveform.vue"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
 import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
@@ -1053,6 +1058,10 @@ const applyChanges = () => {
   .pillar-placeholder-fade-leave-active { transition: opacity 150ms ease, transform 150ms ease; }
   .pillar-placeholder-fade-enter-from { opacity: 0; transform: translateY(3px); }
   .pillar-placeholder-fade-leave-to { opacity: 0; transform: translateY(-3px); }
+  .pillar-waveform-fade-enter-active,
+  .pillar-waveform-fade-leave-active { transition: opacity 150ms ease, transform 150ms ease; }
+  .pillar-waveform-fade-enter-from,
+  .pillar-waveform-fade-leave-to { opacity: 0; transform: translateX(-4px); }
 }
 
 @keyframes pillar-placeholder-shimmer {

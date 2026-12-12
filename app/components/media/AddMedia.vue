@@ -256,6 +256,7 @@ import { useDebounceFn } from "@vueuse/core"
 import type { Emitter } from "mitt"
 import type { ExtendedFileT, ExternalVideo } from "~/types"
 import { isPdfPresentationFile } from "~/utils/presentationFile"
+import { extractVideoId, fetchExternalVideoDetails } from "~/utils/externalVideo"
 
 const props = defineProps<{
   initialTab?: number
@@ -327,79 +328,6 @@ const detectVideoType = (url: string): string => {
   return "other"
 }
 
-const extractVideoId = (url: string, type: string): string => {
-  if (type === "youtube") {
-    if (url.includes("youtu.be")) {
-      return url.split("youtu.be/")[1]?.split("?")[0] || ""
-    } else if (url.includes("/shorts/")) {
-      return url.split("/shorts/")[1]?.split("?")[0] || ""
-    } else {
-      return url.split("v=")[1]?.split("&")[0] || ""
-    }
-  } else if (type === "vimeo") {
-    return url.split("vimeo.com/")[1]?.split("?")[0]?.split("/")[0] || ""
-  }
-  return ""
-}
-
-const getVideoThumbnail = (videoId: string, type: string): string => {
-  if (type === "youtube") {
-    // YouTube thumbnail URLs - maxresdefault for highest quality, fallback to hqdefault
-    return `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`
-  } else if (type === "vimeo") {
-    // For Vimeo, we'll need to fetch from API - return placeholder for now
-    return `https://vumbnail.com/${videoId}.jpg`
-  }
-  return ""
-}
-
-const fetchVideoMetadata = async (
-  url: string,
-  type: string,
-  videoId: string
-): Promise<{ title: string; thumbnail: string }> => {
-  try {
-    if (type === "youtube") {
-      // For YouTube, use oEmbed API (no API key needed)
-      const response = await fetch(
-        `https://www.youtube.com/oembed?url=${encodeURIComponent(
-          url
-        )}&format=json`
-      )
-      if (response.ok) {
-        const data = await response.json()
-        return {
-          title: data.title || `YouTube Video (${videoId})`,
-          thumbnail: getVideoThumbnail(videoId, type),
-        }
-      }
-    } else if (type === "vimeo") {
-      // For Vimeo, use oEmbed API
-      const response = await fetch(
-        `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(url)}`
-      )
-      if (response.ok) {
-        const data = await response.json()
-        return {
-          title: data.title || `Vimeo Video (${videoId})`,
-          thumbnail: data.thumbnail_url || getVideoThumbnail(videoId, type),
-        }
-      }
-    }
-  } catch (error) {
-    console.error("Error fetching video metadata:", error)
-  }
-
-  // Fallback
-  return {
-    title:
-      type === "youtube"
-        ? `YouTube Video (${videoId})`
-        : `Vimeo Video (${videoId})`,
-    thumbnail: getVideoThumbnail(videoId, type),
-  }
-}
-
 const addExternalVideo = async () => {
   const url = externalVideoUrl.value?.trim()
   if (!url || isFetchingExternalVideo.value) return
@@ -427,7 +355,7 @@ const addExternalVideo = async () => {
 
   isFetchingExternalVideo.value = true
   try {
-    const metadata = await fetchVideoMetadata(url, type, videoId)
+    const metadata = await fetchExternalVideoDetails(url, type)
 
     const video: ExternalVideo = {
       url,

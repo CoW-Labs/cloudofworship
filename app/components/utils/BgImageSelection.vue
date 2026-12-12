@@ -149,6 +149,7 @@ const emit = defineEmits(["select", "loading-change"])
 
 const maxFileSize = computed(() => Infinity)
 const toast = useToast()
+const { notifyCloudFailure } = useBackgroundUpload()
 const localMedia = useLocalMediaStorage()
 const imageCompressionLoading = ref(false)
 const imageFileInput = ref<HTMLInputElement | null>(null)
@@ -409,13 +410,20 @@ const saveAndSelectImages = async (files: File[]) => {
               remoteUrl: uploadedFile.file.url,
             })
           } catch (error) {
+            const reason = mediaCloudFailureReason(error)
             await localMedia.setCloudSyncState(mediaKey, {
               groupId: mediaKey,
               status: "failed",
-              reason: mediaCloudFailureReason(error),
+              reason,
               error,
             })
             console.warn("Background image cloud upload failed:", error)
+            usePosthogCapture("BACKGROUND_UPLOAD_FAILED", {
+              kind: "image",
+              source: "picker",
+              reason,
+            })
+            notifyCloudFailure(reason, "image")
           }
         }
 

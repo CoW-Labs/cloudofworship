@@ -109,3 +109,50 @@ export const savedMediaPayload = (slide: {
   isExternalVideoData(slide.data)
     ? { ...slide.data, isExternal: true }
     : { ...(slide.data as object), url: slide.background }
+
+/** A YouTube or Vimeo link's video id, or "" when the link has none. */
+export const extractVideoId = (url: string, type: string): string => {
+  if (type === "youtube") return youtubeId(url)
+  if (type === "vimeo") return url.split("vimeo.com/")[1]?.split("?")[0]?.split("/")[0] || ""
+  return ""
+}
+
+const videoThumbnail = (videoId: string, type: string): string => {
+  if (type === "youtube") return `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`
+  if (type === "vimeo") return `https://vumbnail.com/${videoId}.jpg`
+  return ""
+}
+
+/**
+ * A video's title and picture from YouTube's or Vimeo's oEmbed (no key
+ * needed). Used by Add Media and by Pillar. When the lookup fails the video
+ * is still named, so it can be added offline.
+ */
+export const fetchExternalVideoDetails = async (
+  url: string,
+  type: string,
+  fetcher: typeof fetch = fetch
+): Promise<{ title: string; thumbnail: string }> => {
+  const videoId = extractVideoId(url, type)
+  try {
+    if (type === "youtube") {
+      const response = await fetcher(`https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`)
+      if (response.ok) {
+        const data = await response.json()
+        return { title: data.title || `YouTube Video (${videoId})`, thumbnail: videoThumbnail(videoId, type) }
+      }
+    } else if (type === "vimeo") {
+      const response = await fetcher(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(url)}`)
+      if (response.ok) {
+        const data = await response.json()
+        return { title: data.title || `Vimeo Video (${videoId})`, thumbnail: data.thumbnail_url || videoThumbnail(videoId, type) }
+      }
+    }
+  } catch (error) {
+    console.error("Error fetching video metadata:", error)
+  }
+  return {
+    title: type === "youtube" ? `YouTube Video (${videoId})` : `Vimeo Video (${videoId})`,
+    thumbnail: videoThumbnail(videoId, type),
+  }
+}

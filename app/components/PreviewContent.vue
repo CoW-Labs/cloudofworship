@@ -216,8 +216,26 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { countdownTime, escapeHtml, insertionIndex, PillarApplyError, savesToLibrary, slideTitle, textSlideHtml, type PillarSlideSpec, type SlideToSwap } from "~/utils/pillar"
-import { defaultInterludeData } from "~/utils/interlude/slide"
+import { defaultInterludeData, withInterludeData } from "~/utils/interlude/slide"
+import type { BackgroundUploadEvent } from "~/composables/useBackgroundUpload"
+import { slideBackgroundKey } from "~/composables/useBackgroundUploadState"
+import {
+  countdownTime,
+  escapeHtml,
+  insertionIndex,
+  libraryCopy,
+  PillarApplyError,
+  placePillarSlides,
+  pillarTextEditContents,
+  savesToLibrary,
+  slideTitle,
+  textSlideHtml,
+  withTemplateLook,
+  type PillarSlideSpec,
+  type SlideToEdit,
+  type SlideToSwap,
+} from "~/utils/pillar"
+import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
 import {
   enqueueCoalescedSlideShadowPut,
@@ -375,7 +393,7 @@ useSlidePairSync()
 // through a store action.
 const slides = computed<readonly Slide[]>(() => appStore.activeScheduleSlides ?? [])
 
-const { getLibraryItem } = useLibrary()
+const { getLibraryItem, fetchSavedSlides } = useLibrary()
 const { createSchedule } = useSchedules()
 const {
   createTextSlide,
@@ -1495,6 +1513,21 @@ onBeforeUnmount(() => {
   emitterHandlers.forEach(([type, handler]) => sharedEmitter.off(type, handler))
   emitterHandlers.length = 0
 })
+const { commitPreview: commitBackgroundPreview } = useBackgroundUploadState()
+emitter.on(
+  appWideActions.backgroundUploadUpdated,
+  ({ slideId, key, localUrl }: BackgroundUploadEvent) => {
+    const latest = appStore.activeSlidesById.get(slideId)
+    if (!latest) return
+    if (localUrl) {
+      const updated = commitBackgroundPreview(latest, key, localUrl)
+      if (updated) onUpdateInactiveSlide(updated)
+    } else if (slideBackgroundKey(latest) === key) {
+      // Reuse the editor's save so revision tracking sees the hosted URL update.
+      applySlideVersion({ ...latest, updatedAt: new Date().toISOString() })
+    }
+  }
+)
 emitter.on("new-slide", () => {
   const newSlide = createTextSlide()
   makeSlideActive(newSlide, { goLive: false, newlyCreated: true })
@@ -2010,9 +2043,10 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       return slide
     }
     case "scripture": {
-      // The church's own Bible version; Pillar only chose the reference.
-      const scripture = await useScripture(spec.ref)
+      // The church's own Bible version, unless they asked Pillar for another.
+      const scripture = await useScripture(spec.ref, spec.version)
       if (!scripture) {
+        if (spec.version) throw new PillarApplyError(`Couldn't add ${spec.label} from ${spec.version}. Download ${spec.version} in Bible settings, then select Try again.`, "scripture_unavailable")
         const version = appStore.currentState.settings.defaultBibleVersion || "KJV"
         throw new PillarApplyError(`Couldn't add ${spec.label} from ${version}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
       }
@@ -2029,13 +2063,39 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       // A countdown's label goes into the slide's HTML as it is, so escape it.
       return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
     }
+    case "video": {
+      // Named and pictured the way Add Media does it.
+      const { title, thumbnail } = await fetchExternalVideoDetails(spec.url, spec.provider)
+      return createMediaSlide({ isExternal: true, url: spec.url, type: spec.provider, name: title, thumbnail } as unknown as ExtendedFileT & { isExternal: boolean })
+    }
+    case "time":
+      return createTimeSlide(spec.label ?? "")
+    case "library": {
+      // A copy, as the Library panel adds one; the saved slide stays in the Library.
+      let item = await getLibraryItem(spec.slideId)
+      if (!item) {
+        await fetchSavedSlides()
+        item = await getLibraryItem(spec.slideId)
+      }
+      const copy = libraryCopy(item?.content as Slide | undefined, duplicateSlide)
+      if (!copy) throw new PillarApplyError(`Couldn't find “${spec.name}” in your library. It may have been removed.`, "library_unavailable")
+      return copy
+    }
     case "interlude":
       return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
   }
 }
 
+// The church's templates and the starters, read once per Apply that needs them.
+const { loadStarters, loadChurchTemplates } = useTemplates()
+const pillarTemplates = async () => [...(await loadChurchTemplates()), ...(await loadStarters())]
+
 const buildPillarSlide = async (toAdd: PillarAddSlidesRequest["slides"][number]): Promise<Slide> => {
-  if ("slide" in toAdd) return buildPillarSpecSlide(toAdd.slide)
+  if ("slide" in toAdd) {
+    const slide = await buildPillarSpecSlide(toAdd.slide)
+    const templateId = "template" in toAdd.slide ? toAdd.slide.template : undefined
+    return templateId ? withTemplateLook(slide, templateId, await pillarTemplates(), applyLook) : slide
+  }
   if ("song" in toAdd) {
     const resolved = await useSong({ ...toAdd.song })
     return createSongSlide(resolved || toAdd.song, "pillar")
@@ -2068,18 +2128,109 @@ const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
   })
 }
 
-emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], done }: PillarAddSlidesRequest) => {
-  try {
-    for (const swap of swaps) await swapPillarSong(swap)
-    for (const item of toAdd) {
-      const { slideId, position } = item
-      if (slides.value.some((slide) => slide.id === slideId)) continue
-      const newSlide = await buildPillarSlide(item)
-      newSlide.id = slideId
-      insertSlideAt(newSlide, insertionIndex(slides.value, position))
-      if (savesToLibrary(newSlide)) saveSlide(newSlide)
-      broadcastSlideCreated(newSlide)
+const buildPillarEdit = (existing: Slide, edit: SlideToEdit["edit"]): Slide => {
+  if (edit.kind === "text" && existing.type === slideTypes.text) {
+    return {
+      ...existing,
+      contents: pillarTextEditContents(existing, edit),
+      name: existing.customName ? existing.name : slideTitle(edit),
     }
+  }
+  if (edit.kind === "interlude" && existing.type === slideTypes.interlude && existing.data) {
+    const current = existing.data as InterludeSlideData
+    const data = {
+      ...current,
+      heading: edit.heading ?? current.heading,
+      subtitle: edit.subtitle ?? current.subtitle,
+    }
+    const rebuilt = withInterludeData(existing, data)
+    return existing.customName ? { ...rebuilt, name: existing.name } : rebuilt
+  }
+  throw new PillarApplyError(`“${existing.name}” has changed since Pillar drafted this edit.`, "slide_changed")
+}
+
+const pillarEditMatches = (expected: Slide, actual?: Slide | null) => {
+  if (!actual || actual.type !== expected.type || actual.name !== expected.name) return false
+  if (expected.type === slideTypes.interlude) {
+    const words = expected.data as InterludeSlideData
+    const saved = actual.data as InterludeSlideData | undefined
+    return saved?.heading === words.heading && saved?.subtitle === words.subtitle
+  }
+  return (
+    expected.contents.length === actual.contents?.length &&
+    expected.contents.every((html, slot) => html === actual.contents[slot])
+  )
+}
+
+const getPillarEditTarget = (slideId: string) => {
+  const slide = appStore.activeScheduleSlides.find((item) => item.id === slideId)
+  if (!slide?._id) {
+    throw new PillarApplyError("A slide Pillar was asked to change is unavailable in the schedule.", "slide_unavailable")
+  }
+  return { slide, serverId: slide._id }
+}
+
+const editPillarSlide = async ({ slideId, edit }: SlideToEdit) => {
+  const { slide, serverId } = getPillarEditTarget(slideId)
+  const updated = buildPillarEdit(slide, edit)
+  const churchId = authStore.user?.churchId
+  if (!churchId) throw new PillarApplyError("Sign in again to save Pillar's edits.", "auth_required")
+
+  if (pillarEditMatches(updated, slide)) {
+    // The visible words may be from a previous attempt that is still pending.
+    queueSlideEdit(slide)
+  } else {
+    const stamped = { ...updated, updatedAt: new Date().toISOString() }
+    recordSlideEdit(slide, stamped)
+    applySlideVersion(stamped, queueSlideEdit)
+  }
+  if (online.value) {
+    // Bypass the typing throttle but keep the same revision and conflict
+    // handling. Draft completion only checks that the existing slide exists.
+    const result = await savePendingSlide(churchId, slide.scheduleId, slideId, serverId)
+    if (result.status === "saved" && pillarEditMatches(updated, result.slide)) {
+      appStore.setLastSynced(new Date().toISOString())
+      return
+    }
+    if (result.status === "conflict" || hasSlideConflict(serverId)) {
+      throw new PillarApplyError(`Resolve the two versions of “${slide.name}”, then try the Pillar draft again.`, "slide_conflict")
+    }
+    if (result.status === "skipped") {
+      // A retry or another save may already have acknowledged these words.
+      const record = await useSlideRepository().getStoredSlide(slide.scheduleId, slideId)
+      if (
+        record?.serverId === serverId &&
+        record.syncState === "synced" &&
+        !record.resyncRequestedAt &&
+        !record.deletedAt &&
+        pillarEditMatches(updated, record.slide)
+      ) return
+    }
+    if (result.status === "missing") {
+      appStore.removeActiveSlide(slide)
+      throw new PillarApplyError(`“${slide.name}” is no longer in the schedule.`, "slide_unavailable")
+    }
+  } else {
+    await flushSlideShadowWrites()
+  }
+  throw new PillarApplyError(`Pillar couldn't confirm the edit to “${slide.name}” was saved. Select Try again.`, "slide_not_saved")
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], done }: PillarAddSlidesRequest) => {
+  try {
+    for (const { slideId, edit } of edits) buildPillarEdit(getPillarEditTarget(slideId).slide, edit)
+    // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
+    await placePillarSlides(toAdd, {
+      has: (slideId) => slides.value.some((slide) => slide.id === slideId),
+      build: buildPillarSlide,
+      insert: (newSlide, { position }) => {
+        insertSlideAt(newSlide, insertionIndex(slides.value, position))
+        if (savesToLibrary(newSlide)) saveSlide(newSlide)
+        broadcastSlideCreated(newSlide)
+      },
+    })
+    for (const swap of swaps) await swapPillarSong(swap)
+    for (const edit of edits) await editPillarSlide(edit)
     await uploadOfflineSlides()
     done()
   } catch (error) {
@@ -3384,16 +3535,11 @@ const renameSlide = (slide: Slide, name: string) => {
   usePosthogCapture("SLIDE_RENAMED", { slideType: renamed.type, reset })
 }
 
-// Public entry point for "an edit happened": announce presence (once per
-// slide), broadcast fast, persist slow.
-const updateSlideOnline = (
-  slide: Slide,
-  options: { durable?: boolean } = { durable: true }
-) => {
+const queueSlideEdit = (slide: Slide, durable = true) => {
   // Any server snapshot already in flight predates this edit and must not be
   // allowed to replace it when that GET completes.
   slideEditGeneration += 1
-  if (options.durable !== false) {
+  if (durable) {
     enqueueCoalescedSlideShadowPut(slide, {
       syncState: "pending",
       requestResync: needsSlideResync(slide),
@@ -3402,7 +3548,16 @@ const updateSlideOnline = (
   }
   announceEditing(slide?.id)
   broadcastSlideEdit(slide)
-  persistSlideOnline(slide, options.durable !== false)
+}
+
+// Announce the edit and let the typing throttle coalesce network writes.
+const updateSlideOnline = (
+  slide: Slide,
+  options: { durable?: boolean } = { durable: true }
+) => {
+  const durable = options.durable !== false
+  queueSlideEdit(slide, durable)
+  persistSlideOnline(slide, durable)
 }
 
 const deleteSlide = async (
@@ -3623,7 +3778,10 @@ const onUpdateInactiveSlide = (slide: Slide) => {
 // Saves a new version of a slide without moving the selection: the store,
 // the editor's copy, the server, and the projector or overlay when it is on
 // screen.
-const applySlideVersion = (updatedSlide: Slide) => {
+const applySlideVersion = (
+  updatedSlide: Slide,
+  persist: (slide: Slide) => void = updateSlideOnline
+) => {
   appStore.updateSlideInActiveSlides(updatedSlide)
 
   // Toolbar actions use the selected slide as their source of truth. Keep that
@@ -3633,7 +3791,7 @@ const applySlideVersion = (updatedSlide: Slide) => {
     activeSlide.value = updatedSlide
   }
 
-  updateSlideOnline(updatedSlide)
+  persist(updatedSlide)
   updateLiveOutput(updatedSlide)
 
   if (appStore.currentState.activeOverlaySlide?.id === updatedSlide.id) {
