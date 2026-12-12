@@ -3,7 +3,9 @@
 // becomes an attachment, pairing Apply's songs with their reserved slides,
 // working out where each slide goes, and finishing Apply once the slides
 // have reached the server.
-import type { Song } from "~/types"
+import type { Slide, Song } from "~/types"
+import { slideLayoutTypes } from "~/utils/constants"
+import { textBoxesOf } from "~/utils/textBoxes"
 
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
@@ -142,6 +144,12 @@ export type PillarPreviewItem =
   | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PlacedLabel }
   | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
   | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
+  | { opId: string; kind: "editSlide"; slideId: string; slideName: string; slide: PillarSlideEdit }
+
+/** New words for a text slide (replacing all of them) or an interlude (what is left out stays). */
+export type PillarSlideEdit =
+  | { kind: "text"; heading?: string; body?: string }
+  | { kind: "interlude"; heading?: string; subtitle?: string }
 
 export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?: string; partial?: boolean; isNew?: boolean }
 
@@ -149,6 +157,7 @@ export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?
 export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
+  if (item.kind === "editSlide") return { name: item.slideName, desc: "Change the words" }
   if (item.kind === "slide") {
     const action = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
     return { name: slideTitle(item.slide), desc: `${action} · ${item.position.label}` }
@@ -200,6 +209,31 @@ export function textSlideHtml(slide: Extract<PillarSlideSpec, { kind: "text" }>)
   const heading = slide.heading ? `<h1>${escapeHtml(slide.heading)}</h1>` : ""
   const body = slide.body ? `<p>${escapeHtml(slide.body).replace(/\n/g, "<br>")}</p>` : ""
   return heading + body
+}
+
+/** Builds replacement text in the slots the existing layout actually draws. */
+export function pillarTextEditContents(
+  slide: Slide,
+  edit: Extract<PillarSlideEdit, { kind: "text" }>
+): string[] {
+  const twoSlots =
+    slide.layout === slideLayoutTypes.heading_sub ||
+    slide.layout === slideLayoutTypes.two_column
+  const contents = twoSlots
+    ? [textSlideHtml({ ...edit, body: undefined }), textSlideHtml({ ...edit, heading: undefined })]
+    : ["", textSlideHtml(edit)]
+  const boxes = textBoxesOf(slide)
+  if (
+    (!twoSlots && slide.layout !== slideLayoutTypes.full_text) ||
+    boxes?.some((box) => box.source === "custom") ||
+    (boxes && contents.some((html, slot) => html && !boxes.some((box) => box.source === slot)))
+  ) {
+    throw new PillarApplyError(
+      `Pillar can't safely replace the words on “${slide.name}” with its current layout. Edit this slide directly.`,
+      "unsupported_text_layout"
+    )
+  }
+  return contents
 }
 
 /** A countdown's length as the HH:MM:SS time countdown slides use. */
@@ -350,6 +384,7 @@ type ApplyResult = {
     | { slideId: string; songIds: string[]; position: PillarPosition }
     | { slideId: string; slide: PillarSlideSpec; position: PillarPosition }
     | { slideId: string; songId: string; replace: true }
+    | { slideId: string; edit: PillarSlideEdit }
   )[]
 }
 
@@ -366,6 +401,14 @@ const fullSongs = (result: ApplyResult) => {
     if (!song) throw new Error(`Apply didn't hand back song ${songId}.`)
     return song
   }
+}
+
+/** A text or interlude slide already in the schedule, and the words it should show. */
+export type SlideToEdit = { slideId: string; edit: PillarSlideEdit }
+
+/** The slides Apply asks to change the words on. */
+export function slidesToEdit(result: ApplyResult): SlideToEdit[] {
+  return result.slides.flatMap((slide) => ("edit" in slide ? [{ slideId: slide.slideId, edit: slide.edit }] : []))
 }
 
 /** The song slides Apply asks to swap, each with its full new song. */
@@ -395,7 +438,7 @@ export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
   const full = fullSongs(result)
   return chainSharedPositions(
     result.slides.flatMap((slide): SlideToAdd[] => {
-      if ("replace" in slide) return []
+      if ("replace" in slide || "edit" in slide) return []
       if ("slide" in slide) return [{ slideId: slide.slideId, slide: slide.slide, position: slide.position }]
       if ("songIds" in slide) return [{ slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }]
       return [{ slideId: slide.slideId, song: full(slide.songId), position: slide.position }]

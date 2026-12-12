@@ -61,6 +61,12 @@
             </p>
             <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place in the schedule.</p>
           </template>
+          <template v-else-if="item.kind === 'editSlide'">
+            <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
+            <p v-if="item.slide.kind === 'text' && item.slide.body" class="whitespace-pre-wrap text-xs">{{ item.slide.body }}</p>
+            <p v-if="item.slide.kind === 'interlude' && item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place and look.</p>
+          </template>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
             <div v-if="localPassages[item.slide.ref]" class="space-y-1 text-xs">
               <p v-for="verse in localPassages[item.slide.ref]!.verses.slice(0, OPENING_VERSES)" :key="verse.verse">
@@ -83,7 +89,7 @@
               </p>
             </div>
           </template>
-          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'text'">
+          <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'text'" :item="item">
             <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
             <p v-if="item.slide.body" class="whitespace-pre-wrap text-xs">
               <template v-for="(part, index) in unclearParts(item.slide.body)" :key="index">
@@ -91,17 +97,17 @@
                 <template v-else>{{ part.text }}</template>
               </template>
             </p>
-          </template>
+          </PillarSlides>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'hymn'">
             <p class="text-sm">Hymn {{ item.slide.number }} from your hymnal</p>
           </template>
-          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'">
+          <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'" :item="item">
             <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes).slice(3) }}</span></p>
-          </template>
-          <template v-else-if="item.kind === 'slide' && item.slide.kind === 'interlude'">
+          </PillarSlides>
+          <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'interlude'" :item="item">
             <p class="text-sm font-semibold">{{ item.slide.heading }}</p>
             <p v-if="item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
-          </template>
+          </PillarSlides>
           <template v-else-if="item.kind === 'addSong'">
             <PillarSlides :item="item">
               <p v-if="item.song.lyrics" class="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--ds-ink-muted)]">{{ item.song.lyrics }}</p>
@@ -157,12 +163,12 @@ const toggleItem = (id: string) => {
 const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn }
 const iconFor = (item: PillarPreviewItem) => {
   if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
-  if (item.kind !== "slide") return getIconBySlideType(slideTypes.song) ?? undefined
+  if (item.kind !== "slide" && item.kind !== "editSlide") return getIconBySlideType(slideTypes.song) ?? undefined
   return getIconBySlideType(SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
 }
 const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
 const songAction = (item: PillarPreviewItem): QuickAction => ({
-  icon: item.kind === "slide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
+  icon: item.kind === "slide" || item.kind === "editSlide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
   action: "",
   ...describePreviewItem(item),
 })

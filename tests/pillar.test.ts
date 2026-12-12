@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import type { Slide } from "~/types"
+import { slideLayoutTypes, slideTypes } from "~/utils/constants"
 
 import {
   chainSharedPositions,
@@ -8,6 +10,7 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  pillarTextEditContents,
   replyLines,
   savesToLibrary,
   joinDictation,
@@ -558,5 +561,25 @@ describe("recordingType", () => {
 describe("escapeHtml", () => {
   it("makes text safe to put in a slide's HTML", () => {
     expect(escapeHtml(`<img src=x onerror="alert(1)"> & 'more'`)).toBe("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;")
+  })
+})
+
+describe("editing a text slide through Pillar", () => {
+  const edit = { kind: "text", heading: "New heading", body: "New body" } as const
+  const slide: Slide = {
+    id: "slide", scheduleId: "schedule", churchId: "church", userId: "user",
+    index: 0, name: "Notice", type: slideTypes.text, layout: slideLayoutTypes.heading_sub,
+    contents: ["Old heading", "Old body"],
+  }
+
+  it("writes the heading and body into their own rendered slots", () => {
+    expect(pillarTextEditContents(slide, edit)).toEqual(["<h1>New heading</h1>", "<p>New body</p>"])
+  })
+
+  it("refuses to leave the old words in a free-layout custom box", () => {
+    const custom = { source: "custom", html: "<p>Old notice</p>", id: "custom", x: 0, y: 0, w: 1, h: 1 } as const
+    expect(() => pillarTextEditContents({
+      ...slide, layout: slideLayoutTypes.full_text, slideStyle: { textBoxes: [custom] },
+    }, edit)).toThrow(/current layout/)
   })
 })
