@@ -143,7 +143,7 @@ export default function useSlideCreation() {
   // Slide creators
   // ─────────────────────────────────────────────────────────────────────────
 
-  const createTextSlide = (): Slide => {
+  const createTextSlide = (opts?: { silent?: boolean }): Slide => {
     const tempSlide = { ...preSlideCreation() }
     // Text-slide typography is stored in its TipTap HTML. Do not seed it with
     // global typography, otherwise global alignment/case/font/weight settings
@@ -159,7 +159,7 @@ export default function useSlideCreation() {
     tempSlide.backgroundImageKey = textBackground.backgroundImageKey
     tempSlide.backgroundType = textBackground.backgroundType
     tempSlide.id = useObjectID()
-    usePosthogCapture("NEW_TEXT_SLIDE_CREATED")
+    if (!opts?.silent) usePosthogCapture("NEW_TEXT_SLIDE_CREATED")
     return tempSlide
   }
 
@@ -1179,7 +1179,7 @@ export default function useSlideCreation() {
     return tempSlide
   }
 
-  const createCountdownSlide = (countdown: Countdown): Slide => {
+  const createCountdownSlide = (countdown: Countdown, opts?: { silent?: boolean }): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.countdown
     tempSlide.type = slideTypes.countdown
@@ -1197,7 +1197,7 @@ export default function useSlideCreation() {
       alignment: "center",
       font: appStore.currentState.settings.defaultFont,
     }
-    usePosthogCapture("NEW_COUNTDOWN_SLIDE_CREATED")
+    if (!opts?.silent) usePosthogCapture("NEW_COUNTDOWN_SLIDE_CREATED")
     return tempSlide
   }
 
@@ -1222,7 +1222,8 @@ export default function useSlideCreation() {
   }
 
   const createInterludeSlide = (
-    input: Omit<InterludeSlideData, "id">
+    input: Omit<InterludeSlideData, "id">,
+    opts?: { silent?: boolean }
   ): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.interlude
@@ -1236,9 +1237,11 @@ export default function useSlideCreation() {
       textBold: false,
       textLinesBackground: false,
     }
-    usePosthogCapture("NEW_INTERLUDE_SLIDE_CREATED", {
-      variant: input.variant,
-    })
+    if (!opts?.silent) {
+      usePosthogCapture("NEW_INTERLUDE_SLIDE_CREATED", {
+        variant: input.variant,
+      })
+    }
     return withInterludeData(tempSlide, { id: useID(), ...input })
   }
 

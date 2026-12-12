@@ -10,6 +10,7 @@ import {
   withTimeout,
   readPillarStream,
   slidesToAdd,
+  slidesToEdit,
   slidesToSwap,
   type PillarEvent,
   type PillarPhoto,
@@ -40,6 +41,8 @@ export type PillarAddSlidesRequest = {
   slides: ReturnType<typeof slidesToAdd>
   /** Song slides already in the schedule that should show a different song. */
   swaps?: ReturnType<typeof slidesToSwap>
+  /** Text and interlude slides already in the schedule that should say something else. */
+  edits?: ReturnType<typeof slidesToEdit>
   done: (error?: unknown) => void
 }
 
@@ -277,11 +280,11 @@ export const usePillar = (
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
-  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = []) =>
+  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = [], edits: PillarAddSlidesRequest["edits"] = []) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, swaps, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, edits, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -356,13 +359,13 @@ export const usePillar = (
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      await addSlides(slidesToAdd(body), slidesToSwap(body))
+      await addSlides(slidesToAdd(body), slidesToSwap(body), slidesToEdit(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
       const outcome = describeFinish(done, navigator.onLine)
       if (done.status === "applied" || done.status === "slides_missing") {
-        usePosthogCapture("PILLAR_APPLY_COMPLETED", { slides: slideIds.length, saved: done.status === "applied" })
+        usePosthogCapture("PILLAR_APPLY_COMPLETED", { slides: slideIds.length, edits: slidesToEdit(body).length, saved: done.status === "applied" })
       } else {
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: done.code ?? done.status ?? "finish_failed" })
       }

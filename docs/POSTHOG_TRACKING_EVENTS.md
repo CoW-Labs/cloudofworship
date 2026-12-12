@@ -117,6 +117,10 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_UPLOAD_FAILED` | `slideType`, `count`, `reason` | Some files could not upload, so the slide stays on this device. `reason`: `offline`, `quota`, `disabled`, `upload-error`, `save-failed` | ✅ Added |
 | `PENDING_SLIDE_RECEIVED` | `slideType` | A teammate's slide arrived while its files were still uploading | ✅ Added |
 | `SLIDE_UPLOAD_RETRIED` | `slideType`, `outcome` | Retry tapped on a slide that stayed behind. `outcome`: `completed`, `failed`, `quota`, `no-files` | ✅ Added |
+| `BACKGROUND_UPLOAD_STARTED` | `kind`, `source` | A file was added as a slide background and shown on the slide. `kind`: `image`, `video`. `source`: `panel`, `preview-drop` | ✅ Added |
+| `BACKGROUND_UPLOAD_COMPLETED` | `kind`, `source`, `durationMs` | The background file reached the cloud and the slide was saved with its cloud URL | ✅ Added |
+| `BACKGROUND_UPLOAD_FAILED` | `kind`, `source`, `reason` | The background stayed on this device or could not be saved. `reason`: `save-failed`, `offline`, `quota`, `upload-error`. `source` is also `picker` for the background list's own upload | ✅ Added |
+| `BACKGROUND_UPLOAD_RETRIED` | `outcome` | Retry tapped on a slide card whose background stayed behind. `outcome`: `completed`, `failed`, `no-files` | ✅ Added |
 | `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser` | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
 | `MOBILE_FIRST_RUN_SHOWN` | - | First-Sunday card shown to a new phone signup, once per device | ✅ Added |
 | `MOBILE_FIRST_RUN_STEP_COMPLETED` | `step` (`schedule`, `song`, `scripture`) | A first-run step done: service named, or a song / scripture slide added from the panel it opened | ✅ Added |
@@ -272,6 +276,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_ATTEMPTED` | `source` | Someone asked to open their Selah year in review (`quick_actions_promo` is the Quick Actions card) | ✅ Added |
 | `SELAH_OPENED` | `source`, `plan` | The church's link was fetched and Selah was opened | ✅ Added |
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
+| `SELAH_SIGNIN_PROMPTED` | `reason` (`no_credentials`, `expired`) | Someone reached the Selah site signed out, or with a rejected link, and was asked to sign in. A normal first visit, not a failure (selah repo) | ✅ Added |
+| `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
 | `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
@@ -300,7 +306,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_REPLY_FAILED` | `reason` | A reply failed, was interrupted or couldn't be reached | ✅ Added |
 | `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
 | `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
-| `PILLAR_APPLY_COMPLETED` | `slides`, `saved` | The slides are in the schedule. `saved` is false while they are still uploading | ✅ Added |
+| `PILLAR_APPLY_COMPLETED` | `slides`, `edits`, `saved` | The slides are in the schedule. `edits` counts existing slides whose words Pillar changed. `saved` is false while they are still uploading | ✅ Added |
 | `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |

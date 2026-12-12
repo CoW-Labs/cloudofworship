@@ -158,3 +158,28 @@ it("retries a failed schedule save before completing the draft", async () => {
     scope.stop()
   }
 })
+
+it("waits for an existing slide edit to be acknowledged before completing its draft", async () => {
+  const edit = { kind: "text", heading: "New welcome" } as const
+  const save = Promise.withResolvers<PillarAddSlidesRequest>()
+  const { pillar, scope, requests } = setup({
+    reply: () => stream({
+      ...previewEvent(),
+      items: [{ opId: "edit", kind: "editSlide", slideId: "welcome", slideName: "Welcome", slide: edit }],
+    }, done),
+    applyAnswers: [() => Response.json({ songs: [], slides: [{ slideId: "welcome", edit }] })],
+    saves: [save.resolve],
+  })
+  try {
+    await pillar.start()
+    const sending = pillar.send("Change the welcome heading")
+    const request = await save.promise
+    expect(request.edits).toEqual([{ slideId: "welcome", edit }])
+    expect(requests.some(({ path }) => path.endsWith("/complete"))).toBe(false)
+    request.done()
+    await sending
+    expect(requests.filter(({ path }) => path.endsWith("/complete"))).toHaveLength(1)
+  } finally {
+    scope.stop()
+  }
+})

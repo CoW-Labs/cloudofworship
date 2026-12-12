@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import {
   externalEmbedUrl,
   externalPlayerMessage,
+  fetchExternalVideoDetails,
   isExternalVideoData,
 } from "../app/utils/externalVideo"
 
@@ -99,5 +100,28 @@ describe("isExternalVideoData", () => {
     expect(isExternalVideoData({ url: "", type: "vimeo" })).toBe(true)
     expect(isExternalVideoData({ type: "video/mp4" })).toBe(false)
     expect(isExternalVideoData(undefined)).toBe(false)
+  })
+})
+
+// Add Media and Pillar name a video and pick its picture the same way.
+describe("fetchExternalVideoDetails", () => {
+  it("takes YouTube's title for the video, with YouTube's thumbnail", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ title: "Way Maker (Live)" })))
+    const details = await fetchExternalVideoDetails("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "youtube", fetcher)
+    expect(details).toEqual({ title: "Way Maker (Live)", thumbnail: "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg" })
+    expect(fetcher.mock.calls[0]![0]).toContain("youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ")
+  })
+
+  it("takes Vimeo's title and thumbnail", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ title: "Sunday intro", thumbnail_url: "https://i.vimeocdn.com/x.jpg" })))
+    expect(await fetchExternalVideoDetails("https://vimeo.com/76979871", "vimeo", fetcher)).toEqual({ title: "Sunday intro", thumbnail: "https://i.vimeocdn.com/x.jpg" })
+  })
+
+  it("still names the video when the lookup fails, so it can be added offline", async () => {
+    const fetcher = vi.fn(async () => { throw new TypeError("offline") })
+    expect(await fetchExternalVideoDetails("https://youtu.be/dQw4w9WgXcQ", "youtube", fetcher)).toEqual({
+      title: "YouTube Video (dQw4w9WgXcQ)",
+      thumbnail: "https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+    })
   })
 })

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import type { Slide } from "~/types"
+import { slideLayoutTypes, slideTypes } from "~/utils/constants"
 
 import {
   chainSharedPositions,
@@ -8,6 +10,10 @@ import {
   createEventStreamReader,
   finishReply,
   insertionIndex,
+  libraryCopy,
+  pillarTextEditContents,
+  withTemplateLook,
+  placePillarSlides,
   replyLines,
   savesToLibrary,
   joinDictation,
@@ -251,6 +257,19 @@ describe("describePreviewItem, slides that aren't songs", () => {
       name: "Great Is Thy Faithfulness",
       desc: "Add hymn 1138 · At the end",
     })
+    // A passage in a version they asked for is named with that version.
+    expect(describePreviewItem({ opId: "op_9", kind: "slide", slideId: "s", slide: { kind: "scripture", ref: "43:3:16", label: "John 3:16", version: "NIV" }, position }).name).toBe("John 3:16 (NIV)")
+    // A copy of a slide the church saved to its Library.
+    expect(describePreviewItem({ opId: "op_10", kind: "slide", slideId: "s", slide: { kind: "library", slideId: "lib_1", name: "Youth Camp poster", type: "media" }, position })).toEqual({
+      name: "Youth Camp poster",
+      desc: "Add from your library · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_6", kind: "slide", slideId: "s", slide: { kind: "video", provider: "vimeo", url: "https://vimeo.com/1" }, position })).toEqual({
+      name: "Vimeo video",
+      desc: "Add video · At the end",
+    })
+    expect(describePreviewItem({ opId: "op_7", kind: "slide", slideId: "s", slide: { kind: "time" }, position })).toEqual({ name: "Live time", desc: "Add live time · At the end" })
+    expect(describePreviewItem({ opId: "op_8", kind: "slide", slideId: "s", slide: { kind: "time", label: "Doors close at 10" }, position }).name).toBe("Doors close at 10")
   })
 
   it("shows a swap as the old song, the new one, and the slide", () => {
@@ -558,5 +577,89 @@ describe("recordingType", () => {
 describe("escapeHtml", () => {
   it("makes text safe to put in a slide's HTML", () => {
     expect(escapeHtml(`<img src=x onerror="alert(1)"> & 'more'`)).toBe("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;more&#39;")
+  })
+})
+
+describe("editing a text slide through Pillar", () => {
+  const edit = { kind: "text", heading: "New heading", body: "New body" } as const
+  const slide: Slide = {
+    id: "slide", scheduleId: "schedule", churchId: "church", userId: "user",
+    index: 0, name: "Notice", type: slideTypes.text, layout: slideLayoutTypes.heading_sub,
+    contents: ["Old heading", "Old body"],
+  }
+
+  it("writes the heading and body into their own rendered slots", () => {
+    expect(pillarTextEditContents(slide, edit)).toEqual(["<h1>New heading</h1>", "<p>New body</p>"])
+  })
+
+  it("refuses to leave the old words in a free-layout custom box", () => {
+    const custom = { source: "custom", html: "<p>Old notice</p>", id: "custom", x: 0, y: 0, w: 1, h: 1 } as const
+    expect(() => pillarTextEditContents({
+      ...slide, layout: slideLayoutTypes.full_text, slideStyle: { textBoxes: [custom] },
+    }, edit)).toThrow(/current layout/)
+  })
+})
+
+// Building a slide can fail part-way (a Bible version that isn't downloaded).
+// Then nothing goes in, so the card's "Not added yet" is true and Try again
+// adds the whole change, rather than leaving half of it in the schedule.
+describe("placePillarSlides", () => {
+  const item = (slideId: string, label: string) => ({ slideId, slide: { kind: "text" as const, heading: label }, position: { at: "end" as const } })
+
+  it("builds every slide before putting any in, and puts none in when one fails", async () => {
+    const inserted: string[] = []
+    const build = vi.fn(async (toAdd: { slideId: string }) => {
+      if (toAdd.slideId === "b") throw new Error("NIV isn't downloaded")
+      return { id: "", name: toAdd.slideId }
+    })
+
+    await expect(placePillarSlides([item("a", "KJV"), item("b", "NIV")], { has: () => false, build, insert: (slide) => inserted.push(slide.id) })).rejects.toThrow(/NIV/)
+
+    expect(build).toHaveBeenCalledTimes(2)
+    expect(inserted).toEqual([])
+  })
+
+  it("puts each in, in order, under the id Pillar reserved, skipping any already there", async () => {
+    const inserted: string[] = []
+    await placePillarSlides([item("a", "One"), item("b", "Two"), item("c", "Three")], {
+      has: (id) => id === "b",
+      build: async () => ({ id: "fresh", name: "" }),
+      insert: (slide) => inserted.push(slide.id),
+    })
+    expect(inserted).toEqual(["a", "c"])
+  })
+})
+
+// A copy from the Library goes into the schedule only. It kept the saved
+// slide's "saved" flag, so each one Pillar added became a second Library entry.
+describe("libraryCopy", () => {
+  it("is a schedule slide, not another Library entry", () => {
+    const saved = { id: "lib_1", _id: "lib_1", name: "Prayer Time", saved: true } as any
+    const copy = libraryCopy(saved, (slide) => ({ ...slide, id: "new_id" }))!
+    expect(copy.saved).toBe(false)
+    expect(savesToLibrary(copy)).toBe(false)
+    expect(saved.saved).toBe(true)
+  })
+
+  it("is nothing when the saved slide is gone", () => {
+    expect(libraryCopy(undefined, (slide) => slide ?? null)).toBeNull()
+  })
+})
+
+// Pillar's slide in a template: built as usual, then given the template's look.
+// A template that's gone, or can't style the slide, leaves it plain.
+describe("withTemplateLook", () => {
+  const slide = { id: "s1", name: "Youth camp" } as any
+  const template = { _id: "starter:announce", name: "This Sunday" } as any
+
+  it("gives the slide the template's look", () => {
+    const styled = withTemplateLook(slide, "starter:announce", [template], (s: any, t: any) => ({ ...s, look: t.name }))
+    expect(styled).toEqual({ id: "s1", name: "Youth camp", look: "This Sunday" })
+  })
+
+  it("leaves the slide plain when the template is gone or can't style it", () => {
+    expect(withTemplateLook(slide, "starter:gone", [template], () => ({ id: "x" }) as any)).toBe(slide)
+    expect(withTemplateLook(slide, "starter:announce", [template], () => null)).toBe(slide)
+    expect(withTemplateLook(slide, undefined, [template], () => ({ id: "x" }) as any)).toBe(slide)
   })
 })
