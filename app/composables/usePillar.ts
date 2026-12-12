@@ -11,6 +11,8 @@ import {
   readPillarStream,
   slidesToAdd,
   slidesToEdit,
+  slidesToMove,
+  slidesToRestyle,
   slidesToSwap,
   type PillarEvent,
   type PillarPhoto,
@@ -43,6 +45,10 @@ export type PillarAddSlidesRequest = {
   swaps?: ReturnType<typeof slidesToSwap>
   /** Text and interlude slides already in the schedule that should say something else. */
   edits?: ReturnType<typeof slidesToEdit>
+  /** Slides already in the schedule to give a template's look. */
+  restyles?: ReturnType<typeof slidesToRestyle>
+  /** Slides already in the schedule to move, with their pairs. */
+  moves?: ReturnType<typeof slidesToMove>
   done: (error?: unknown) => void
 }
 
@@ -280,11 +286,17 @@ export const usePillar = (
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
-  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = [], edits: PillarAddSlidesRequest["edits"] = []) =>
+  const addSlides = (
+    slides: PillarAddSlidesRequest["slides"],
+    swaps: PillarAddSlidesRequest["swaps"] = [],
+    edits: PillarAddSlidesRequest["edits"] = [],
+    restyles: PillarAddSlidesRequest["restyles"] = [],
+    moves: PillarAddSlidesRequest["moves"] = []
+  ) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, swaps, edits, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, edits, restyles, moves, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -359,7 +371,7 @@ export const usePillar = (
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      await addSlides(slidesToAdd(body), slidesToSwap(body), slidesToEdit(body))
+      await addSlides(slidesToAdd(body), slidesToSwap(body), slidesToEdit(body), slidesToRestyle(body), slidesToMove(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
