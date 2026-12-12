@@ -29,6 +29,9 @@ import {
   escapeHtml,
   slidesToAdd,
   slidesToSwap,
+  slidesToRestyle,
+  slidesToMove,
+  movedOrder,
   splitPaste,
   textSlideHtml,
   streamReplyText,
@@ -661,5 +664,38 @@ describe("withTemplateLook", () => {
     expect(withTemplateLook(slide, "starter:gone", [template], () => ({ id: "x" }) as any)).toBe(slide)
     expect(withTemplateLook(slide, "starter:announce", [template], () => null)).toBe(slide)
     expect(withTemplateLook(slide, undefined, [template], () => ({ id: "x" }) as any)).toBe(slide)
+  })
+})
+
+// A slide's look and place, for slides already in the schedule. Nothing is deleted.
+describe("restyling and moving slides in the schedule", () => {
+  const result = {
+    songs: [],
+    slides: [
+      { slideId: "s_new", slide: { kind: "text", heading: "Offering" }, position: { at: "end" } },
+      { slideId: "s_note", edit: { kind: "text", heading: "This week" } },
+      { slideId: "s_note", restyle: { template: "starter:announce", templateName: "This Sunday" } },
+      { slideId: "s_end", move: { after: "s_welcome" } },
+    ],
+  } as any
+
+  it("adds only new slides, and hands restyles and moves over separately", () => {
+    expect(slidesToAdd(result).map((slide) => slide.slideId)).toEqual(["s_new"])
+    expect(slidesToRestyle(result)).toEqual([{ slideId: "s_note", template: "starter:announce", templateName: "This Sunday" }])
+    expect(slidesToMove(result)).toEqual([{ slideId: "s_end", position: { after: "s_welcome" } }])
+  })
+
+  it("names each change on its card", () => {
+    expect(describePreviewItem({ opId: "op_2", kind: "restyleSlide", slideId: "s", slideName: "Notices", template: "t", templateName: "This Sunday" })).toEqual({ name: "Notices", desc: "New look · “This Sunday”" })
+    expect(describePreviewItem({ opId: "op_3", kind: "moveSlide", slideId: "s", slideName: "Benediction", position: { after: "w", label: "After “Welcome”" } })).toEqual({ name: "Benediction", desc: "Move · After “Welcome”" })
+  })
+
+  it("moves a slide, taking its pair with it", () => {
+    const order = ["a", "b", "cam", "lower", "c"]
+    expect(movedOrder(order, "c", { after: "a" }, [])).toEqual(["a", "c", "b", "cam", "lower"])
+    expect(movedOrder(order, "a", { at: "end" }, [])).toEqual(["b", "cam", "lower", "c", "a"])
+    expect(movedOrder(order, "lower", { at: "start" }, ["cam", "lower"])).toEqual(["cam", "lower", "a", "b", "c"])
+    // An anchor deleted since goes to the end, as with new slides.
+    expect(movedOrder(order, "a", { after: "gone" }, [])).toEqual(["b", "cam", "lower", "c", "a"])
   })
 })

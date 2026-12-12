@@ -65,7 +65,13 @@
             <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
             <p v-if="item.slide.kind === 'text' && item.slide.body" class="whitespace-pre-wrap text-xs">{{ item.slide.body }}</p>
             <p v-if="item.slide.kind === 'interlude' && item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
-            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place and look.</p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">Only its words change.</p>
+          </template>
+          <template v-else-if="item.kind === 'restyleSlide'">
+            <p class="text-sm">Now in the “{{ item.templateName }}” look. Its words stay the same.</p>
+          </template>
+          <template v-else-if="item.kind === 'moveSlide'">
+            <p class="text-sm">{{ item.position.label }}</p>
           </template>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
             <div v-if="localPassages[passageKey(item.slide)]" class="space-y-1 text-xs">
@@ -171,13 +177,21 @@ const toggleItem = (id: string) => {
 const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn, video: slideTypes.media, time: slideTypes.time }
 const libraryType = (item: PillarPreviewItem) => (item.kind === "slide" && item.slide.kind === "library" ? item.slide.type : undefined)
 const iconFor = (item: PillarPreviewItem) => {
+  if (item.kind === "restyleSlide" || item.kind === "moveSlide") return undefined
   if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
   if (item.kind !== "slide" && item.kind !== "editSlide") return getIconBySlideType(slideTypes.song) ?? undefined
   return getIconBySlideType(libraryType(item) ?? SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
 }
 const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", video: "i-ph-video", time: "i-ph-clock", library: "i-ph-bookmark-simple", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
 const songAction = (item: PillarPreviewItem): QuickAction => ({
-  icon: item.kind === "slide" || item.kind === "editSlide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
+  icon:
+    item.kind === "slide" || item.kind === "editSlide"
+      ? SLIDE_ICONS[item.slide.kind]
+      : item.kind === "restyleSlide"
+        ? "i-ph-paint-brush"
+        : item.kind === "moveSlide"
+          ? "i-ph-arrows-down-up"
+          : "i-bx-music",
   action: "",
   ...describePreviewItem(item),
 })

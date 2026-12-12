@@ -148,6 +148,8 @@ export type PillarPreviewItem =
   | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
   | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
   | { opId: string; kind: "editSlide"; slideId: string; slideName: string; slide: PillarSlideEdit }
+  | { opId: string; kind: "restyleSlide"; slideId: string; slideName: string; template: string; templateName: string }
+  | { opId: string; kind: "moveSlide"; slideId: string; slideName: string; position: PlacedLabel }
 
 /** New words for a text slide (replacing all of them) or an interlude (what is left out stays). */
 export type PillarSlideEdit =
@@ -161,6 +163,8 @@ export function describePreviewItem(item: PillarPreviewItem): { name: string; de
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
   if (item.kind === "editSlide") return { name: item.slideName, desc: "Change the words" }
+  if (item.kind === "restyleSlide") return { name: item.slideName, desc: `New look · “${item.templateName}”` }
+  if (item.kind === "moveSlide") return { name: item.slideName, desc: `Move · ${item.position.label}` }
   if (item.kind === "slide") {
     const base = item.slide.kind === "hymn" ? `Add hymn ${item.slide.number}` : SLIDE_ACTIONS[item.slide.kind]
     const templateName = "templateName" in item.slide ? item.slide.templateName : undefined
@@ -435,6 +439,8 @@ type ApplyResult = {
     | { slideId: string; slide: PillarSlideSpec; position: PillarPosition }
     | { slideId: string; songId: string; replace: true }
     | { slideId: string; edit: PillarSlideEdit }
+    | { slideId: string; restyle: { template: string; templateName: string } }
+    | { slideId: string; move: PillarPosition }
   )[]
 }
 
@@ -459,6 +465,35 @@ export type SlideToEdit = { slideId: string; edit: PillarSlideEdit }
 /** The slides Apply asks to change the words on. */
 export function slidesToEdit(result: ApplyResult): SlideToEdit[] {
   return result.slides.flatMap((slide) => ("edit" in slide ? [{ slideId: slide.slideId, edit: slide.edit }] : []))
+}
+
+/** A slide already in the schedule, and the template whose look it should take. Its words stay. */
+export type SlideToRestyle = { slideId: string; template: string; templateName: string }
+
+/** The slides Apply asks to give a template's look. */
+export function slidesToRestyle(result: ApplyResult): SlideToRestyle[] {
+  return result.slides.flatMap((slide) => ("restyle" in slide ? [{ slideId: slide.slideId, ...slide.restyle }] : []))
+}
+
+/** A slide already in the schedule, and where it should go. */
+export type SlideToMove = { slideId: string; position: PillarPosition }
+
+/** The slides Apply asks to move, in the order Pillar moved them. */
+export function slidesToMove(result: ApplyResult): SlideToMove[] {
+  return result.slides.flatMap((slide) => ("move" in slide ? [{ slideId: slide.slideId, position: slide.move }] : []))
+}
+
+/**
+ * The schedule's order with one slide moved, and the rest of its pair with it,
+ * members kept in their order. An anchor that's gone sends it to the end, as
+ * with new slides.
+ */
+export function movedOrder(order: string[], slideId: string, position: PillarPosition, pairMembers: string[]): string[] {
+  const moving = pairMembers.length ? order.filter((id) => pairMembers.includes(id)) : [slideId]
+  const rest = order.filter((id) => !moving.includes(id))
+  if ("at" in position) return position.at === "start" ? [...moving, ...rest] : [...rest, ...moving]
+  const at = rest.indexOf(position.after)
+  return at === -1 ? [...rest, ...moving] : [...rest.slice(0, at + 1), ...moving, ...rest.slice(at + 1)]
 }
 
 /** The song slides Apply asks to swap, each with its full new song. */
@@ -488,7 +523,7 @@ export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
   const full = fullSongs(result)
   return chainSharedPositions(
     result.slides.flatMap((slide): SlideToAdd[] => {
-      if ("replace" in slide || "edit" in slide) return []
+      if ("replace" in slide || "edit" in slide || "restyle" in slide || "move" in slide) return []
       if ("slide" in slide) return [{ slideId: slide.slideId, slide: slide.slide, position: slide.position }]
       if ("songIds" in slide) return [{ slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }]
       return [{ slideId: slide.slideId, song: full(slide.songId), position: slide.position }]
