@@ -752,6 +752,13 @@ describe("Pillar edits to any slide", () => {
     expect(boxes[1]).toMatchObject({ source: 0, y: 0.5 })
   })
 
+  it("rejects missing slots on text slides but allows the generated clock readout", () => {
+    const edit = { slot: 2, x: 0.1, y: 0.1, w: 0.5, h: 0.2 }
+    expect(() => pillarTextBoxes(base(), [edit], "replace")).toThrow(/no text slot 2/)
+    const clock = base({ type: slideTypes.time, layout: slideLayoutTypes.time, contents: ["", "Local time"] })
+    expect(pillarTextBoxes(clock, [edit], "replace")[0]?.source).toBe(2)
+  })
+
   it("rearranges existing boxes by id and keeps them on the slide", () => {
     const slide = base({ slideStyle: { textBoxes: [{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.2, source: 0 }, { id: "b2", x: 0, y: 0.3, w: 0.5, h: 0.5, source: 1 }] } })
     const boxes = pillarTextBoxes(slide, [{ box: "b2", x: 0.7, w: 0.5 }, { box: "b1", alignment: "right" }], "replace")

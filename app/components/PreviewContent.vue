@@ -2209,8 +2209,8 @@ const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Prom
 
 /**
  * Builds a slide with Pillar's change, in the order the editor would make it:
- * a template's look first, then the words, then style, background and boxes
- * on top. Nothing is saved here.
+ * a template's look and any reset to automatic layout first, then the words,
+ * style, background and explicit boxes. Nothing is saved here.
  */
 const buildPillarEdit = async (existing: Slide, { edit, boxIdPrefix }: SlideToEdit, templates: Map<string, Template>): Promise<Slide> => {
   const change = normalizePillarEdit(edit)
@@ -2227,13 +2227,13 @@ const buildPillarEdit = async (existing: Slide, { edit, boxIdPrefix }: SlideToEd
     if (!looked) throw new PillarApplyError(`The “${change.templateName ?? "chosen"}” template can't restyle “${existing.name}”.`, "template_unavailable")
     slide = looked
   }
-  if (change.content) slide = await pillarContentEdit(slide, change.content)
-  if (change.style) slide = { ...slide, slideStyle: { ...slide.slideStyle, ...pillarStylePatch(change.style) } }
-  if (change.background) slide = pillarBackground(slide, change.background)
   if (change.autoLayout) {
     const { textBoxes: _boxes, ...style } = slide.slideStyle ?? {}
     slide = { ...slide, slideStyle: style }
   }
+  if (change.content) slide = await pillarContentEdit(slide, change.content)
+  if (change.style) slide = { ...slide, slideStyle: { ...slide.slideStyle, ...pillarStylePatch(change.style) } }
+  if (change.background) slide = pillarBackground(slide, change.background)
   if (change.boxes) slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes: pillarTextBoxes(slide, change.boxes, "replace") } }
   if (change.addBoxes) {
     const textBoxes = pillarTextBoxes(slide, change.addBoxes, "add", (index) => `${boxIdPrefix}${index}`)

@@ -6,6 +6,9 @@
 import type { Slide, SlideStyle, Song, TextBox, TransitionType } from "~/types"
 import { appFonts, backgroundTypes, slideLayoutTypes, slideTypes } from "~/utils/constants"
 import { boxId, clampBox, roundBox, supportsTextBoxes, textBoxesOf, textToHtml } from "~/utils/textBoxes"
+import { escapeHtml } from "~/utils/slideContentHtml"
+
+export { escapeHtml } from "~/utils/slideContentHtml"
 
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
@@ -329,7 +332,9 @@ export function pillarTextBoxes(slide: Slide, edits: PillarBoxEdit[], mode: "rep
     throw new PillarApplyError(`“${slide.name}” has no free layout, so Pillar can't change its text boxes.`, "unsupported_text_layout")
   }
   const current = slide.slideStyle?.textBoxes?.length ? slide.slideStyle.textBoxes : layoutBoxes(slide)
-  const slots = slide.contents?.length ?? 0
+  // A clock's live readout is generated on the display and has no stored HTML.
+  const clockLayout = slide.layout === slideLayoutTypes.time || slide.layout === slideLayoutTypes.countdown
+  const slots = Math.max(slide.contents?.length ?? 0, clockLayout ? 3 : 0)
   const build = (edit: PillarBoxEdit, index: number, z: number): TextBox => {
     let box: TextBox
     if (edit.box !== undefined) {
@@ -337,7 +342,9 @@ export function pillarTextBoxes(slide: Slide, edits: PillarBoxEdit[], mode: "rep
       if (!from) throw new PillarApplyError(`“${slide.name}” has no text box ${edit.box}. Ask Pillar to read the slide again.`, "box_missing")
       box = { ...from, id: mode === "add" ? newId(index) : from.id, ...placeOf(edit, from) }
     } else if (edit.slot !== undefined) {
-      if (edit.slot >= Math.max(slots, 3)) throw new PillarApplyError(`“${slide.name}” has no text slot ${edit.slot}.`, "box_missing")
+      if (!Number.isInteger(edit.slot) || edit.slot < 0 || edit.slot >= slots) {
+        throw new PillarApplyError(`“${slide.name}” has no text slot ${edit.slot}.`, "box_missing")
+      }
       box = { id: newId(index), source: edit.slot, ...placeOf(edit) }
     } else {
       box = { id: newId(index), source: "custom", html: textToHtml(edit.text ?? ""), ...placeOf(edit) }
@@ -465,9 +472,6 @@ export class PillarApplyError extends Error {
     this.name = "PillarApplyError"
   }
 }
-
-export const escapeHtml = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;")
 
 /** A text slide's heading and body as the slide editor's HTML, like a schedule template's text slide. */
 export function textSlideHtml(slide: Extract<PillarSlideSpec, { kind: "text" }>): string {

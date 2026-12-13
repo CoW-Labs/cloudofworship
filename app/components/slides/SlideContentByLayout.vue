@@ -288,9 +288,9 @@
     }cqw`"
   >
     <div
-      v-if="contentVisible && slide?.contents?.[1]"
+      v-if="contentVisible && clockLabelHtml"
       class="content jost time-label"
-      v-html="getSlideContentHtml(slide.contents[1])"
+      v-html="clockLabelHtml"
     ></div>
     <div
       v-if="contentVisible"
@@ -316,8 +316,9 @@ import {
   songOnSlide,
   withSongTranslation,
 } from "~/utils/songTranslation"
-import type { Countdown, Slide, TextBox } from "~/types"
-import { boxFrameStyle, boxStyleClasses, lyricsSlot, textBoxesOf } from "~/utils/textBoxes"
+import type { Countdown, Slide, TextBox, TimeSlideData } from "~/types"
+import { timeSlideLabelHtml } from "~/utils/slideContentHtml"
+import { boxFrameStyle, boxStyleClasses, htmlToText, lyricsSlot, textBoxesOf } from "~/utils/textBoxes"
 import useTheme, { type BibleTheme } from "~/composables/useTheme"
 import {
   cancelLayoutJob,
@@ -334,6 +335,9 @@ const props = defineProps<{
 
 const { currentState } = storeToRefs(useAppStore())
 const formattedTime = useLiveClock()
+const clockLabelHtml = computed(() => timeSlideLabelHtml(
+  (props.slide.data as TimeSlideData | undefined)?.label ?? htmlToText(props.slide.contents?.[1])
+))
 const { getSlideTheme } = useTheme()
 const usesTipTapTextStyles = computed(
   () => props.slide.type === slideTypes.text
@@ -430,12 +434,14 @@ const boxContentKey = (box: TextBox) =>
 
 // The clock's own box reads the shared minute clock, so it costs no timer of
 // its own (a countdown's box reads its ticking contents the same way).
-const boxHtml = (box: TextBox) =>
-  box.source === "custom"
-    ? box.html ?? ""
-    : props.slide?.layout === slideLayoutTypes.time && box.source === 2
-      ? formattedTime.value
-      : getSlideContentHtml(props.slide?.contents?.[box.source], box.linesBackground)
+const boxHtml = (box: TextBox) => {
+  if (box.source === "custom") return box.html ?? ""
+  if (props.slide?.layout === slideLayoutTypes.time) {
+    if (box.source === 1) return clockLabelHtml.value
+    if (box.source === 2) return formattedTime.value
+  }
+  return getSlideContentHtml(props.slide?.contents?.[box.source], box.linesBackground)
+}
 
 const lineBackgroundSelector =
   "p:not(.scripture-label):not(.song-label):not(.countdown-label):not(.copyright-content), h1, h2, h3, h4"

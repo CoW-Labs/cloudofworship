@@ -6,9 +6,12 @@ import type {
   Slide,
   ScheduleTemplate,
   ScheduleTemplateSeed,
+  Template,
 } from "~/types"
 import { tabSessionId } from "./useRealtimeSlides"
 import { adoptServerIdentity } from "~/utils/slideRev"
+import { applyLook, lookOf } from "~/utils/templates/apply"
+import { pillarInterludeData } from "~/utils/interlude/slide"
 
 /**
  * Creates a brand-new schedule pre-populated from a schedule starter template.
@@ -32,8 +35,11 @@ export default function useScheduleTemplates() {
     createSongSetlistSlide,
     createCountdownSlide,
     createMediaSlide,
+    createInterludeSlide,
   } = useSlideCreation()
   const { appendSongToSetlist } = useSongSetlist()
+  const { hasAccessToFeature } = useSubscription()
+  const { checkFlag } = useFeatureFlags()
 
   /** Build the HTML contents array for a text seed. */
   const buildTextSlide = (
@@ -59,10 +65,13 @@ export default function useScheduleTemplates() {
   }
 
   /** Resolve a single seed into a Slide (or null if it can't be built). */
-  const buildSlideFromSeed = async (
+  const buildPlainSlide = async (
     seed: ScheduleTemplateSeed
   ): Promise<Slide | null> => {
     switch (seed.type) {
+      case "interlude":
+        return createInterludeSlide(pillarInterludeData(seed), { silent: true })
+
       case "text":
         return buildTextSlide(seed)
 
@@ -129,6 +138,38 @@ export default function useScheduleTemplates() {
       default:
         return null
     }
+  }
+
+  /**
+   * Builds the slide, then gives it the look the seed asks for, or the
+   * template's default for that kind. A look the app doesn't have, or one that
+   * can't restyle this slide, leaves the slide as built.
+   */
+  const buildSlideFromSeed = async (
+    seed: ScheduleTemplateSeed,
+    template: ScheduleTemplate,
+    starters: Template[]
+  ): Promise<Slide | null> => {
+    // Interludes are a Teams feature: a free church gets the same words as a
+    // plain text slide, so the order of service still reads the same.
+    const slide = await buildPlainSlide(
+      seed.type === "interlude" && !hasAccessToFeature(appWideActions.newInterlude)
+        ? { type: "text", heading: seed.heading, subtitle: seed.subtitle }
+        : seed
+    )
+    if (!slide) return null
+    if (!starters.length) return slide
+    const kind = lookOf(slide)
+    const key =
+      ("look" in seed ? seed.look : undefined) ??
+      (kind ? template.looks?.[kind === "song" ? "song" : kind] : undefined)
+    if (!key) return slide
+    const starter = starters.find((t) => t._id === `starter:${key}`)
+    if (!starter) {
+      console.warn(`[scheduleTemplates] Unknown look "${key}"`)
+      return slide
+    }
+    return applyLook(slide, starter) ?? slide
   }
 
   const cloneValue = <T>(value: T): T => {
@@ -249,6 +290,20 @@ export default function useScheduleTemplates() {
     template: ScheduleTemplate,
     scheduleName?: string
   ): Promise<Schedule | null> => {
+    const { createSchedule } = useSchedules()
+    const needsLooks =
+      checkFlag("view-slide-templates") &&
+      hasAccessToFeature(appWideActions.newTemplates) &&
+      (!!template.looks || template.slides.some((seed) => "look" in seed && seed.look))
+    let starters: Template[] = []
+    if (needsLooks) {
+      try {
+        starters = await useTemplates().loadStarters()
+      } catch (error) {
+        console.warn("[scheduleTemplates] Could not load starter looks. Using plain slides.", error)
+      }
+    }
+
     // 1. Build the schedule and make it active (mirrors ScheduleModal).
     const scheduleId = useObjectID()
     const defaultName = `Untitled ${template.label}`
@@ -269,7 +324,6 @@ export default function useScheduleTemplates() {
     //    beforehand — that would trip the same watcher and POST the schedule
     //    twice. On failure (e.g. offline) fall back to a local activation so
     //    the slides still attach and later batch-upload flows retry.
-    const { createSchedule } = useSchedules()
     const createdSchedule = await createSchedule(schedule)
     if (!createdSchedule) {
       appStore.setActiveSchedule(schedule)
@@ -280,7 +334,7 @@ export default function useScheduleTemplates() {
     const slides: Slide[] = []
     for (const seed of template.slides) {
       try {
-        const slide = await buildSlideFromSeed(seed)
+        const slide = await buildSlideFromSeed(seed, template, starters)
         if (slide) slides.push(slide)
       } catch (err) {
         console.error("[scheduleTemplates] Failed to build slide from seed", seed, err)
@@ -301,8 +355,9 @@ export default function useScheduleTemplates() {
     useGlobalEmit(appWideActions.selectedSchedule, schedule)
     usePosthogCapture("SCHEDULE_CREATED_FROM_TEMPLATE", {
       templateKey: template.key,
-      scheduleName: schedule.name,
       slideCount: slides.length,
+      interludeCount: slides.filter((s) => s.type === slideTypes.interlude).length,
+      styled: slides.some((slide) => slide.slideStyle?.designedBackground),
     })
 
     return schedule

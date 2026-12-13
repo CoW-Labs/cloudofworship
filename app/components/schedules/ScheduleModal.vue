@@ -69,6 +69,21 @@
                   :disabled="!!creatingKey"
                   @click="createFromTemplate(preset)"
                 >
+                  <span
+                    class="absolute left-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 whitespace-nowrap rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white"
+                    :title="`${preset.slides.length} slides`"
+                  >
+                    <template v-if="preset.mood">
+                      <span class="truncate">{{ preset.mood }}</span>
+                      <span aria-hidden="true">·</span>
+                    </template>
+                    <UIcon
+                      name="i-lucide-layers"
+                      class="h-3 w-3 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span class="shrink-0">{{ preset.slides.length }}</span>
+                  </span>
                   <USkeleton
                     v-if="creatingKey === preset.key"
                     class="rounded-xl schedule-skeleton"

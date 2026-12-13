@@ -40,6 +40,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SCHEDULE_DELETED` | `scheduleId` | Schedule deleted | ⚠️ Missing |
 | `SCHEDULE_RENAMED` | `oldName`, `newName`, `scheduleId` | Schedule renamed | ⚠️ Missing |
 | `SCHEDULE_DUPLICATED` | `scheduleId` | Schedule duplicated | ⚠️ Missing |
+| `SCHEDULE_CREATED_FROM_TEMPLATE` | `templateKey`, `slideCount`, `interludeCount`, `styled` | Schedule created from a starter template; `styled` is true when slide looks were applied | ✅ Added |
 
 ---
 
@@ -341,7 +342,8 @@ These come from the n8n nudge workflows when they post a draft for review. They 
 
 | Event | Properties | Description | Status |
 |-------|-----------|-------------|--------|
-| `EMAIL_NUDGE_DRAFTED` | `campaign`, sets `last_nudge_at`, `last_nudge_campaign`, `nudge_cooling_off: yes` | A nudge draft was posted for review (`no-first-slide`, `lapsed-live`) | ✅ Added |
+| `EMAIL_NUDGE_SENT` | `campaign`, sets `last_nudge_at`, `last_nudge_campaign`, `nudge_cooling_off: yes` | n8n sent a nudge email through Brevo (`no-first-slide`, `lapsed-live`) | ✅ Added |
+| `EMAIL_NUDGE_DRAFTED` | `campaign`, sets the same properties | Legacy: sent while the nudges were review-only (until 2026-12-13) | ✅ Added |
 | `EMAIL_NUDGE_COOLOFF_ENDED` | `campaign`, sets `nudge_cooling_off: no` | 7 days after a draft, the person can be nudged again | ✅ Added |
 
 ## 📊 Legend

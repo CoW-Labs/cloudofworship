@@ -9,7 +9,7 @@
     @after-leave="emit('after-leave')"
   >
     <CowModalProbe @notify="entry.notify = $event">
-      <slot />
+      <slot :isTop="isTop" />
     </CowModalProbe>
   </UModal>
 </template>
@@ -50,38 +50,42 @@ provide(Symbol("cow-modal"), true)
 const provides = (getCurrentInstance() as any).provides
 
 // Sync, so the link is in place before the dialog below is created on open.
+let releaseEscape: (() => void) | null = null
+const onEscape = () => {
+  if (!props.modelValue || !isTop.value) return false
+  if (props.preventClose) {
+    emit("close-prevented")
+    emit("escape")
+    return true
+  }
+  emit("update:modelValue", false)
+  emit("close")
+  return true
+}
+
 watch(
   () => props.modelValue,
   (open) => {
-    if (!open) return remove()
+    if (!open) {
+      releaseEscape?.()
+      releaseEscape = null
+      return remove()
+    }
     push()
     linkToParent(provides)
+    // Only an open modal holds an Escape layer. Rows that carry a closed
+    // confirm dialog each (slides, songs, schedules) add nothing to the list
+    // that every Escape press copies and sorts. Opened later means higher in
+    // the order, so the newest modal answers first.
+    releaseEscape ??= useEscapeKey(onEscape, { priority: escapePriority.modal })
   },
   { immediate: true, flush: "sync" }
 )
+onUnmounted(() => releaseEscape?.())
 
 // A covered modal is also told to refuse closing, which would otherwise raise
 // `close-prevented` on every click in the modal above it.
 const onClosePrevented = () => {
   if (isTop.value) emit("close-prevented")
 }
-
-// Registered for the life of the component and bails while closed or covered,
-// so the press falls through to whatever is underneath. This also keeps
-// Headless UI's own window listener out of it: it runs after this one and
-// skips a press that is already handled.
-useEscapeKey(
-  () => {
-    if (!props.modelValue || !isTop.value) return false
-    if (props.preventClose) {
-      emit("close-prevented")
-      emit("escape")
-      return true
-    }
-    emit("update:modelValue", false)
-    emit("close")
-    return true
-  },
-  { priority: escapePriority.modal }
-)
 </script>

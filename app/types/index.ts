@@ -299,20 +299,30 @@ export interface Template {
 // resolved into real slides (via useSlideCreation) when a new schedule is
 // created from the template. This is separate from `Template` above, which is a
 // single-slide "Slide Templates" feature.
+/**
+ * `look` is the key of a starter slide template (e.g. "glow-verse") applied to
+ * the slide after it is built. A seed with no `look` takes the schedule
+ * template's default for its kind, if it has one.
+ */
 export type ScheduleTemplateSeed =
-  | { type: 'text'; heading?: string; subtitle?: string; body?: string }
-  | { type: 'bible'; ref: string } // numeric "book:chapter:verse" label, e.g. "43:3:16-17"
-  | { type: 'hymn'; number: string }
-  | { type: 'song'; song: Song }
-  | { type: 'song-setlist'; songs: Song[] }
+  | { type: 'text'; heading?: string; subtitle?: string; body?: string; look?: string }
+  | { type: 'bible'; ref: string; look?: string } // numeric "book:chapter:verse" label, e.g. "43:3:16-17"
+  | { type: 'hymn'; number: string; look?: string }
+  | { type: 'song'; song: Song; look?: string }
+  | { type: 'song-setlist'; songs: Song[]; look?: string }
   | { type: 'countdown'; time: string; label: string } // "HH:MM:SS", e.g. "00:05:00"
   | { type: 'media'; mediaType: 'image' | 'youtube'; url: string; name?: string }
+  | { type: 'interlude'; heading: string; subtitle?: string; variant?: string; theme?: string }
 
 export interface ScheduleTemplate {
   key: string
   label: string
   description: string
   image: string // preview thumbnail
+  /** Short tag for the card, e.g. "Seasonal" or "Reflective". */
+  mood?: string
+  /** Starter slide template keys applied by default to each kind of slide. */
+  looks?: { text?: string; scripture?: string; song?: string }
   slides: ScheduleTemplateSeed[]
 }
 
