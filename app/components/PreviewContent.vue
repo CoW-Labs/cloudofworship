@@ -231,6 +231,9 @@ import {
   slideTitle,
   textSlideHtml,
   withTemplateLook,
+  movedOrder,
+  type SlideToMove,
+  type SlideToRestyle,
   type PillarSlideSpec,
   type SlideToEdit,
   type SlideToSwap,
@@ -2216,9 +2219,49 @@ const editPillarSlide = async ({ slideId, edit }: SlideToEdit) => {
   throw new PillarApplyError(`Pillar couldn't confirm the edit to “${slide.name}” was saved. Select Try again.`, "slide_not_saved")
 }
 
-emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], done }: PillarAddSlidesRequest) => {
+/**
+ * Checks Pillar's new looks before anything changes: each slide is still
+ * there, and its template exists and can style it. Gives back the templates.
+ */
+const checkPillarRestyles = async (restyles: SlideToRestyle[]) => {
+  const templates = new Map<string, Template>()
+  if (!restyles.length) return templates
+  for (const template of await pillarTemplates()) templates.set(template._id, template)
+  for (const { slideId, template, templateName } of restyles) {
+    const slide = appStore.activeSlidesById.get(slideId)
+    if (!slide) throw new PillarApplyError("A slide Pillar was asked to restyle is no longer in the schedule.", "slide_missing")
+    const found = templates.get(template)
+    if (!found || !applyLook(slide, found)) throw new PillarApplyError(`The “${templateName}” template can't restyle “${slide.name}”.`, "template_unavailable")
+  }
+  return templates
+}
+
+/** Gives a slide a template's look, as the Slide Templates panel does: the same path as any edit. */
+const restylePillarSlide = ({ slideId, template }: SlideToRestyle, templates: Map<string, Template>) => {
+  const slide = appStore.activeSlidesById.get(slideId)
+  const restyled = slide && applyLook(slide, templates.get(template)!)
+  if (restyled) onUpdateInactiveSlide(restyled)
+}
+
+/** Moves a slide, and the rest of its pair, the way a drag does: saved, and sent to teammates. */
+const movePillarSlide = ({ slideId, position }: SlideToMove) => {
+  const current = slides.value
+  if (!current.some((slide) => slide.id === slideId)) return
+  const order = movedOrder(current.map((slide) => slide.id), slideId, position, appStore.pairForSlide(slideId)?.slideIds ?? [])
+  const byId = new Map(current.map((slide) => [slide.id, slide] as const))
+  const ordered = order.map((id, index) => ({ ...byId.get(id)!, index }))
+  appStore.replaceScheduleActiveSlides(ordered)
+  useGlobalEmit(appWideActions.batchUpdateSlides, ordered)
+  void broadcastSlideUpdate("reorder-slides", { slideOrder: order, reorderedByName: authStore.user?.fullname || "Anonymous" })
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
   try {
     for (const { slideId, edit } of edits) buildPillarEdit(getPillarEditTarget(slideId).slide, edit)
+    const templates = await checkPillarRestyles(restyles)
+    for (const { slideId } of moves) {
+      if (!appStore.activeSlidesById.get(slideId)) throw new PillarApplyError("A slide Pillar was asked to move is no longer in the schedule.", "slide_missing")
+    }
     // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
     await placePillarSlides(toAdd, {
       has: (slideId) => slides.value.some((slide) => slide.id === slideId),
@@ -2231,6 +2274,8 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], e
     })
     for (const swap of swaps) await swapPillarSong(swap)
     for (const edit of edits) await editPillarSlide(edit)
+    for (const restyle of restyles) restylePillarSlide(restyle, templates)
+    for (const move of moves) movePillarSlide(move)
     await uploadOfflineSlides()
     done()
   } catch (error) {
