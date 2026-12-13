@@ -16,6 +16,7 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Two pushes to the same PR in quick succession must not race each other
 # through tagging, version bumps and asset uploads. Queue them instead.
@@ -34,6 +35,11 @@ concurrency:
 
 jobs:
   release:
+    # Open staging promotion PRs as drafts to set skip-release before tagging can start.
+    if: >-
+      !contains(github.event.pull_request.labels.*.name, 'skip-release')
+      && (github.head_ref != 'staging' || !github.event.pull_request.draft)
+      && (github.event.action != 'ready_for_review' || github.head_ref == 'staging')
     permissions:
       contents: write
     outputs:

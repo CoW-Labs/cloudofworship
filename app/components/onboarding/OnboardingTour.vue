@@ -1,7 +1,7 @@
 <template>
   <ClientOnly>
     <!-- WELCOME CARD -->
-    <UModal
+    <CowModal
       v-model="isWelcomeOpen"
       :ui="{
         width: 'sm:max-w-[640px] lg:max-w-[760px] xl:max-w-[840px]',
@@ -43,7 +43,7 @@
           </div>
         </div>
       </div>
-    </UModal>
+    </CowModal>
   </ClientOnly>
 </template>
 

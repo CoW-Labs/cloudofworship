@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     :model-value="preflightOpen"
     :ui="{
       rounded: 'rounded-2xl',
@@ -170,7 +170,7 @@
         </CowButton>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

@@ -174,7 +174,7 @@ it("waits for an existing slide edit to be acknowledged before completing its dr
     await pillar.start()
     const sending = pillar.send("Change the welcome heading")
     const request = await save.promise
-    expect(request.edits).toEqual([{ slideId: "welcome", edit }])
+    expect(request.edits).toEqual([{ slideId: "welcome", edit, boxIdPrefix: "pillar-draft-1-" }])
     expect(requests.some(({ path }) => path.endsWith("/complete"))).toBe(false)
     request.done()
     await sending

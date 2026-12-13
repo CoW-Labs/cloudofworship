@@ -62,10 +62,24 @@
             <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place in the schedule.</p>
           </template>
           <template v-else-if="item.kind === 'editSlide'">
-            <p v-if="item.slide.heading" class="text-sm font-semibold">{{ item.slide.heading }}</p>
-            <p v-if="item.slide.kind === 'text' && item.slide.body" class="whitespace-pre-wrap text-xs">{{ item.slide.body }}</p>
-            <p v-if="item.slide.kind === 'interlude' && item.slide.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ item.slide.subtitle }}</p>
-            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The slide keeps its place and look.</p>
+            <template v-for="change in [normalizePillarEdit(item.slide)]" :key="item.opId">
+              <template v-if="change.content">
+                <p v-if="'heading' in change.content && change.content.heading" class="text-sm font-semibold">{{ change.content.heading }}</p>
+                <p v-if="change.content.kind === 'text' && change.content.body" class="whitespace-pre-wrap text-xs">{{ change.content.body }}</p>
+                <p v-if="change.content.kind === 'interlude' && change.content.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ change.content.subtitle }}</p>
+                <p v-if="change.content.kind === 'scripture'" class="text-sm">{{ change.content.label ?? "Same passage" }}<span v-if="change.content.version" class="text-xs text-[var(--ds-ink-muted)]"> · {{ change.content.version }}</span></p>
+                <p v-if="change.content.kind === 'hymn'" class="text-sm">Hymn {{ change.content.number }}, “{{ change.content.title }}”</p>
+                <p v-if="change.content.kind === 'countdown'" class="text-sm">{{ [change.content.minutes && `${change.content.minutes} min`, change.content.label].filter(Boolean).join(" · ") }}</p>
+                <p v-if="change.content.kind === 'time'" class="text-sm">{{ change.content.label }}</p>
+              </template>
+              <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">{{ editSummary(change) }}</p>
+            </template>
+          </template>
+          <template v-else-if="item.kind === 'restyleSlide'">
+            <p class="text-sm">Now in the “{{ item.templateName }}” look. Its words stay the same.</p>
+          </template>
+          <template v-else-if="item.kind === 'moveSlide'">
+            <p class="text-sm">{{ item.position.label }}</p>
           </template>
           <template v-else-if="item.kind === 'slide' && item.slide.kind === 'scripture'">
             <div v-if="localPassages[passageKey(item.slide)]" class="space-y-1 text-xs">
@@ -134,7 +148,7 @@
 import { ref, watch } from "vue"
 import { readLocalPassage } from "~/composables/useScripture"
 import type { QuickAction } from "~/types"
-import { countdownTime, describePreviewItem, type PillarPreview, type PillarPreviewItem } from "~/utils/pillar"
+import { countdownTime, describePreviewItem, normalizePillarEdit, type PillarPreview, type PillarPreviewItem, type PillarSlideChange } from "~/utils/pillar"
 import { getIconBySlideType } from "~/utils/slideTypeIcon"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import PillarSlides from "./PillarSlides.vue"
@@ -171,16 +185,40 @@ const toggleItem = (id: string) => {
 const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interlude: slideTypes.interlude, countdown: slideTypes.countdown, scripture: slideTypes.bible, hymn: slideTypes.hymn, video: slideTypes.media, time: slideTypes.time }
 const libraryType = (item: PillarPreviewItem) => (item.kind === "slide" && item.slide.kind === "library" ? item.slide.type : undefined)
 const iconFor = (item: PillarPreviewItem) => {
+  if (item.kind === "restyleSlide" || item.kind === "moveSlide") return undefined
   if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
-  if (item.kind !== "slide" && item.kind !== "editSlide") return getIconBySlideType(slideTypes.song) ?? undefined
+  if (item.kind === "editSlide") return getIconBySlideType(normalizePillarEdit(item.slide).type) ?? undefined
+  if (item.kind !== "slide") return getIconBySlideType(slideTypes.song) ?? undefined
   return getIconBySlideType(libraryType(item) ?? SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
 }
 const SLIDE_ICONS = { text: "i-ph-text-aa", scripture: "i-ph-book-open", hymn: "i-ph-music-notes", video: "i-ph-video", time: "i-ph-clock", library: "i-ph-bookmark-simple", countdown: "i-ph-timer", interlude: "i-ph-flag-banner" } as const
 const songAction = (item: PillarPreviewItem): QuickAction => ({
-  icon: item.kind === "slide" || item.kind === "editSlide" ? SLIDE_ICONS[item.slide.kind] : "i-bx-music",
+  icon:
+    item.kind === "editSlide"
+      ? "i-ph-pencil-simple"
+      : item.kind === "slide"
+      ? SLIDE_ICONS[item.slide.kind]
+      : item.kind === "restyleSlide"
+        ? "i-ph-paint-brush"
+        : item.kind === "moveSlide"
+          ? "i-ph-arrows-down-up"
+          : "i-bx-music",
   action: "",
   ...describePreviewItem(item),
 })
+
+/** What else an edit changes besides the words shown above it, in one line. */
+const editSummary = (change: PillarSlideChange) => {
+  const parts: string[] = []
+  if (change.template) parts.push(`the “${change.templateName ?? "chosen"}” look`)
+  if (change.style) parts.push("a new text style")
+  if (change.background) parts.push(change.background.kind === "solid" ? "a solid background" : "a gradient background")
+  if (change.boxes) parts.push(`a new layout of ${change.boxes.length} text box${change.boxes.length === 1 ? "" : "es"}`)
+  if (change.addBoxes) parts.push(`${change.addBoxes.length} new text box${change.addBoxes.length === 1 ? "" : "es"}`)
+  if (change.autoLayout) parts.push("the automatic layout")
+  if (!parts.length) return "Only its words change."
+  return `Gets ${parts.length < 2 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`}.`
+}
 
 /** Splits text so each [unclear] word from a photo of notes can be highlighted. */
 const unclearParts = (text: string) =>

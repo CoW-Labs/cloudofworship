@@ -251,7 +251,7 @@ export default function useSlideCreation() {
     return tempSlide
   }
 
-  const createHymnSlide = (hymn: Hymn): Slide => {
+  const createHymnSlide = (hymn: Hymn, opts?: { silent?: boolean }): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.bible
     tempSlide.type = slideTypes.hymn
@@ -283,7 +283,7 @@ export default function useSlideCreation() {
       ? slideLayoutTypes.bible
       : slideLayoutTypes.full_text
     tempSlide.name = useSlideName(tempSlide)
-    usePosthogCapture("NEW_HYMN_SLIDE_CREATED")
+    if (!opts?.silent) usePosthogCapture("NEW_HYMN_SLIDE_CREATED")
     return tempSlide
   }
 

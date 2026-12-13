@@ -1,6 +1,6 @@
 <template>
   <div class="flex">
-    <UModal
+    <CowModal
       v-model="visible"
       :prevent-close="true"
       :ui="{
@@ -12,6 +12,7 @@
         overlay: { background: 'bg-gray-900/50 backdrop-blur-sm' },
       }"
       @close="activeSchedule ? emit('close') : null"
+      @escape="closeScheduleModal"
     >
       <AppSection
         heading="Create a schedule"
@@ -68,6 +69,21 @@
                   :disabled="!!creatingKey"
                   @click="createFromTemplate(preset)"
                 >
+                  <span
+                    class="absolute left-1.5 top-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 whitespace-nowrap rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white"
+                    :title="`${preset.slides.length} slides`"
+                  >
+                    <template v-if="preset.mood">
+                      <span class="truncate">{{ preset.mood }}</span>
+                      <span aria-hidden="true">·</span>
+                    </template>
+                    <UIcon
+                      name="i-lucide-layers"
+                      class="h-3 w-3 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span class="shrink-0">{{ preset.slides.length }}</span>
+                  </span>
                   <USkeleton
                     v-if="creatingKey === preset.key"
                     class="rounded-xl schedule-skeleton"
@@ -120,7 +136,7 @@
 
         </div>
       </AppSection>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 
@@ -130,7 +146,6 @@ import { useAuthStore } from "~/store/auth"
 import type { Schedule, ScheduleTemplate } from "~/types"
 import { appWideActions } from "~/utils/constants"
 import { scheduleTemplates } from "~/utils/scheduleTemplates"
-import { escapePriority } from "~/composables/useEscapeKey"
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -186,19 +201,6 @@ const closeScheduleModal = () => {
     })
   }
 }
-
-// `prevent-close` keeps a stray click on the overlay from dismissing the modal,
-// which also opts it out of Headless UI's own Escape handling — so wire Escape
-// up explicitly. It goes through `closeScheduleModal`, which still refuses to
-// close (and says why) until a schedule has been selected or created.
-useEscapeKey(
-  () => {
-    if (!visible.value) return false
-    closeScheduleModal()
-    return true
-  },
-  { priority: escapePriority.modal }
-)
 
 const openAllSchedules = () => {
   useGlobalEmit(appWideActions.newSchedulesList)

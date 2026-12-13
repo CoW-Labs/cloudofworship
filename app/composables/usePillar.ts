@@ -11,6 +11,9 @@ import {
   readPillarStream,
   slidesToAdd,
   slidesToEdit,
+  normalizePillarEdit,
+  slidesToMove,
+  slidesToRestyle,
   slidesToSwap,
   type PillarEvent,
   type PillarPhoto,
@@ -43,6 +46,10 @@ export type PillarAddSlidesRequest = {
   swaps?: ReturnType<typeof slidesToSwap>
   /** Text and interlude slides already in the schedule that should say something else. */
   edits?: ReturnType<typeof slidesToEdit>
+  /** Slides already in the schedule to give a template's look. */
+  restyles?: ReturnType<typeof slidesToRestyle>
+  /** Slides already in the schedule to move, with their pairs. */
+  moves?: ReturnType<typeof slidesToMove>
   done: (error?: unknown) => void
 }
 
@@ -138,6 +145,7 @@ export const usePillar = (
       case "ask":
         ask.value = { askId: event.askId, questions: event.questions }
         entries.value.push({ type: "ask", ask: ask.value })
+        usePosthogCapture("PILLAR_QUESTION_SHOWN", { questions: event.questions.length, kind: event.questions[0]?.kind })
         break
       case "preview":
         showPreview({ draftId: event.draftId, version: event.version, items: event.items })
@@ -264,27 +272,35 @@ export const usePillar = (
     if (!chatId.value || busy.value || starting.value) return
     entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
     usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
+    // Typing instead of tapping answers the question in words; the card closes.
+    if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
     await addToSchedule(await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) }))
   }
 
   /** Sends the buttons the user tapped. */
-  const answer = async (choices: Record<string, string>) => {
+  const answer = async (choices: Record<string, string>, method: "tap" | "button" = "button") => {
     if (!chatId.value || !ask.value || busy.value || starting.value) return
     const labels = ask.value.questions.map((question) => question.options.find((option) => option.id === choices[question.id])?.label)
     entries.value.push({ type: "message", role: "user", text: labels.filter(Boolean).join(" · ") })
     const { askId } = ask.value
-    usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length })
+    usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length, method })
     ask.value = null
     await addToSchedule(await stream({ answer: { askId, choices } }))
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
-  const addSlides = (slides: PillarAddSlidesRequest["slides"], swaps: PillarAddSlidesRequest["swaps"] = [], edits: PillarAddSlidesRequest["edits"] = []) =>
+  const addSlides = (
+    slides: PillarAddSlidesRequest["slides"],
+    swaps: PillarAddSlidesRequest["swaps"] = [],
+    edits: PillarAddSlidesRequest["edits"] = [],
+    restyles: PillarAddSlidesRequest["restyles"] = [],
+    moves: PillarAddSlidesRequest["moves"] = []
+  ) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, swaps, edits, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, edits, restyles, moves, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -359,13 +375,22 @@ export const usePillar = (
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      await addSlides(slidesToAdd(body), slidesToSwap(body), slidesToEdit(body))
+      const edits = slidesToEdit(body, draftId, version)
+      await addSlides(slidesToAdd(body), slidesToSwap(body), edits, slidesToRestyle(body), slidesToMove(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
       const outcome = describeFinish(done, navigator.onLine)
       if (done.status === "applied" || done.status === "slides_missing") {
-        usePosthogCapture("PILLAR_APPLY_COMPLETED", { slides: slideIds.length, edits: slidesToEdit(body).length, saved: done.status === "applied" })
+        const changes = edits.map(({ edit }) => normalizePillarEdit(edit))
+        usePosthogCapture("PILLAR_APPLY_COMPLETED", {
+          slides: slideIds.length,
+          edits: changes.length,
+          // Edits that changed how a slide looks or is laid out, not only its words.
+          restyled: changes.filter((edit) => edit.template || edit.style || edit.background || edit.boxes || edit.addBoxes || edit.autoLayout).length,
+          editTypes: [...new Set(changes.map((edit) => edit.type))],
+          saved: done.status === "applied",
+        })
       } else {
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: done.code ?? done.status ?? "finish_failed" })
       }

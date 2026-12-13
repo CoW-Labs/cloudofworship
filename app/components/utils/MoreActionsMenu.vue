@@ -17,8 +17,8 @@
         v-if="open"
         class="fixed inset-0 z-50"
         :class="{ 'pointer-events-none': suppressed }"
-        @click="close"
-        @contextmenu.prevent="close"
+        @click="!suppressed && close()"
+        @contextmenu.prevent="!suppressed && close()"
       />
       <Transition name="more-modal">
         <div
@@ -126,6 +126,9 @@ useEscapeKey(
 // Close instead of tracking scroll offsets — avoids the menu drifting out of
 // sync with its trigger when the (often virtualized) list underneath it scrolls.
 const handleScroll = () => {
+  // Closing unmounts the row's dialog, so a scroll while it is open (the
+  // modal's own scroll lock, a list re-layout) must not take it down.
+  if (suppressed.value) return
   close()
 }
 

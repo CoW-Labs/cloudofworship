@@ -271,9 +271,9 @@
              and reading a list. The one driving this output from their phone
              wears a badge here; that is the only place it is announced. -->
         <div
-          v-if="presenceUsers.length > 0"
+          v-if="presenceUsers.length > 0 || showPillar"
           class="online-users-ctn relative z-30 flex items-center gap-1"
-          :class="{ '-mr-5': !showPillar }"
+          :class="{ '-mr-5': presenceUsers.length > 0 }"
         >
           <!-- Each face sits on top of the one to its left, the same way the
                account avatar sits on top of the last face, so the whole row
@@ -284,7 +284,7 @@
               :key="onlineUser.userId"
               mode="click"
               class="relative transition-all duration-200 ease-out hover:z-50"
-              :style="{ zIndex: index + 1 }"
+              :style="{ zIndex: index + 1, order: (index + 1) * 2 }"
               :ui="{
                 trigger: 'flex',
                 ring: 'ring-0',
@@ -355,6 +355,30 @@
                 />
               </template>
             </UPopover>
+          <!-- PILLAR — a teammate, not a tool. It sits to the left of the most
+               recent person in the row (or alone when nobody else is here), so
+               the account avatar overlaps a person, never the assistant. -->
+            <div
+              v-if="showPillar"
+              class="relative flex"
+              :style="{ order: presenceUsers.length * 2 - 1, zIndex: presenceUsers.length }"
+            >
+            <CowTooltip
+              text="Pillar, your planning partner"
+              placement="bottom"
+            >
+              <button
+                type="button"
+                class="pillar-partner block h-8 w-8 shrink-0 rounded-full"
+                aria-haspopup="dialog"
+                aria-label="Open Pillar, your planning partner"
+                @click="openPillar"
+                @mouseenter="glanceAtPillar"
+              >
+                <PillarAvatar :src="pillarMascot" spark class="size-full" />
+              </button>
+            </CowTooltip>
+            </div>
           </div>
           <span
             v-if="onlineUsersExcludingSelf.length > MAX_VISIBLE_ONLINE_USERS"
@@ -363,27 +387,6 @@
             +{{ onlineUsersExcludingSelf.length - MAX_VISIBLE_ONLINE_USERS }}
           </span>
         </div>
-
-        <!-- PILLAR — a teammate, not a tool. It sits beside the account avatar
-             and is drawn as an avatar of its own: the mascot on a lilac face
-             inside a violet ring, with a small spark. The ring is what marks it
-             as the assistant rather than a person. -->
-        <CowTooltip
-          v-if="showPillar"
-          text="Pillar, your planning partner"
-          placement="bottom"
-        >
-          <button
-            type="button"
-            class="pillar-partner block h-8 w-8 shrink-0 rounded-full"
-            aria-haspopup="dialog"
-            aria-label="Open Pillar, your planning partner"
-            @click="openPillar"
-            @mouseenter="glanceAtPillar"
-          >
-            <PillarAvatar :src="pillarMascot" spark class="size-full" />
-          </button>
-        </CowTooltip>
 
         <!-- ACCOUNT PROFILE + MENU -->
         <!-- z-50, not z-30: the popover's panel is positioned inside this
