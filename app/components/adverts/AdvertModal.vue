@@ -1,6 +1,6 @@
 <template>
   <div class="flex">
-    <UModal
+    <CowModal
       v-model="visible"
       :ui="{
         // The advert is a single fixed-aspect image, so the panel tracks the
@@ -9,6 +9,7 @@
         base: 'w-[94vw] max-w-[700px] sm:w-auto sm:min-w-[700px] max-h-[88dvh] rounded-[24px] overflow-hidden',
       }"
       prevent-close
+      @escape="visible = false"
     >
       <button
         class="bg-primary-500 absolute p-1 text-white rounded-full top-2 right-2 z-10"
@@ -28,13 +29,12 @@
           :src="activeAdvert?.image"
         />
       </a>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { Advert } from "~/types"
-import { escapePriority } from "~/composables/useEscapeKey"
 
 const props = defineProps<{
   activeAdvert: Advert | null
@@ -49,18 +49,6 @@ const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit("update:modelValue", value),
 })
-
-// `prevent-close` stops an accidental overlay click from dismissing the advert,
-// but that also opts the modal out of Headless UI's Escape handling — Escape
-// should still dismiss it.
-useEscapeKey(
-  () => {
-    if (!visible.value) return false
-    visible.value = false
-    return true
-  },
-  { priority: escapePriority.modal }
-)
 
 // A link saved without a scheme ("example.com/offer") is read as a path on this
 // app, so the click lands on a page of ours instead of the advertiser's.

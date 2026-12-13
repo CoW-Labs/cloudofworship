@@ -27,7 +27,8 @@
       </UButton>
     </UTooltip>
 
-    <UModal
+    <CowModal
+      v-slot="{ isTop }"
       v-model="isOpen"
       :ui="{
         rounded: 'rounded-2xl',
@@ -40,6 +41,7 @@
     >
       <div
         class="confirm-dialog rounded-2xl bg-white dark:bg-[#171d2b] border border-white/80 dark:border-[#202838] overflow-hidden p-6"
+        @keydown.enter="onEnter($event, isTop)"
       >
         <h4 class="text-lg font-semibold text-gray-900 dark:text-white">
           {{ header }}
@@ -54,13 +56,13 @@
           <CowButton
             :variant="isDestructive ? 'danger' : 'primary'"
             size="md"
-            @click="handleYesAction"
+            @click="isTop && handleYesAction()"
           >
             {{ actionLabel }}
           </CowButton>
         </div>
       </div>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 
@@ -105,6 +107,16 @@ const isDestructive = computed(() => {
 const actionLabel = computed(() =>
   props.header !== "Sign out" ? props.header?.split(" ")[0] : props.header
 )
+
+// Cancel is the first focusable control. Destructive actions require the
+// operator to activate the confirmation button explicitly.
+const onEnter = (event: KeyboardEvent, isTop: boolean) => {
+  if (!isOpen.value || !isTop || isDestructive.value || event.defaultPrevented || event.isComposing || event.repeat) return
+  const target = event.target
+  if (!(target instanceof Element) || target.closest("button, a, textarea, input, select, [contenteditable]")) return
+  event.preventDefault()
+  handleYesAction()
+}
 
 const handleYesAction = () => {
   emit("confirm")

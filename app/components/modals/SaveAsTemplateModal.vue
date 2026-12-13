@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     v-model="isOpen"
     :ui="{
       rounded: 'rounded-2xl',
@@ -120,7 +120,7 @@
         </div>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

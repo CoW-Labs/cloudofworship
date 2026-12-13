@@ -1,6 +1,6 @@
 <template>
   <div class="flex">
-    <UModal v-model="visible">
+    <CowModal v-model="visible">
       <UCard
         :ui="{
           ring: '',
@@ -39,7 +39,7 @@
           </ul>
         </div>
       </UCard>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 

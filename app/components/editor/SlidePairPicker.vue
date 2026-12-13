@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     v-model="isOpen"
     :ui="{
       base: 'w-[94vw] max-w-[480px] sm:w-auto sm:min-w-[480px] max-h-[88dvh] flex flex-col',
@@ -81,7 +81,7 @@
         </div>
       </div>
     </AppSection>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

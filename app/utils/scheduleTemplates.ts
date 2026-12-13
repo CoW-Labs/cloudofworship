@@ -58,56 +58,73 @@ const blessedAssuranceSong: Song = {
   ],
 }
 
+const unsplash = (id: string, w = 400) =>
+  `https://images.unsplash.com/${id}?q=80&w=${w}`
+
 /**
- * The three schedule starter templates surfaced in ScheduleModal. Each is a
- * themed sequence of slide seeds resolved into real slides at apply-time.
+ * Schedule starter templates surfaced in ScheduleModal. Each is a themed order
+ * of service: slide seeds resolved into real slides at apply-time, with
+ * interludes for the quiet moments and a slide look (a starter slide template
+ * key) for the verses, songs and notices.
  */
 export const scheduleTemplates: ScheduleTemplate[] = [
   {
     key: "regular-sunday",
     label: "Regular Sunday",
-    description: "A full order of service for a typical Sunday worship gathering",
-    image:
-      "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=600",
+    description:
+      "A full order of service, from the doors opening to the benediction",
+    mood: "Everyday",
+    image: unsplash("photo-1470225620780-dba8ba36b745"),
+    looks: { scripture: "glow-verse", song: "glow-verse" },
     slides: [
       {
-        type: "text",
-        heading: "Welcome",
-        subtitle: "We're glad you're here — let's worship together",
+        type: "interlude",
+        heading: "Welcome home",
+        subtitle: "We'll begin shortly",
+        variant: "gathering",
       },
       { type: "countdown", time: "00:05:00", label: "Service starts in" },
       {
-        type: "bible",
-        ref: bibleRef("Psalms", 100, "1-2"),
+        type: "text",
+        heading: "Welcome",
+        subtitle: "We're glad you're here. Let's worship together.",
+        look: "welcome",
       },
+      { type: "bible", ref: bibleRef("Psalms", 100, "1-2") },
       { type: "song", song: comeThouFountSong },
+      { type: "song-setlist", songs: [blessedAssuranceSong, comeThouFountSong] },
       {
-        type: "song-setlist",
-        songs: [blessedAssuranceSong, comeThouFountSong],
+        type: "text",
+        heading: "Let us pray",
+        subtitle: "Bow your heart before the Lord",
+        look: "prayer",
       },
       {
         type: "text",
         heading: "Announcements",
-        body: "Midweek service — Wednesday 6:00 PM\nNew members' class — Sunday after service\nStay connected: follow us online",
+        body: "Midweek service, Wednesday 6:00 PM\nNew members' class after service\nStay connected: follow us online",
+        look: "announce",
       },
       {
-        type: "text",
-        heading: "Tithes & Offering",
+        type: "interlude",
+        heading: "Tithes & offering",
         subtitle: "Worship the Lord with your giving",
+        variant: "selah",
       },
       { type: "bible", ref: bibleRef("2 Corinthians", 9, 7) },
       {
         type: "text",
         heading: "The Word",
         subtitle: "Open your heart to today's message",
+        look: "point",
       },
       { type: "hymn", number: "410" }, // Doxology
       { type: "bible", ref: bibleRef("Numbers", 6, "24-26") },
       {
-        type: "media",
-        mediaType: "image",
-        url: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?q=80&w=1740",
-        name: "Worship background",
+        type: "interlude",
+        heading: "See you soon",
+        subtitle: "Stay a while, say hello",
+        variant: "fellowship",
       },
     ],
   },
@@ -115,9 +132,16 @@ export const scheduleTemplates: ScheduleTemplate[] = [
     key: "communion",
     label: "Communion Service",
     description: "A reflective order of service centered on the Lord's Supper",
-    image:
-      "https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=600",
+    mood: "Reflective",
+    image: unsplash("photo-1509440159596-0249088772ff"),
+    looks: { scripture: "quiet-night", song: "quiet-night", text: "quiet-night" },
     slides: [
+      {
+        type: "interlude",
+        heading: "The Table of the Lord",
+        subtitle: "Come with a thankful heart",
+        variant: "still-waters",
+      },
       {
         type: "text",
         heading: "Communion Service",
@@ -140,13 +164,13 @@ export const scheduleTemplates: ScheduleTemplate[] = [
         heading: "The Cup",
         subtitle: "This cup is the new covenant in my blood",
       },
-      { type: "hymn", number: "556" }, // Amazing Grace
       {
-        type: "media",
-        mediaType: "image",
-        url: "https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=1740",
-        name: "Communion background",
+        type: "interlude",
+        heading: "Selah",
+        subtitle: "Be still and remember",
+        variant: "selah",
       },
+      { type: "hymn", number: "556" }, // Amazing Grace
       { type: "bible", ref: bibleRef("Numbers", 6, "24-26") },
     ],
   },
@@ -154,13 +178,20 @@ export const scheduleTemplates: ScheduleTemplate[] = [
     key: "christmas",
     label: "Christmas Schedule",
     description: "A joyful celebration of the birth of Christ",
-    image:
-      "https://images.unsplash.com/photo-1512389142860-9c449e58a543?q=80&w=600",
+    mood: "Seasonal",
+    image: unsplash("photo-1512389142860-9c449e58a543"),
+    looks: {
+      scripture: "glow-verse",
+      song: "christmas-lights",
+      text: "christmas-lights",
+    },
     slides: [
       {
-        type: "text",
+        type: "interlude",
         heading: "Merry Christmas",
         subtitle: "Unto us a Child is born",
+        variant: "christmas",
+        theme: "christmas",
       },
       { type: "countdown", time: "00:10:00", label: "Celebration begins in" },
       { type: "bible", ref: bibleRef("Luke", 2, "8-14") },
@@ -172,13 +203,164 @@ export const scheduleTemplates: ScheduleTemplate[] = [
       },
       { type: "bible", ref: bibleRef("John", 3, "16-17") },
       { type: "hymn", number: "305" }, // Joy to the World
-      {
-        type: "media",
-        mediaType: "image",
-        url: "https://images.unsplash.com/photo-1512389142860-9c449e58a543?q=80&w=1740",
-        name: "Nativity background",
-      },
       { type: "bible", ref: bibleRef("Isaiah", 9, 6) },
+      {
+        type: "interlude",
+        heading: "Merry Christmas",
+        subtitle: "Go in joy and peace",
+        variant: "christmas",
+        theme: "christmas",
+      },
+    ],
+  },
+  {
+    key: "easter",
+    label: "Easter Sunday",
+    description: "He is risen. A bright, hopeful service built around the empty tomb",
+    mood: "Seasonal",
+    image: unsplash("photo-1457301353672-324d6d14f471"),
+    looks: { scripture: "sunrise", song: "sunrise", text: "sunrise" },
+    slides: [
+      {
+        type: "interlude",
+        heading: "He is risen",
+        subtitle: "We'll begin shortly",
+        variant: "open-heavens",
+        theme: "sunrise",
+      },
+      { type: "countdown", time: "00:05:00", label: "Service starts in" },
+      {
+        type: "text",
+        heading: "He is risen!",
+        subtitle: "He is risen indeed!",
+        look: "risen",
+      },
+      { type: "bible", ref: bibleRef("Matthew", 28, "5-6") },
+      { type: "hymn", number: "993" }, // Christ the Lord Is Risen Today
+      { type: "song", song: blessedAssuranceSong },
+      { type: "bible", ref: bibleRef("1 Corinthians", 15, "55-57") },
+      {
+        type: "text",
+        heading: "The Word",
+        subtitle: "The tomb is empty",
+        look: "point",
+      },
+      {
+        type: "interlude",
+        heading: "Happy Easter",
+        subtitle: "Christ is alive",
+        variant: "jubilee",
+        theme: "sunrise",
+      },
+    ],
+  },
+  {
+    key: "youth-night",
+    label: "Youth Night",
+    description: "Loud, bright and short. Songs, a talk and a prayer",
+    mood: "Lively",
+    image: unsplash("photo-1529156069898-49953e39b3ac"),
+    looks: { scripture: "celebration", song: "celebration", text: "celebration" },
+    slides: [
+      {
+        type: "interlude",
+        heading: "Youth night",
+        subtitle: "Grab a seat, we're starting soon",
+        variant: "rolling-stone",
+        theme: "deep-water",
+      },
+      { type: "countdown", time: "00:05:00", label: "Starting in" },
+      { type: "song-setlist", songs: [blessedAssuranceSong, comeThouFountSong] },
+      {
+        type: "text",
+        heading: "This week",
+        body: "Game night, Friday 7:00 PM\nBring a friend\nSnacks on us",
+        look: "announce",
+      },
+      {
+        type: "text",
+        heading: "Tonight's word",
+        subtitle: "Let's open it together",
+        look: "point",
+      },
+      { type: "bible", ref: bibleRef("1 Timothy", 4, 12) },
+      {
+        type: "text",
+        heading: "Let us pray",
+        subtitle: "Say it to Him, in your own words",
+        look: "prayer",
+      },
+      {
+        type: "interlude",
+        heading: "See you next week",
+        subtitle: "Bring somebody",
+        variant: "fellowship",
+        theme: "deep-water",
+      },
+    ],
+  },
+  {
+    key: "baptism",
+    label: "Baptism Service",
+    description: "Celebrate new life, with room for each person's name",
+    mood: "Celebration",
+    image: unsplash("photo-1507692049790-de58290a4334"),
+    looks: { scripture: "warm-paper", song: "warm-paper" },
+    slides: [
+      {
+        type: "interlude",
+        heading: "Baptism Sunday",
+        subtitle: "A new life begins today",
+        variant: "still-waters",
+        theme: "deep-water",
+      },
+      { type: "bible", ref: bibleRef("Romans", 6, "3-4") },
+      { type: "hymn", number: "556" }, // Amazing Grace
+      {
+        type: "text",
+        heading: "Baptized today",
+        subtitle: "Add their name here",
+        look: "name-bar",
+      },
+      { type: "bible", ref: bibleRef("Matthew", 28, "19-20") },
+      {
+        type: "interlude",
+        heading: "Welcome to the family",
+        subtitle: "Rejoice with them",
+        variant: "jubilee",
+      },
+    ],
+  },
+  {
+    key: "watch-night",
+    label: "Watch Night",
+    description: "See the old year out in prayer and welcome the new in thanksgiving",
+    mood: "Seasonal",
+    image: unsplash("photo-1467810563316-b5476525c0f9"),
+    looks: { scripture: "quiet-night", song: "quiet-night", text: "quiet-night" },
+    slides: [
+      {
+        type: "interlude",
+        heading: "Watch Night",
+        subtitle: "Giving thanks for the year",
+        variant: "still-waters",
+      },
+      { type: "bible", ref: bibleRef("Lamentations", 3, "22-23") },
+      { type: "song", song: comeThouFountSong },
+      {
+        type: "text",
+        heading: "Let us pray",
+        subtitle: "Thank Him for the year behind us",
+        look: "prayer",
+      },
+      { type: "countdown", time: "00:05:00", label: "A new year in" },
+      { type: "bible", ref: bibleRef("Isaiah", 43, 19) },
+      {
+        type: "interlude",
+        heading: "Happy New Year",
+        subtitle: "His mercies are new every morning",
+        variant: "jubilee",
+      },
     ],
   },
 ]

@@ -1,4 +1,5 @@
 import { useAppStore } from "~/store/app"
+import { timeSlideLabelHtml } from "~/utils/slideContentHtml"
 import type {
   Countdown,
   Hymn,
@@ -99,12 +100,7 @@ const useSlideContent = (
       ]
     case slideTypes.time:
       data = data as TimeSlideData
-      return [
-        "",
-        data?.label
-          ? `<p class="countdown-label" style="line-height: 1;">${data.label}</p>`
-          : "",
-      ]
+      return ["", timeSlideLabelHtml(data?.label)]
     // The slide draws itself from `data`. These plain-text contents are what
     // search, the stage display and anything else reading `contents` sees.
     case slideTypes.interlude: {

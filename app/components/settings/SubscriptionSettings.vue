@@ -379,7 +379,7 @@
     </div>
 
     <!-- Cancel Confirmation Modal -->
-    <UModal
+    <CowModal
       v-model="showCancelConfirm"
       :ui="{
         rounded: 'rounded-2xl',
@@ -421,7 +421,7 @@
           </CowButton>
         </div>
       </div>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 

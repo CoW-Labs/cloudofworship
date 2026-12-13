@@ -1,6 +1,6 @@
 <template>
   <div class="flex">
-    <UModal
+    <CowModal
       v-model="visible"
       :ui="{
         rounded: 'rounded-2xl',
@@ -68,7 +68,7 @@
           </div>
         </div>
       </div>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 

@@ -5,7 +5,9 @@ import {
   DEFAULT_INTERLUDE_VARIANT,
   customizeInterludeVariant,
   getInterludeVariant,
+  interludeVariants,
 } from "./engine"
+import { getInterludeTheme } from "./themes"
 
 export const defaultInterludeData = (): Omit<InterludeSlideData, "id"> => ({
   variant: DEFAULT_INTERLUDE_VARIANT,
@@ -17,6 +19,26 @@ export const defaultInterludeData = (): Omit<InterludeSlideData, "id"> => ({
   tone: "mix",
   size: 1,
   speed: 1,
+})
+
+/**
+ * An interlude Pillar proposed: its words, and the look it picked to fit the
+ * service. A look the app doesn't have falls back to CoW Original, so an old
+ * or mistaken id never leaves a blank slide.
+ */
+export const pillarInterludeData = (spec: {
+  heading: string
+  subtitle?: string
+  variant?: string
+  theme?: string
+}): Omit<InterludeSlideData, "id"> => ({
+  ...defaultInterludeData(),
+  heading: spec.heading,
+  subtitle: spec.subtitle ?? "",
+  variant: interludeVariants.some((variant) => variant.id === spec.variant)
+    ? (spec.variant as string)
+    : DEFAULT_INTERLUDE_VARIANT,
+  themeId: getInterludeTheme(spec.theme) ? (spec.theme as string) : null,
 })
 
 /** The slide's variant with its colours and tone applied. */
