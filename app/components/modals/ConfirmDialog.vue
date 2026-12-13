@@ -27,7 +27,7 @@
       </UButton>
     </UTooltip>
 
-    <UModal
+    <CowModal
       v-model="isOpen"
       :ui="{
         rounded: 'rounded-2xl',
@@ -60,7 +60,7 @@
           </CowButton>
         </div>
       </div>
-    </UModal>
+    </CowModal>
   </div>
 </template>
 

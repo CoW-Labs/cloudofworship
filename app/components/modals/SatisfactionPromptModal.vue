@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     v-model="visible"
     prevent-close
     :ui="{
@@ -87,7 +87,7 @@
         </template>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

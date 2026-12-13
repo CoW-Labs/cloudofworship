@@ -1,6 +1,6 @@
 <template>
   <div class="flex">
-    <UModal
+    <CowModal
       v-model="visible"
       :ui="{
         width: 'w-full sm:max-w-[1040px]',
@@ -265,7 +265,7 @@
           </div>
         </div>
       </div>
-    </UModal>
+    </CowModal>
 
     <!-- Payment Success Modal -->
     <PaymentSuccessModal

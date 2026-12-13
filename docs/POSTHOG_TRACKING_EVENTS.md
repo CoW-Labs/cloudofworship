@@ -148,6 +148,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `OPEN_SETTINGS_MODAL` | - | Settings panel opened | ✅ Exists |
+| `SETTINGS_TAB_SWITCHED` | `page`, `from` | Tab changed inside the open settings modal (also fires when a search result opens another tab) | ✅ Exists |
+| `SETTINGS_SEARCH_RESULT_SELECTED` | `tab`, `kind` (`tab` \| `section` \| `setting`), `position`, `resultCount` | A settings search result picked (click or Enter); the modal opens that tab and flashes the setting | ✅ Exists |
+| `SETTINGS_SEARCH_NO_RESULTS` | `queryLength` | Settings search left with no matches (fires on blur, once per query; the query text is not sent) | ✅ Exists |
 | `KEEP_CAMERA_ON_CHANGED` | `on` | "Keep camera on" performance setting toggled | ✅ Exists |
 | `PERFORMANCE_SETTINGS_OPENED` | `lite` | Performance tab opened; `lite` is whether Lite mode was already on | ✅ Exists |
 | `LITE_MODE_CHANGED` | `on` | "Lite mode" switched on or off (sets reduce effects, still preview video and 720p cameras together) | ✅ Exists |
@@ -302,11 +305,13 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_NEW_CHAT_STARTED` | - | User starts a new chat with the New chat button | ✅ Added |
 | `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
 | `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
-| `PILLAR_QUESTION_ANSWERED` | `questions` | User answers Pillar's follow-up question | ✅ Added |
+| `PILLAR_QUESTION_SHOWN` | `questions`, `kind` (the first question's kind, such as `choice` or `duplicate`) | Pillar shows a question card. Compare with `_ANSWERED` and `_SKIPPED` to see cards left unanswered | ✅ Added |
+| `PILLAR_QUESTION_ANSWERED` | `questions`, `method` (`tap` when a one-question card sent on the tap, `button` for Send answer) | User answers Pillar's follow-up question | ✅ Added |
+| `PILLAR_QUESTION_SKIPPED` | `questions` | User typed a message while a question card was open, so the card closed unanswered | ✅ Added |
 | `PILLAR_REPLY_FAILED` | `reason` | A reply failed, was interrupted or couldn't be reached | ✅ Added |
 | `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
 | `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
-| `PILLAR_APPLY_COMPLETED` | `slides`, `edits`, `saved` | The slides are in the schedule. `edits` counts existing slides whose words Pillar changed. `saved` is false while they are still uploading | ✅ Added |
+| `PILLAR_APPLY_COMPLETED` | `slides`, `edits`, `restyled`, `editTypes`, `saved` | The slides are in the schedule. `edits` counts existing slides Pillar changed; `restyled` how many of those got a new template, style, background or layout; `editTypes` the kinds of slide edited (`text`, `bible`, `song`…). `saved` is false while they are still uploading | ✅ Added |
 | `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |

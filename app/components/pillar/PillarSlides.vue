@@ -45,7 +45,7 @@ import { computed, ref, watch } from "vue"
 import type { Slide } from "~/types"
 import { useAppStore } from "~/store/app"
 import { countdownTime, escapeHtml, previewSlidesFor, slideTitle, textSlideHtml } from "~/utils/pillar"
-import { defaultInterludeData } from "~/utils/interlude/slide"
+import { pillarInterludeData } from "~/utils/interlude/slide"
 import { slideLayoutTypes } from "~/utils/constants"
 import type { PillarPreviewItem } from "~/utils/pillar"
 
@@ -76,7 +76,7 @@ const buildSpecSlide = (item: PillarPreviewItem): Slide | null => {
     return createCountdownSlide({ id: "preview", time, timeLeft: time, content: escapeHtml(spec.label) } as any, { silent: true })
   }
   if (spec.kind === "interlude") {
-    return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" }, { silent: true })
+    return createInterludeSlide(pillarInterludeData(spec), { silent: true })
   }
   return null
 }

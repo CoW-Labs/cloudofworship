@@ -2,7 +2,7 @@
   <button v-if="deferred && current" type="button" class="fixed bottom-4 right-4 z-50 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-lg" @click="deferred = false">
     Resolve slide conflicts ({{ conflicts.length }})
   </button>
-  <UModal
+  <CowModal
     :model-value="!!current && !deferred"
     prevent-close
     :ui="{
@@ -85,7 +85,7 @@
         </CowButton>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

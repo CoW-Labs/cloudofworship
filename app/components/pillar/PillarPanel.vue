@@ -148,7 +148,7 @@
                         :selected="choices[question.id] === option.id"
                         :class="{ 'bg-primary-100 dark:bg-[var(--ds-brand-soft)]': choices[question.id] === option.id }"
                         compact
-                        @select="choices[question.id] = option.id"
+                        @select="choose(question.id, option.id)"
                       >
                         <template v-if="choices[question.id] === option.id" #actions>
                           <UIcon name="i-ph-check" class="pillar-pop-in size-4 text-primary-700 dark:text-[var(--ds-brand-text)]" aria-hidden="true" />
@@ -157,11 +157,11 @@
                     </div>
                   </fieldset>
                   <button
-                    v-if="ask?.askId === entry.ask.askId"
+                    v-if="ask?.askId === entry.ask.askId && entry.ask.questions.length > 1"
                     type="button"
                     class="pillar-press min-h-10 rounded-full bg-[var(--ds-brand)] px-4 text-sm font-semibold text-[var(--ds-ink-on-brand)] hover:enabled:bg-[var(--ds-brand-hover)] disabled:bg-neutral-200 disabled:text-neutral-600 dark:disabled:bg-[var(--ds-surface-raised)] dark:disabled:text-[var(--ds-ink-muted)]"
                     :disabled="!allAnswered || busy || starting"
-                    @click="sendAnswer"
+                    @click="sendAnswer()"
                   >
                     Send answer
                   </button>
@@ -873,9 +873,19 @@ const onEnter = (event: KeyboardEvent) => {
   sendMessage()
 }
 
-const sendAnswer = () => {
-  void answer({ ...choices.value })
+const sendAnswer = (method: "tap" | "button" = "button") => {
+  void answer({ ...choices.value }, method)
   void jumpToLatest()
+}
+
+/**
+ * Picks an option. A card with one question sends on the tap: with a Send
+ * button as well, people picked an option and waited for Pillar to go on
+ * (six chats on 2 Dec 2026 stopped at that card).
+ */
+const choose = (questionId: string, optionId: string) => {
+  choices.value[questionId] = optionId
+  if (ask.value?.questions.length === 1 && !busy.value && !starting.value) sendAnswer("tap")
 }
 
 const applyChanges = () => {

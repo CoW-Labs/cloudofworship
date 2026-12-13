@@ -216,7 +216,7 @@ import useSlideUploadProgress, {
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { reportSongSearchPick } from "~/composables/useSongSearchLog"
 import type { PillarAddSlidesRequest } from "~/composables/usePillar"
-import { defaultInterludeData, withInterludeData } from "~/utils/interlude/slide"
+import { pillarInterludeData, withInterludeData } from "~/utils/interlude/slide"
 import type { BackgroundUploadEvent } from "~/composables/useBackgroundUpload"
 import { slideBackgroundKey } from "~/composables/useBackgroundUploadState"
 import {
@@ -232,6 +232,12 @@ import {
   textSlideHtml,
   withTemplateLook,
   movedOrder,
+  normalizePillarEdit,
+  pillarBackground,
+  pillarEditFingerprint,
+  pillarStylePatch,
+  pillarTextBoxes,
+  type PillarContentEdit,
   type SlideToMove,
   type SlideToRestyle,
   type PillarSlideSpec,
@@ -266,6 +272,7 @@ import type {
   ExtendedFileT,
   PresentationObject,
   SongSetlistItem,
+  TimeSlideData,
 } from "~/types"
 import {
   isSessionMediaUrl,
@@ -2085,7 +2092,7 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       return copy
     }
     case "interlude":
-      return createInterludeSlide({ ...defaultInterludeData(), heading: spec.heading, subtitle: spec.subtitle ?? "" })
+      return createInterludeSlide(pillarInterludeData(spec))
   }
 }
 
@@ -2131,39 +2138,106 @@ const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
   })
 }
 
-const buildPillarEdit = (existing: Slide, edit: SlideToEdit["edit"]): Slide => {
-  if (edit.kind === "text" && existing.type === slideTypes.text) {
+/** A slide's content changed the way Pillar drafted it, by the slide's kind. */
+const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Promise<Slide> => {
+  if (content.kind === "text" && slide.type === slideTypes.text) {
+    return { ...slide, contents: pillarTextEditContents(slide, content), name: slide.customName ? slide.name : slideTitle(content) }
+  }
+  if (content.kind === "interlude" && slide.type === slideTypes.interlude && slide.data) {
+    const current = slide.data as InterludeSlideData
+    const looks = pillarInterludeData({
+      heading: content.heading ?? current.heading,
+      subtitle: content.subtitle ?? current.subtitle,
+      variant: content.variant ?? current.variant,
+      theme: content.theme ?? current.themeId ?? undefined,
+    })
+    const data = { ...current, heading: looks.heading, subtitle: looks.subtitle, variant: looks.variant, themeId: content.theme ? looks.themeId : current.themeId }
+    const rebuilt = withInterludeData(slide, data)
+    return slide.customName ? { ...rebuilt, name: slide.name } : rebuilt
+  }
+  if (content.kind === "scripture" && slide.type === slideTypes.bible) {
+    const ref = content.ref ?? (slide.data as Scripture | undefined)?.labelShortFormat
+    if (!ref) throw new PillarApplyError(`Pillar needs the passage to change “${slide.name}”. Ask it with the reference.`, "scripture_unavailable")
+    const version = content.version ?? slide.slideStyle?.bibleVersion
+    const scripture = await useScripture(ref, version)
+    if (!scripture) {
+      const shown = version || appStore.currentState.settings.defaultBibleVersion || "KJV"
+      throw new PillarApplyError(`Couldn't load ${content.label ?? slide.title ?? "that passage"} from ${shown}. Check your Bible version in Settings, then select Try again.`, "scripture_unavailable")
+    }
+    const updated = updateBibleSlideFromScripture(slide, scripture)
+    const withVersion = content.version ? { ...updated, slideStyle: { ...updated.slideStyle, bibleVersion: content.version } } : updated
+    return slide.customName ? { ...withVersion, name: slide.name } : withVersion
+  }
+  if (content.kind === "countdown" && slide.type === slideTypes.countdown) {
+    const current = (slide.data ?? {}) as Countdown
+    const time = content.minutes ? countdownTime(content.minutes) : current.time
+    const data = { ...current, time, timeLeft: content.minutes ? time : current.timeLeft, content: content.label !== undefined ? escapeHtml(content.label) : current.content } as Countdown
+    const next = { ...slide, data }
+    return { ...next, contents: useSlideContent(next, data), name: slide.customName ? slide.name : `${time?.replace("00:", "")}` }
+  }
+  if (content.kind === "time" && slide.type === slideTypes.time) {
+    const data = { ...((slide.data ?? {}) as TimeSlideData), label: content.label }
+    const next = { ...slide, data }
+    return { ...next, contents: useSlideContent(next, data) }
+  }
+  if (content.kind === "hymn" && slide.type === slideTypes.hymn) {
+    const hymn = await useHymn(content.number)
+    if (!hymn) throw new PillarApplyError(`Couldn't load hymn ${content.number}, “${content.title}”. The hymnal may still be downloading. Select Try again in a moment.`, "hymn_unavailable")
+    const built = createHymnSlide(hymn, { silent: true })
     return {
-      ...existing,
-      contents: pillarTextEditContents(existing, edit),
-      name: existing.customName ? existing.name : slideTitle(edit),
+      ...slide,
+      songId: built.songId,
+      hasChorus: built.hasChorus,
+      title: built.title,
+      hymnVerseIndex: built.hymnVerseIndex,
+      hymnSubVerseIndex: built.hymnSubVerseIndex,
+      hymnSubVerseTotal: built.hymnSubVerseTotal,
+      data: built.data,
+      contents: built.contents,
+      name: slide.customName ? slide.name : built.name,
+      slideStyle: { ...slide.slideStyle, fontSize: built.slideStyle?.fontSize },
     }
   }
-  if (edit.kind === "interlude" && existing.type === slideTypes.interlude && existing.data) {
-    const current = existing.data as InterludeSlideData
-    const data = {
-      ...current,
-      heading: edit.heading ?? current.heading,
-      subtitle: edit.subtitle ?? current.subtitle,
-    }
-    const rebuilt = withInterludeData(existing, data)
-    return existing.customName ? { ...rebuilt, name: existing.name } : rebuilt
-  }
-  throw new PillarApplyError(`“${existing.name}” has changed since Pillar drafted this edit.`, "slide_changed")
+  throw new PillarApplyError(`“${slide.name}” has changed since Pillar drafted this edit.`, "slide_changed")
 }
 
-const pillarEditMatches = (expected: Slide, actual?: Slide | null) => {
-  if (!actual || actual.type !== expected.type || actual.name !== expected.name) return false
-  if (expected.type === slideTypes.interlude) {
-    const words = expected.data as InterludeSlideData
-    const saved = actual.data as InterludeSlideData | undefined
-    return saved?.heading === words.heading && saved?.subtitle === words.subtitle
+/**
+ * Builds a slide with Pillar's change, in the order the editor would make it:
+ * a template's look first, then the words, then style, background and boxes
+ * on top. Nothing is saved here.
+ */
+const buildPillarEdit = async (existing: Slide, edit: SlideToEdit["edit"], templates: Map<string, Template>): Promise<Slide> => {
+  const change = normalizePillarEdit(edit)
+  if (change.type !== existing.type) throw new PillarApplyError(`“${existing.name}” has changed since Pillar drafted this edit.`, "slide_changed")
+  let slide = existing
+  if (change.template) {
+    const template = templates.get(change.template)
+    const looked = template && applyLook(slide, template)
+    if (!looked) throw new PillarApplyError(`The “${change.templateName ?? "chosen"}” template can't restyle “${existing.name}”.`, "template_unavailable")
+    slide = looked
   }
-  return (
-    expected.contents.length === actual.contents?.length &&
-    expected.contents.every((html, slot) => html === actual.contents[slot])
-  )
+  if (change.content) slide = await pillarContentEdit(slide, change.content)
+  if (change.style) slide = { ...slide, slideStyle: { ...slide.slideStyle, ...pillarStylePatch(change.style) } }
+  if (change.background) slide = pillarBackground(slide, change.background)
+  if (change.autoLayout) {
+    const { textBoxes: _boxes, ...style } = slide.slideStyle ?? {}
+    slide = { ...slide, slideStyle: style }
+  }
+  if (change.boxes) slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes: pillarTextBoxes(slide, change.boxes, "replace") } }
+  if (change.addBoxes) slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes: pillarTextBoxes(slide, change.addBoxes, "add") } }
+  return slide
 }
+
+/** The templates Pillar's edits name, loaded once and checked before anything changes. */
+const pillarEditTemplates = async (edits: SlideToEdit[]) => {
+  const templates = new Map<string, Template>()
+  if (!edits.some(({ edit }) => normalizePillarEdit(edit).template)) return templates
+  for (const template of await pillarTemplates()) templates.set(template._id, template)
+  return templates
+}
+
+const pillarEditMatches = (expected: Slide, actual?: Slide | null) =>
+  !!actual && pillarEditFingerprint(expected) === pillarEditFingerprint(actual)
 
 const getPillarEditTarget = (slideId: string) => {
   const slide = appStore.activeScheduleSlides.find((item) => item.id === slideId)
@@ -2173,9 +2247,9 @@ const getPillarEditTarget = (slideId: string) => {
   return { slide, serverId: slide._id }
 }
 
-const editPillarSlide = async ({ slideId, edit }: SlideToEdit) => {
+const editPillarSlide = async ({ slideId, edit }: SlideToEdit, templates: Map<string, Template>) => {
   const { slide, serverId } = getPillarEditTarget(slideId)
-  const updated = buildPillarEdit(slide, edit)
+  const updated = await buildPillarEdit(slide, edit, templates)
   const churchId = authStore.user?.churchId
   if (!churchId) throw new PillarApplyError("Sign in again to save Pillar's edits.", "auth_required")
 
@@ -2257,7 +2331,8 @@ const movePillarSlide = ({ slideId, position }: SlideToMove) => {
 
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
   try {
-    for (const { slideId, edit } of edits) buildPillarEdit(getPillarEditTarget(slideId).slide, edit)
+    const editTemplates = await pillarEditTemplates(edits)
+    for (const { slideId, edit } of edits) await buildPillarEdit(getPillarEditTarget(slideId).slide, edit, editTemplates)
     const templates = await checkPillarRestyles(restyles)
     for (const { slideId } of moves) {
       if (!appStore.activeSlidesById.get(slideId)) throw new PillarApplyError("A slide Pillar was asked to move is no longer in the schedule.", "slide_missing")
@@ -2273,7 +2348,7 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], e
       },
     })
     for (const swap of swaps) await swapPillarSong(swap)
-    for (const edit of edits) await editPillarSlide(edit)
+    for (const edit of edits) await editPillarSlide(edit, editTemplates)
     for (const restyle of restyles) restylePillarSlide(restyle, templates)
     for (const move of moves) movePillarSlide(move)
     await uploadOfflineSlides()

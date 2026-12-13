@@ -7,7 +7,13 @@ import {
   completeWhenSaved,
   describeFinish,
   describePreviewItem,
+  describeEditParts,
   createEventStreamReader,
+  normalizePillarEdit,
+  pillarBackground,
+  pillarEditFingerprint,
+  pillarStylePatch,
+  pillarTextBoxes,
   finishReply,
   insertionIndex,
   libraryCopy,
@@ -697,5 +703,63 @@ describe("restyling and moving slides in the schedule", () => {
     expect(movedOrder(order, "lower", { at: "start" }, ["cam", "lower"])).toEqual(["cam", "lower", "a", "b", "c"])
     // An anchor deleted since goes to the end, as with new slides.
     expect(movedOrder(order, "a", { after: "gone" }, [])).toEqual(["b", "cam", "lower", "c", "a"])
+  })
+})
+
+describe("Pillar edits to any slide", () => {
+  const base = (over: Partial<Slide> = {}) =>
+    ({ id: "s1", index: 0, name: "Welcome", type: slideTypes.text, layout: slideLayoutTypes.heading_sub, userId: "u", churchId: "c", scheduleId: "sc", contents: ["<h1>Hi</h1>", "<p>Body</p>"], ...over }) as Slide
+
+  it("reads an old words-only edit as a change", () => {
+    expect(normalizePillarEdit({ kind: "text", body: "Hi" })).toEqual({ type: "text", content: { kind: "text", body: "Hi" } })
+    expect(normalizePillarEdit({ type: "bible", style: { bold: true } })).toEqual({ type: "bible", style: { bold: true } })
+  })
+
+  it("names what an edit changes on its card", () => {
+    expect(describeEditParts({ kind: "text", body: "Hi" })).toBe("Change the words")
+    expect(describeEditParts({ type: "text", content: { kind: "text", body: "a" }, template: "t", templateName: "Glow", background: { kind: "solid", color: "#000000" } })).toBe("Change the words, “Glow” look and background")
+    expect(describeEditParts({ type: "bible", content: { kind: "scripture", ref: "43:3:16", label: "John 3:16" } })).toBe("Change the passage")
+  })
+
+  it("turns a style change into the slide's own style fields, dropping what the app can't use", () => {
+    expect(pillarStylePatch({ alignment: "left", sizePercent: 300, textColor: "#ffffff", uppercase: true, bold: false, font: "Comic Sans" })).toEqual({
+      alignment: "left",
+      fontSizePercent: 250,
+      textColor: "#ffffff",
+      lettercase: "uppercase",
+      textBold: false,
+    })
+  })
+
+  it("sets a solid or gradient background and drops the template motion that belonged to the old one", () => {
+    const slide = base({ backgroundType: "image", background: "x.jpg", backgroundImageKey: "k", slideStyle: { designedBackground: true, backgroundMotion: "drift" as any, bold: true } as any })
+    expect(pillarBackground(slide, { kind: "solid", color: "#112233" })).toMatchObject({ backgroundType: "solid", background: "#112233", backgroundImageKey: null, slideStyle: { bold: true } })
+    expect(pillarBackground(slide, { kind: "solid", color: "#112233" }).slideStyle).not.toHaveProperty("backgroundMotion")
+    expect(pillarBackground(slide, { kind: "gradient", colors: ["#000000", "#4b2c83"] }).background).toBe("linear-gradient(135deg, #000000, #4b2c83)")
+    expect(() => pillarBackground(slide, { kind: "solid", color: "red" })).toThrow(/background colour/)
+  })
+
+  it("adds a box on top of an automatic layout, keeping the slide's own words in place", () => {
+    const boxes = pillarTextBoxes(base(), [{ text: "Service at 9", x: 0.1, y: 0.85, w: 0.8, h: 0.1, sizePercent: 60 }], "add", () => "new")
+    expect(boxes.map((box) => box.source)).toEqual([0, 1, "custom"])
+    expect(boxes[2]).toMatchObject({ id: "new", html: "<p>Service at 9</p>", fontSizePercent: 60, z: 3 })
+  })
+
+  it("rearranges existing boxes by id and keeps them on the slide", () => {
+    const slide = base({ slideStyle: { textBoxes: [{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.2, source: 0 }, { id: "b2", x: 0, y: 0.3, w: 0.5, h: 0.5, source: 1 }] } })
+    const boxes = pillarTextBoxes(slide, [{ box: "b2", x: 0.7, w: 0.5 }, { box: "b1", alignment: "right" }], "replace")
+    expect(boxes).toEqual([
+      { id: "b2", x: 0.5, y: 0.3, w: 0.5, h: 0.5, z: 1, source: 1 },
+      { id: "b1", x: 0, y: 0, w: 0.5, h: 0.2, z: 2, source: 0, alignment: "right" },
+    ])
+    expect(() => pillarTextBoxes(slide, [{ box: "gone" }], "replace")).toThrow(/no text box gone/)
+    expect(() => pillarTextBoxes(base({ type: slideTypes.interlude, layout: slideLayoutTypes.interlude }), [{ text: "a", x: 0, y: 0, w: 0.2, h: 0.2 }], "add")).toThrow(/no free layout/)
+  })
+
+  it("sees a saved copy as matching only when everything the edit touched is the same", () => {
+    const slide = base({ slideStyle: { textColor: "#ffffff", alignment: "left" } })
+    expect(pillarEditFingerprint(slide)).toBe(pillarEditFingerprint({ ...slide, slideStyle: { alignment: "left", textColor: "#ffffff", font: undefined } }))
+    expect(pillarEditFingerprint(slide)).not.toBe(pillarEditFingerprint({ ...slide, background: "#000000" }))
+    expect(pillarEditFingerprint(slide)).not.toBe(pillarEditFingerprint({ ...slide, contents: ["", "x"] }))
   })
 })

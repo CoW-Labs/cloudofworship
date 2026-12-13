@@ -11,6 +11,7 @@ import {
   readPillarStream,
   slidesToAdd,
   slidesToEdit,
+  normalizePillarEdit,
   slidesToMove,
   slidesToRestyle,
   slidesToSwap,
@@ -144,6 +145,7 @@ export const usePillar = (
       case "ask":
         ask.value = { askId: event.askId, questions: event.questions }
         entries.value.push({ type: "ask", ask: ask.value })
+        usePosthogCapture("PILLAR_QUESTION_SHOWN", { questions: event.questions.length, kind: event.questions[0]?.kind })
         break
       case "preview":
         showPreview({ draftId: event.draftId, version: event.version, items: event.items })
@@ -270,17 +272,19 @@ export const usePillar = (
     if (!chatId.value || busy.value || starting.value) return
     entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
     usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
+    // Typing instead of tapping answers the question in words; the card closes.
+    if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
     await addToSchedule(await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) }))
   }
 
   /** Sends the buttons the user tapped. */
-  const answer = async (choices: Record<string, string>) => {
+  const answer = async (choices: Record<string, string>, method: "tap" | "button" = "button") => {
     if (!chatId.value || !ask.value || busy.value || starting.value) return
     const labels = ask.value.questions.map((question) => question.options.find((option) => option.id === choices[question.id])?.label)
     entries.value.push({ type: "message", role: "user", text: labels.filter(Boolean).join(" · ") })
     const { askId } = ask.value
-    usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length })
+    usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length, method })
     ask.value = null
     await addToSchedule(await stream({ answer: { askId, choices } }))
   }
@@ -377,7 +381,15 @@ export const usePillar = (
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
       const outcome = describeFinish(done, navigator.onLine)
       if (done.status === "applied" || done.status === "slides_missing") {
-        usePosthogCapture("PILLAR_APPLY_COMPLETED", { slides: slideIds.length, edits: slidesToEdit(body).length, saved: done.status === "applied" })
+        const edits = slidesToEdit(body).map(({ edit }) => normalizePillarEdit(edit))
+        usePosthogCapture("PILLAR_APPLY_COMPLETED", {
+          slides: slideIds.length,
+          edits: edits.length,
+          // Edits that changed how a slide looks or is laid out, not only its words.
+          restyled: edits.filter((edit) => edit.template || edit.style || edit.background || edit.boxes || edit.addBoxes || edit.autoLayout).length,
+          editTypes: [...new Set(edits.map((edit) => edit.type))],
+          saved: done.status === "applied",
+        })
       } else {
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: done.code ?? done.status ?? "finish_failed" })
       }

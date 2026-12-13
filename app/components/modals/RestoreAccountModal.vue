@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     v-model="visible"
     :ui="{
       width: 'sm:max-w-[420px]',
@@ -89,7 +89,7 @@
         </div>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">

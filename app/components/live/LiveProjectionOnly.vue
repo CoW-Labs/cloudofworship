@@ -396,7 +396,7 @@
              transparent UModal around one rounded card. The stage is a 16:9 box
              sized from the window's height as well as its width, so the whole
              card always fits and the modal never scrolls. -->
-        <UModal
+        <CowModal
           v-model="isLargePreviewOpen"
           :ui="{
             rounded: 'rounded-2xl',
@@ -452,7 +452,7 @@
               </div>
             </div>
           </div>
-        </UModal>
+        </CowModal>
       </template>
       <template v-if="!hideGlobalLayers">
         <AlertView :size="fullScreen ? '' : 'sm'" />

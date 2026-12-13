@@ -3,9 +3,9 @@
 // becomes an attachment, pairing Apply's songs with their reserved slides,
 // working out where each slide goes, and finishing Apply once the slides
 // have reached the server.
-import type { Slide, Song } from "~/types"
-import { slideLayoutTypes } from "~/utils/constants"
-import { textBoxesOf } from "~/utils/textBoxes"
+import type { Slide, SlideStyle, Song, TextBox, TransitionType } from "~/types"
+import { appFonts, backgroundTypes, slideLayoutTypes, slideTypes } from "~/utils/constants"
+import { boxId, clampBox, roundBox, supportsTextBoxes, textBoxesOf, textToHtml } from "~/utils/textBoxes"
 
 /** A paste longer than this becomes an attachment chip instead of message text. */
 export const PASTE_ATTACHMENT_THRESHOLD = 500
@@ -137,7 +137,7 @@ export type PillarSlideSpec =
   | { kind: "time"; label?: string }
   | { kind: "library"; slideId: string; name: string; type: string }
   | { kind: "countdown"; minutes: number; label: string }
-  | { kind: "interlude"; heading: string; subtitle?: string }
+  | { kind: "interlude"; heading: string; subtitle?: string; variant?: string; theme?: string }
 
 type PlacedLabel = PillarPosition & { label: string }
 
@@ -151,10 +151,238 @@ export type PillarPreviewItem =
   | { opId: string; kind: "restyleSlide"; slideId: string; slideName: string; template: string; templateName: string }
   | { opId: string; kind: "moveSlide"; slideId: string; slideName: string; position: PlacedLabel }
 
-/** New words for a text slide (replacing all of them) or an interlude (what is left out stays). */
-export type PillarSlideEdit =
+/** New words or content for a slide already in the schedule, by its kind. What is left out stays. */
+export type PillarContentEdit =
   | { kind: "text"; heading?: string; body?: string }
-  | { kind: "interlude"; heading?: string; subtitle?: string }
+  | { kind: "interlude"; heading?: string; subtitle?: string; variant?: string; theme?: string }
+  | { kind: "scripture"; ref?: string; label?: string; version?: string }
+  | { kind: "countdown"; minutes?: number; label?: string }
+  | { kind: "time"; label: string }
+  | { kind: "hymn"; number: string; title: string }
+
+/** How a slide's text looks. Each is optional; what is left out stays. */
+export type PillarStyleEdit = {
+  alignment?: "left" | "center" | "right"
+  font?: string
+  sizePercent?: number
+  textColor?: string
+  bold?: boolean
+  outlined?: boolean
+  linesBackground?: boolean
+  uppercase?: boolean
+  lineSpacing?: "single" | "normal" | "double"
+  brightness?: number
+  blur?: number
+  transition?: TransitionType
+}
+
+export type PillarBackgroundEdit = { kind: "solid"; color: string } | { kind: "gradient"; colors: string[]; angle?: number }
+
+/** One free-layout box: an existing box by id, one of the slide's text slots, or its own words. */
+export type PillarBoxEdit = {
+  box?: string
+  slot?: number
+  text?: string
+  x?: number
+  y?: number
+  w?: number
+  h?: number
+  sizePercent?: number
+  alignment?: "left" | "center" | "right"
+  color?: string
+  bold?: boolean
+  italic?: boolean
+  uppercase?: boolean
+  outlined?: boolean
+  linesBackground?: boolean
+  font?: string
+}
+
+/**
+ * A change to a slide already in the schedule: its content, a template's look
+ * (applied first), its style, background and free-layout boxes. `type` is the
+ * slide's own type when Pillar drafted it.
+ */
+export type PillarSlideChange = {
+  type: string
+  content?: PillarContentEdit
+  template?: string
+  templateName?: string
+  style?: PillarStyleEdit
+  background?: PillarBackgroundEdit
+  boxes?: PillarBoxEdit[]
+  addBoxes?: PillarBoxEdit[]
+  autoLayout?: true
+}
+
+/** Edits drafted before every kind of slide could be changed carried only new words. */
+type LegacySlideEdit = { kind: "text"; heading?: string; body?: string } | { kind: "interlude"; heading?: string; subtitle?: string }
+
+export type PillarSlideEdit = PillarSlideChange | LegacySlideEdit
+
+/** Any edit, old or new, as a change. */
+export function normalizePillarEdit(edit: PillarSlideEdit): PillarSlideChange {
+  return "kind" in edit ? { type: edit.kind, content: edit } : edit
+}
+
+/** What an edit changes, in a few words, for its card. */
+export function describeEditParts(edit: PillarSlideEdit): string {
+  const change = normalizePillarEdit(edit)
+  const parts: string[] = []
+  if (change.content) parts.push(change.content.kind === "scripture" ? "passage" : change.content.kind === "hymn" ? "hymn" : "words")
+  if (change.template) parts.push(`“${change.templateName ?? "template"}” look`)
+  if (change.style) parts.push("text style")
+  if (change.background) parts.push("background")
+  if (change.boxes || change.addBoxes || change.autoLayout) parts.push("layout")
+  const joined = parts.length < 2 ? (parts[0] ?? "slide") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`
+  return `Change the ${joined}`
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+
+/** A style change as the slide's own style fields. */
+export function pillarStylePatch(style: PillarStyleEdit): Partial<SlideStyle> {
+  const patch: Partial<SlideStyle> = {}
+  if (style.alignment) patch.alignment = style.alignment
+  if (style.font && appFonts.includes(style.font)) patch.font = style.font
+  if (style.sizePercent !== undefined) patch.fontSizePercent = Math.max(40, Math.min(250, Math.round(style.sizePercent)))
+  if (style.textColor && HEX.test(style.textColor)) patch.textColor = style.textColor
+  if (style.bold !== undefined) patch.textBold = style.bold
+  if (style.outlined !== undefined) patch.textOutlined = style.outlined
+  if (style.linesBackground !== undefined) patch.textLinesBackground = style.linesBackground
+  if (style.uppercase !== undefined) patch.lettercase = style.uppercase ? "uppercase" : ""
+  if (style.lineSpacing) patch.lineSpacing = style.lineSpacing
+  if (style.brightness !== undefined) patch.brightness = Math.max(0, Math.min(100, style.brightness))
+  if (style.blur !== undefined) patch.blur = Math.max(0, Math.min(20, style.blur))
+  if (style.transition) patch.transition = style.transition
+  return patch
+}
+
+/**
+ * A background change as the slide's background fields. A template's own
+ * background motion goes with the background it belonged to.
+ */
+export function pillarBackground(slide: Slide, background: PillarBackgroundEdit): Slide {
+  const colors = background.kind === "solid" ? [background.color] : background.colors
+  if (!colors.length || !colors.every((color) => HEX.test(color))) {
+    throw new PillarApplyError("Pillar gave a background colour the app can't use.", "invalid_background")
+  }
+  const { backgroundMotion: _motion, backgroundMotionBase: _base, designedBackground: _designed, transparentBackground: _clear, ...style } = slide.slideStyle ?? {}
+  return {
+    ...slide,
+    backgroundType: background.kind === "solid" ? backgroundTypes.solid : backgroundTypes.gradient,
+    background: background.kind === "solid" ? background.color : `linear-gradient(${background.angle ?? 135}deg, ${colors.join(", ")})`,
+    backgroundVideoKey: null,
+    backgroundImageKey: null,
+    slideStyle: style,
+  }
+}
+
+/**
+ * Where an automatic layout puts each text slot, for a slide that has no boxes
+ * yet: only slots with words. Close to what the layout draws, so adding a box
+ * to an automatic slide keeps its words roughly where they were.
+ */
+export function layoutBoxes(slide: Slide): TextBox[] {
+  const has = (slot: number) => !!slide.contents?.[slot]?.replace(/<[^>]*>/g, "").trim()
+  const frames: Record<string, [number, number, number, number, number][]> = {
+    [slideLayoutTypes.full_text]: [[1, 0.08, 0.1, 0.84, 0.8]],
+    [slideLayoutTypes.heading_sub]: [[0, 0.08, 0.12, 0.84, 0.24], [1, 0.08, 0.4, 0.84, 0.48]],
+    [slideLayoutTypes.two_column]: [[0, 0.05, 0.1, 0.43, 0.8], [1, 0.52, 0.1, 0.43, 0.8]],
+    [slideLayoutTypes.bible]: [[0, 0.08, 0.1, 0.84, 0.62], [1, 0.08, 0.76, 0.84, 0.12]],
+    [slideLayoutTypes.countdown]: [[1, 0.1, 0.14, 0.8, 0.16], [2, 0.1, 0.34, 0.8, 0.4]],
+    [slideLayoutTypes.time]: [[1, 0.1, 0.14, 0.8, 0.16], [2, 0.1, 0.34, 0.8, 0.4]],
+  }
+  return (frames[slide.layout] ?? [])
+    .filter(([slot]) => has(slot) || slide.layout === slideLayoutTypes.countdown || slide.layout === slideLayoutTypes.time)
+    .map(([slot, x, y, w, h], index) => ({ id: `slot-${slot}`, x, y, w, h, z: index + 1, source: slot }))
+}
+
+const MAX_PILLAR_BOXES = 12
+
+const boxLook = (edit: PillarBoxEdit): Partial<TextBox> => {
+  const look: Partial<TextBox> = {}
+  if (edit.sizePercent !== undefined) look.fontSizePercent = Math.max(40, Math.min(250, Math.round(edit.sizePercent)))
+  if (edit.alignment) look.alignment = edit.alignment
+  if (edit.color && HEX.test(edit.color)) look.color = edit.color
+  for (const key of ["bold", "italic", "uppercase", "outlined", "linesBackground"] as const) {
+    if (edit[key] !== undefined) look[key] = edit[key]
+  }
+  if (edit.font && appFonts.includes(edit.font)) look.font = edit.font
+  return look
+}
+
+const placeOf = (edit: PillarBoxEdit, from?: TextBox) => ({
+  x: edit.x ?? from?.x ?? 0.1,
+  y: edit.y ?? from?.y ?? 0.1,
+  w: edit.w ?? from?.w ?? 0.8,
+  h: edit.h ?? from?.h ?? 0.2,
+})
+
+/**
+ * Builds the slide's free layout from Pillar's boxes. `replace` sets the whole
+ * layout in the order given; `add` puts the new boxes on top of what is there
+ * (the automatic layout's slots, if the slide has no boxes yet).
+ */
+export function pillarTextBoxes(slide: Slide, edits: PillarBoxEdit[], mode: "replace" | "add", newId: () => string = boxId): TextBox[] {
+  if (!supportsTextBoxes(slide)) {
+    throw new PillarApplyError(`“${slide.name}” has no free layout, so Pillar can't change its text boxes.`, "unsupported_text_layout")
+  }
+  const current = slide.slideStyle?.textBoxes?.length ? slide.slideStyle.textBoxes : layoutBoxes(slide)
+  const slots = slide.contents?.length ?? 0
+  const build = (edit: PillarBoxEdit, z: number): TextBox => {
+    let box: TextBox
+    if (edit.box !== undefined) {
+      const from = current.find((candidate) => candidate.id === edit.box)
+      if (!from) throw new PillarApplyError(`“${slide.name}” has no text box ${edit.box}. Ask Pillar to read the slide again.`, "box_missing")
+      box = { ...from, ...placeOf(edit, from) }
+    } else if (edit.slot !== undefined) {
+      if (edit.slot >= Math.max(slots, 3)) throw new PillarApplyError(`“${slide.name}” has no text slot ${edit.slot}.`, "box_missing")
+      box = { id: newId(), source: edit.slot, ...placeOf(edit) }
+    } else {
+      box = { id: newId(), source: "custom", html: textToHtml(edit.text ?? ""), ...placeOf(edit) }
+    }
+    return roundBox(clampBox({ ...box, ...boxLook(edit), z }))
+  }
+  const boxes =
+    mode === "replace"
+      ? edits.map((edit, index) => build(edit, index + 1))
+      : [...current, ...edits.map((edit, index) => build(edit, current.reduce((top, box) => Math.max(top, box.z ?? 0), 0) + index + 1))]
+  if (boxes.length > MAX_PILLAR_BOXES) throw new PillarApplyError(`A slide can hold up to ${MAX_PILLAR_BOXES} text boxes.`, "too_many_boxes")
+  return boxes
+}
+
+/**
+ * The parts of a slide a Pillar edit can change, for checking the saved copy
+ * shows the edit. Key order is fixed, so equal slides give equal strings.
+ */
+export function pillarEditFingerprint(slide?: Partial<Slide> | null): string {
+  if (!slide) return ""
+  const data = (slide.data ?? {}) as Record<string, unknown>
+  return JSON.stringify([
+    slide.type,
+    slide.name,
+    slide.title ?? null,
+    slide.songId ?? null,
+    slide.contents ?? [],
+    slide.background ?? null,
+    slide.backgroundType ?? null,
+    slide.type === slideTypes.interlude ? [data.heading, data.subtitle, data.variant, data.themeId ?? null] : null,
+    sortedJson(slide.slideStyle ?? {}),
+  ])
+}
+
+const sortedJson = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sortedJson)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.keys(value as Record<string, unknown>)
+            .filter((key) => (value as Record<string, unknown>)[key] !== undefined)
+            .sort()
+            .map((key) => [key, sortedJson((value as Record<string, unknown>)[key])])
+        )
+      : value
 
 export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?: string; partial?: boolean; isNew?: boolean }
 
@@ -162,7 +390,7 @@ export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?
 export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
-  if (item.kind === "editSlide") return { name: item.slideName, desc: "Change the words" }
+  if (item.kind === "editSlide") return { name: item.slideName, desc: describeEditParts(item.slide) }
   if (item.kind === "restyleSlide") return { name: item.slideName, desc: `New look · “${item.templateName}”` }
   if (item.kind === "moveSlide") return { name: item.slideName, desc: `Move · ${item.position.label}` }
   if (item.kind === "slide") {

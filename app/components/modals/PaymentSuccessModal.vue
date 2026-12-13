@@ -1,5 +1,5 @@
 <template>
-  <UModal
+  <CowModal
     v-model="isOpen"
     :ui="{
       width: 'sm:max-w-[560px]',
@@ -11,6 +11,7 @@
       overlay: { background: 'bg-gray-950/70 backdrop-blur-sm' },
     }"
     prevent-close
+    @escape="dismiss"
   >
     <div class="success-modal">
       <div class="success-glow" aria-hidden="true" />
@@ -117,13 +118,12 @@
         </button>
       </div>
     </div>
-  </UModal>
+  </CowModal>
 </template>
 
 <script setup lang="ts">
 import "~~/design-system/tokens.css"
 import "~~/design-system/components.css"
-import { escapePriority } from "~/composables/useEscapeKey"
 
 const props = defineProps<{
   modelValue: boolean
@@ -155,18 +155,11 @@ const features = [
   "Priority support",
 ]
 
-// `prevent-close` keeps a stray overlay click from dismissing the confirmation,
-// which also opts it out of Headless UI's Escape handling — Escape should still
-// dismiss it.
-useEscapeKey(
-  () => {
-    if (!isOpen.value) return false
-    isOpen.value = false
-    emit("close")
-    return true
-  },
-  { priority: escapePriority.modal }
-)
+// Escape dismisses it even though `prevent-close` ignores overlay clicks.
+const dismiss = () => {
+  isOpen.value = false
+  emit("close")
+}
 
 // Confetti animation
 const triggerConfetti = () => {
