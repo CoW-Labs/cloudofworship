@@ -375,19 +375,20 @@ export const usePillar = (
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
-      await addSlides(slidesToAdd(body), slidesToSwap(body), slidesToEdit(body), slidesToRestyle(body), slidesToMove(body))
+      const edits = slidesToEdit(body, draftId, version)
+      await addSlides(slidesToAdd(body), slidesToSwap(body), edits, slidesToRestyle(body), slidesToMove(body))
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
       const outcome = describeFinish(done, navigator.onLine)
       if (done.status === "applied" || done.status === "slides_missing") {
-        const edits = slidesToEdit(body).map(({ edit }) => normalizePillarEdit(edit))
+        const changes = edits.map(({ edit }) => normalizePillarEdit(edit))
         usePosthogCapture("PILLAR_APPLY_COMPLETED", {
           slides: slideIds.length,
-          edits: edits.length,
+          edits: changes.length,
           // Edits that changed how a slide looks or is laid out, not only its words.
-          restyled: edits.filter((edit) => edit.template || edit.style || edit.background || edit.boxes || edit.addBoxes || edit.autoLayout).length,
-          editTypes: [...new Set(edits.map((edit) => edit.type))],
+          restyled: changes.filter((edit) => edit.template || edit.style || edit.background || edit.boxes || edit.addBoxes || edit.autoLayout).length,
+          editTypes: [...new Set(changes.map((edit) => edit.type))],
           saved: done.status === "applied",
         })
       } else {

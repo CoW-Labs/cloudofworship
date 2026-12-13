@@ -745,6 +745,13 @@ describe("Pillar edits to any slide", () => {
     expect(boxes[2]).toMatchObject({ id: "new", html: "<p>Service at 9</p>", fontSizePercent: 60, z: 3 })
   })
 
+  it("gives a copy of an existing box its own ID", () => {
+    const slide = base({ slideStyle: { textBoxes: [{ id: "original", x: 0, y: 0, w: 0.5, h: 0.2, source: 0 }] } })
+    const boxes = pillarTextBoxes(slide, [{ box: "original", y: 0.5 }], "add", (index) => `pillar-draft-1-${index}`)
+    expect(boxes.map(({ id }) => id)).toEqual(["original", "pillar-draft-1-0"])
+    expect(boxes[1]).toMatchObject({ source: 0, y: 0.5 })
+  })
+
   it("rearranges existing boxes by id and keeps them on the slide", () => {
     const slide = base({ slideStyle: { textBoxes: [{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.2, source: 0 }, { id: "b2", x: 0, y: 0.3, w: 0.5, h: 0.5, source: 1 }] } })
     const boxes = pillarTextBoxes(slide, [{ box: "b2", x: 0.7, w: 0.5 }, { box: "b1", alignment: "right" }], "replace")
@@ -761,5 +768,11 @@ describe("Pillar edits to any slide", () => {
     expect(pillarEditFingerprint(slide)).toBe(pillarEditFingerprint({ ...slide, slideStyle: { alignment: "left", textColor: "#ffffff", font: undefined } }))
     expect(pillarEditFingerprint(slide)).not.toBe(pillarEditFingerprint({ ...slide, background: "#000000" }))
     expect(pillarEditFingerprint(slide)).not.toBe(pillarEditFingerprint({ ...slide, contents: ["", "x"] }))
+  })
+
+  it("distinguishes countdown durations even if their displayed times match", () => {
+    const slide = { type: slideTypes.countdown, contents: ["", "Ready", "02:00"], data: { time: "00:05:00", timeLeft: "00:02:00" } } as Slide
+    const edited = { ...slide, data: { ...slide.data, time: "00:02:00" } }
+    expect(pillarEditFingerprint(slide)).not.toBe(pillarEditFingerprint(edited))
   })
 })

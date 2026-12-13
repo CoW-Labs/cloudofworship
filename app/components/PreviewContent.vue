@@ -2171,7 +2171,13 @@ const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Prom
   if (content.kind === "countdown" && slide.type === slideTypes.countdown) {
     const current = (slide.data ?? {}) as Countdown
     const time = content.minutes ? countdownTime(content.minutes) : current.time
-    const data = { ...current, time, timeLeft: content.minutes ? time : current.timeLeft, content: content.label !== undefined ? escapeHtml(content.label) : current.content } as Countdown
+    const data = {
+      ...current,
+      time,
+      timeLeft: content.minutes ? time : current.timeLeft,
+      remainingMs: content.minutes ? undefined : current.remainingMs,
+      content: content.label !== undefined ? escapeHtml(content.label) : current.content,
+    }
     const next = { ...slide, data }
     return { ...next, contents: useSlideContent(next, data), name: slide.customName ? slide.name : `${time?.replace("00:", "")}` }
   }
@@ -2206,10 +2212,15 @@ const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Prom
  * a template's look first, then the words, then style, background and boxes
  * on top. Nothing is saved here.
  */
-const buildPillarEdit = async (existing: Slide, edit: SlideToEdit["edit"], templates: Map<string, Template>): Promise<Slide> => {
+const buildPillarEdit = async (existing: Slide, { edit, boxIdPrefix }: SlideToEdit, templates: Map<string, Template>): Promise<Slide> => {
   const change = normalizePillarEdit(edit)
   if (change.type !== existing.type) throw new PillarApplyError(`“${existing.name}” has changed since Pillar drafted this edit.`, "slide_changed")
   let slide = existing
+  if (change.addBoxes && slide.slideStyle?.textBoxes?.some((box) => box.id.startsWith(boxIdPrefix))) {
+    // Rebuild the boxes owned by this draft if the slide saved on a previous attempt.
+    const textBoxes = slide.slideStyle.textBoxes.filter((box) => !box.id.startsWith(boxIdPrefix))
+    slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes } }
+  }
   if (change.template) {
     const template = templates.get(change.template)
     const looked = template && applyLook(slide, template)
@@ -2224,7 +2235,10 @@ const buildPillarEdit = async (existing: Slide, edit: SlideToEdit["edit"], templ
     slide = { ...slide, slideStyle: style }
   }
   if (change.boxes) slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes: pillarTextBoxes(slide, change.boxes, "replace") } }
-  if (change.addBoxes) slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes: pillarTextBoxes(slide, change.addBoxes, "add") } }
+  if (change.addBoxes) {
+    const textBoxes = pillarTextBoxes(slide, change.addBoxes, "add", (index) => `${boxIdPrefix}${index}`)
+    slide = { ...slide, slideStyle: { ...slide.slideStyle, textBoxes } }
+  }
   return slide
 }
 
@@ -2247,9 +2261,8 @@ const getPillarEditTarget = (slideId: string) => {
   return { slide, serverId: slide._id }
 }
 
-const editPillarSlide = async ({ slideId, edit }: SlideToEdit, templates: Map<string, Template>) => {
-  const { slide, serverId } = getPillarEditTarget(slideId)
-  const updated = await buildPillarEdit(slide, edit, templates)
+const savePillarSlideVersion = async (slide: Slide, updated: Slide, serverId: string) => {
+  const slideId = slide.id
   const churchId = authStore.user?.churchId
   if (!churchId) throw new PillarApplyError("Sign in again to save Pillar's edits.", "auth_required")
 
@@ -2293,6 +2306,12 @@ const editPillarSlide = async ({ slideId, edit }: SlideToEdit, templates: Map<st
   throw new PillarApplyError(`Pillar couldn't confirm the edit to “${slide.name}” was saved. Select Try again.`, "slide_not_saved")
 }
 
+const editPillarSlide = async (edit: SlideToEdit, templates: Map<string, Template>) => {
+  const { slide, serverId } = getPillarEditTarget(edit.slideId)
+  const updated = await buildPillarEdit(slide, edit, templates)
+  await savePillarSlideVersion(slide, updated, serverId)
+}
+
 /**
  * Checks Pillar's new looks before anything changes: each slide is still
  * there, and its template exists and can style it. Gives back the templates.
@@ -2302,41 +2321,59 @@ const checkPillarRestyles = async (restyles: SlideToRestyle[]) => {
   if (!restyles.length) return templates
   for (const template of await pillarTemplates()) templates.set(template._id, template)
   for (const { slideId, template, templateName } of restyles) {
-    const slide = appStore.activeSlidesById.get(slideId)
-    if (!slide) throw new PillarApplyError("A slide Pillar was asked to restyle is no longer in the schedule.", "slide_missing")
+    const { slide } = getPillarEditTarget(slideId)
     const found = templates.get(template)
     if (!found || !applyLook(slide, found)) throw new PillarApplyError(`The “${templateName}” template can't restyle “${slide.name}”.`, "template_unavailable")
   }
   return templates
 }
 
-/** Gives a slide a template's look, as the Slide Templates panel does: the same path as any edit. */
-const restylePillarSlide = ({ slideId, template }: SlideToRestyle, templates: Map<string, Template>) => {
-  const slide = appStore.activeSlidesById.get(slideId)
-  const restyled = slide && applyLook(slide, templates.get(template)!)
-  if (restyled) onUpdateInactiveSlide(restyled)
+/** Saves and confirms the new template look just like any other Pillar edit. */
+const restylePillarSlide = async ({ slideId, template, templateName }: SlideToRestyle, templates: Map<string, Template>) => {
+  const { slide, serverId } = getPillarEditTarget(slideId)
+  const found = templates.get(template)
+  const restyled = found && applyLook(slide, found)
+  if (!restyled) throw new PillarApplyError(`The “${templateName}” template can't restyle “${slide.name}”.`, "template_unavailable")
+  await savePillarSlideVersion(slide, restyled, serverId)
 }
 
-/** Moves a slide, and the rest of its pair, the way a drag does: saved, and sent to teammates. */
-const movePillarSlide = ({ slideId, position }: SlideToMove) => {
+/** Saves one final slide order, including any moved pairs, before telling teammates. */
+const savePillarMoves = async (moves: SlideToMove[], scheduleId: string | undefined) => {
+  if (!moves.length) return
+  if (!scheduleId || appStore.currentState.activeSchedule?._id !== scheduleId) {
+    throw new PillarApplyError("Open the original schedule, then try the Pillar draft again.", "schedule_changed")
+  }
   const current = slides.value
-  if (!current.some((slide) => slide.id === slideId)) return
-  const order = movedOrder(current.map((slide) => slide.id), slideId, position, appStore.pairForSlide(slideId)?.slideIds ?? [])
-  const byId = new Map(current.map((slide) => [slide.id, slide] as const))
-  const ordered = order.map((id, index) => ({ ...byId.get(id)!, index }))
-  appStore.replaceScheduleActiveSlides(ordered)
-  useGlobalEmit(appWideActions.batchUpdateSlides, ordered)
+  const initialOrder = current.map((slide) => slide.id)
+  let order = initialOrder
+  for (const { slideId, position } of moves) {
+    getPillarEditTarget(slideId)
+    const pair = appStore.pairForSlide(slideId)?.slideIds ?? []
+    order = movedOrder(order, slideId, position, pair)
+  }
+  const positions = new Map(order.map((id, index) => [id, index]))
+  try {
+    await batchUpdateSlides(current.map((slide) => ({ _id: slide._id, index: positions.get(slide.id)! })), { required: true, scheduleId })
+  } catch {
+    throw new PillarApplyError("Pillar couldn't save the new slide order. Select Try again.", "slide_order_not_saved")
+  }
+  const latest = slides.value
+  // Keep any slide edits made while saving, and let newer reorders take precedence.
+  if (appStore.currentState.activeSchedule?._id !== scheduleId ||
+    latest.length !== initialOrder.length ||
+    latest.some((slide, index) => slide.id !== initialOrder[index])) return
+  const byId = new Map(latest.map((slide) => [slide.id, slide] as const))
+  appStore.replaceScheduleActiveSlides(order.map((id, index) => ({ ...byId.get(id)!, index })))
   void broadcastSlideUpdate("reorder-slides", { slideOrder: order, reorderedByName: authStore.user?.fullname || "Anonymous" })
 }
 
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
+  const scheduleId = appStore.currentState.activeSchedule?._id
   try {
     const editTemplates = await pillarEditTemplates(edits)
-    for (const { slideId, edit } of edits) await buildPillarEdit(getPillarEditTarget(slideId).slide, edit, editTemplates)
+    for (const edit of edits) await buildPillarEdit(getPillarEditTarget(edit.slideId).slide, edit, editTemplates)
     const templates = await checkPillarRestyles(restyles)
-    for (const { slideId } of moves) {
-      if (!appStore.activeSlidesById.get(slideId)) throw new PillarApplyError("A slide Pillar was asked to move is no longer in the schedule.", "slide_missing")
-    }
+    for (const { slideId } of moves) getPillarEditTarget(slideId)
     // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
     await placePillarSlides(toAdd, {
       has: (slideId) => slides.value.some((slide) => slide.id === slideId),
@@ -2349,9 +2386,12 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], e
     })
     for (const swap of swaps) await swapPillarSong(swap)
     for (const edit of edits) await editPillarSlide(edit, editTemplates)
-    for (const restyle of restyles) restylePillarSlide(restyle, templates)
-    for (const move of moves) movePillarSlide(move)
+    for (const restyle of restyles) await restylePillarSlide(restyle, templates)
     await uploadOfflineSlides()
+    if (moves.length && toAdd.some(({ slideId }) => !appStore.activeSlidesById.get(slideId)?._id)) {
+      throw new PillarApplyError("The new slides are still saving. Select Try again to finish the slide order.", "slides_not_saved")
+    }
+    await savePillarMoves(moves, scheduleId)
     done()
   } catch (error) {
     done(error)
@@ -3902,6 +3942,12 @@ const applySlideVersion = (
   updatedSlide: Slide,
   persist: (slide: Slide) => void = updateSlideOnline
 ) => {
+  const countdownWasRunning =
+    updatedSlide.type === slideTypes.countdown &&
+    activeCountdownInterval.value !== null &&
+    activeCountdownSlideId.value === updatedSlide.id
+  if (countdownWasRunning) stopCountdown()
+
   appStore.updateSlideInActiveSlides(updatedSlide)
 
   // Toolbar actions use the selected slide as their source of truth. Keep that
@@ -3912,8 +3958,12 @@ const applySlideVersion = (
   }
 
   persist(updatedSlide)
-  updateLiveOutput(updatedSlide)
+  if (countdownWasRunning) {
+    startCountdown(updatedSlide)
+    return
+  }
 
+  updateLiveOutput(updatedSlide)
   if (appStore.currentState.activeOverlaySlide?.id === updatedSlide.id) {
     showSlideOverlay(updatedSlide, { capture: false })
   }

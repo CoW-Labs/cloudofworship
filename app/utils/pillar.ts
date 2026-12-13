@@ -324,30 +324,31 @@ const placeOf = (edit: PillarBoxEdit, from?: TextBox) => ({
  * layout in the order given; `add` puts the new boxes on top of what is there
  * (the automatic layout's slots, if the slide has no boxes yet).
  */
-export function pillarTextBoxes(slide: Slide, edits: PillarBoxEdit[], mode: "replace" | "add", newId: () => string = boxId): TextBox[] {
+export function pillarTextBoxes(slide: Slide, edits: PillarBoxEdit[], mode: "replace" | "add", newId: (index: number) => string = boxId): TextBox[] {
   if (!supportsTextBoxes(slide)) {
     throw new PillarApplyError(`“${slide.name}” has no free layout, so Pillar can't change its text boxes.`, "unsupported_text_layout")
   }
   const current = slide.slideStyle?.textBoxes?.length ? slide.slideStyle.textBoxes : layoutBoxes(slide)
   const slots = slide.contents?.length ?? 0
-  const build = (edit: PillarBoxEdit, z: number): TextBox => {
+  const build = (edit: PillarBoxEdit, index: number, z: number): TextBox => {
     let box: TextBox
     if (edit.box !== undefined) {
       const from = current.find((candidate) => candidate.id === edit.box)
       if (!from) throw new PillarApplyError(`“${slide.name}” has no text box ${edit.box}. Ask Pillar to read the slide again.`, "box_missing")
-      box = { ...from, ...placeOf(edit, from) }
+      box = { ...from, id: mode === "add" ? newId(index) : from.id, ...placeOf(edit, from) }
     } else if (edit.slot !== undefined) {
       if (edit.slot >= Math.max(slots, 3)) throw new PillarApplyError(`“${slide.name}” has no text slot ${edit.slot}.`, "box_missing")
-      box = { id: newId(), source: edit.slot, ...placeOf(edit) }
+      box = { id: newId(index), source: edit.slot, ...placeOf(edit) }
     } else {
-      box = { id: newId(), source: "custom", html: textToHtml(edit.text ?? ""), ...placeOf(edit) }
+      box = { id: newId(index), source: "custom", html: textToHtml(edit.text ?? ""), ...placeOf(edit) }
     }
     return roundBox(clampBox({ ...box, ...boxLook(edit), z }))
   }
+  const top = mode === "add" ? current.reduce((highest, box) => Math.max(highest, box.z ?? 0), 0) : 0
   const boxes =
     mode === "replace"
-      ? edits.map((edit, index) => build(edit, index + 1))
-      : [...current, ...edits.map((edit, index) => build(edit, current.reduce((top, box) => Math.max(top, box.z ?? 0), 0) + index + 1))]
+      ? edits.map((edit, index) => build(edit, index, index + 1))
+      : [...current, ...edits.map((edit, index) => build(edit, index, top + index + 1))]
   if (boxes.length > MAX_PILLAR_BOXES) throw new PillarApplyError(`A slide can hold up to ${MAX_PILLAR_BOXES} text boxes.`, "too_many_boxes")
   return boxes
 }
@@ -368,6 +369,7 @@ export function pillarEditFingerprint(slide?: Partial<Slide> | null): string {
     slide.background ?? null,
     slide.backgroundType ?? null,
     slide.type === slideTypes.interlude ? [data.heading, data.subtitle, data.variant, data.themeId ?? null] : null,
+    slide.type === slideTypes.countdown ? [data.time, data.content] : null,
     sortedJson(slide.slideStyle ?? {}),
   ])
 }
@@ -687,12 +689,13 @@ const fullSongs = (result: ApplyResult) => {
   }
 }
 
-/** A text or interlude slide already in the schedule, and the words it should show. */
-export type SlideToEdit = { slideId: string; edit: PillarSlideEdit }
+/** An edit to a slide already in the schedule. The draft version identifies boxes added by this edit. */
+export type SlideToEdit = { slideId: string; edit: PillarSlideEdit; boxIdPrefix: string }
 
-/** The slides Apply asks to change the words on. */
-export function slidesToEdit(result: ApplyResult): SlideToEdit[] {
-  return result.slides.flatMap((slide) => ("edit" in slide ? [{ slideId: slide.slideId, edit: slide.edit }] : []))
+/** The edits Apply asks to make. */
+export function slidesToEdit(result: ApplyResult, draftId: string, version: number): SlideToEdit[] {
+  const boxIdPrefix = `pillar-${draftId}-${version}-`
+  return result.slides.flatMap((slide) => ("edit" in slide ? [{ slideId: slide.slideId, edit: slide.edit, boxIdPrefix }] : []))
 }
 
 /** A slide already in the schedule, and the template whose look it should take. Its words stay. */
