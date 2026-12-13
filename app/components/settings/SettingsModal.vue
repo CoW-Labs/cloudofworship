@@ -257,14 +257,17 @@ const normalise = (text: string) =>
 // Every tab is a result too, so "storage" lands on the Storage tab itself.
 const searchEntries = computed<SearchResult[]>(() => {
   const tabNames = new Set(tabs.value.map((tab) => tab.name))
+  const indexedTabs = new Map(
+    settingsSearchIndex.filter((entry) => entry.tab === entry.label).map((entry) => [entry.tab, entry])
+  )
   const tabEntries: SearchResult[] = tabs.value.map((tab) => ({
     tab: tab.name,
     label: tab.label || tab.name,
+    keywords: indexedTabs.get(tab.name)?.keywords,
     isTab: true,
   }))
-  const seen = new Set(tabEntries.map((entry) => entry.label))
   const settingEntries = settingsSearchIndex.filter(
-    (entry) => tabNames.has(entry.tab) && !seen.has(entry.label)
+    (entry) => tabNames.has(entry.tab) && entry.tab !== entry.label
   )
   return [...tabEntries, ...settingEntries]
 })

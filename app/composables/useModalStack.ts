@@ -81,14 +81,18 @@ export default function useModalStack() {
     const key = stackContextKey
     if (!key || key in Object.getPrototypeOf(provides)) return
 
-    let target: StackNotify | null = null
+    // Descendant dialogs forward their own Add and Remove messages through
+    // this bridge. Each element needs to keep the parent it registered with.
+    const targets = new Map<unknown, StackNotify>()
     provides[key] = (...args: any[]) => {
-      if (args[0] === 0) {
+      const [message, , element] = args
+      if (message === 0) {
         const index = stack.value.findIndex((item) => item.id === entry.id)
-        target = (index > 0 && stack.value[index - 1]?.notify) || null
+        const target = index > 0 && stack.value[index - 1]?.notify
+        if (target) targets.set(element, target)
       }
-      target?.(...args)
-      if (args[0] === 1) target = null
+      targets.get(element)?.(...args)
+      if (message === 1) targets.delete(element)
     }
   }
 
