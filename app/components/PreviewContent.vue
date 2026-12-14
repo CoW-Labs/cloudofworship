@@ -243,6 +243,8 @@ import {
   type PillarSlideSpec,
   type SlideToEdit,
   type SlideToSwap,
+  type SlideToSetlist,
+  planSetlistSongs,
 } from "~/utils/pillar"
 import { fetchExternalVideoDetails } from "~/utils/externalVideo"
 import { isSongPending, setSongPending } from "~/composables/useSongs"
@@ -426,8 +428,10 @@ const { gotoVerse } = useSlideNavigation()
 const {
   appendSongToSetlist,
   getSetlistData,
+  createSetlistItem,
   refreshSongSetlistSlide,
   removeSongFromSetlist,
+  reorderSetlistSongs,
 } = useSongSetlist()
 const { askSongDestination } = useSongDestinationPrompt()
 
@@ -1739,7 +1743,7 @@ emitter.on("new-hymn", async (data: string) => {
 // Turning one into a slide claims it first: that spends one of the month's
 // library songs and returns the full lyrics, or opens the upgrade modal and
 // returns null when none are left. Everything else passes straight through.
-const { claimSong } = useSongs()
+const { claimSong, getSongById } = useSongs()
 const { songsLeft } = useUsageQuotas()
 const claimIfPreview = async (song: Song): Promise<Song | null> =>
   song?.isPreview ? await claimSong(song) : song
@@ -2138,6 +2142,56 @@ const swapPillarSong = async ({ slideId, song }: SlideToSwap) => {
   })
 }
 
+/**
+ * Gives a setlist already in the schedule the songs Pillar drafted, in that order. Songs it already has keep their
+ * item (so their place in the song and the setlist's look stay); songs Pillar claimed or created are added. The
+ * slide keeps its id, place, name and look. Saved like a song swap.
+ */
+// A song the setlist keeps but this window's copy doesn't have (a teammate's edit
+// that hasn't arrived yet): taken from another slide in the schedule, or else the
+// church's song from the API. Never a library preview, which would show one verse.
+const keptSetlistSong = async (songId: string): Promise<Song | null> => {
+  const named = (song?: Song) => !!song && [song._id, song.id].includes(songId)
+  for (const slide of slides.value) {
+    if (slide.type === slideTypes.songSetlist) {
+      const item = getSetlistData(slide).songs.find((candidate) => candidate.songId === songId || named(candidate.song))
+      if (item?.song) return item.song
+    } else if (slide.type === slideTypes.song && named(slide.data as Song)) {
+      return slide.data as Song
+    }
+  }
+  const fetched = await getSongById(songId)
+  return fetched && !fetched.isPreview ? fetched : null
+}
+
+const editPillarSetlist = async ({ slideId, entries }: SlideToSetlist) => {
+  const existing = slides.value.find((slide) => slide.id === slideId)
+  if (!existing || existing.type !== slideTypes.songSetlist) {
+    throw new PillarApplyError("A setlist Pillar was asked to change is no longer in the schedule.", "slide_unavailable")
+  }
+  const current = getSetlistData(existing).songs
+  const plan = planSetlistSongs(
+    current.map((item) => [item.songId, item.song?._id, item.song?.id].filter((id): id is string => !!id)),
+    entries.map((entry) => entry.songId)
+  )
+  const linesPerSlide = existing.slideStyle?.linesPerSlide ?? appStore.currentState.settings.slideStyles.linesPerSlide
+  const items = []
+  for (const [index, step] of plan.entries()) {
+    if ("keep" in step) {
+      items.push(current[step.keep]!)
+      continue
+    }
+    const song = entries[index]?.song ?? (await keptSetlistSong(step.add))
+    if (!song) throw new PillarApplyError("This setlist changed on another computer. Wait a moment for it to arrive, then select Try again.", "slide_not_saved")
+    const item = await createSetlistItem(song, linesPerSlide)
+    if (!item) throw new PillarApplyError(`Couldn't load “${song.title}” for the setlist. Select Try again.`, "slide_not_saved")
+    items.push(item)
+  }
+  const updated = await reorderSetlistSongs(existing, items)
+  if (!updated) throw new PillarApplyError("Couldn't change the setlist. Select Try again.", "slide_not_saved")
+  onUpdateInactiveSlide({ ...updated, name: existing.customName ? existing.name : updated.name })
+}
+
 /** A slide's content changed the way Pillar drafted it, by the slide's kind. */
 const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Promise<Slide> => {
   if (content.kind === "text" && slide.type === slideTypes.text) {
@@ -2365,16 +2419,49 @@ const savePillarMoves = async (moves: SlideToMove[], scheduleId: string | undefi
   const byId = new Map(latest.map((slide) => [slide.id, slide] as const))
   appStore.replaceScheduleActiveSlides(order.map((id, index) => ({ ...byId.get(id)!, index })))
   void broadcastSlideUpdate("reorder-slides", { slideOrder: order, reorderedByName: authStore.user?.fullname || "Anonymous" })
+  recordPillarMoves(initialOrder, order, scheduleId)
 }
 
-emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
+// Puts the schedule in `order`, the way the moves were saved. Slides that came
+// or went since are kept in place at the end instead of being lost, and false
+// comes back when the order is already what was asked.
+const applyPillarOrder = (wanted: string[], scheduleId: string) => {
+  if (appStore.currentState.activeSchedule?._id !== scheduleId) return false
+  const current = slides.value
+  const byId = new Map(current.map((slide) => [slide.id, slide] as const))
+  const order = [
+    ...wanted.filter((id) => byId.has(id)),
+    ...current.map((slide) => slide.id).filter((id) => !wanted.includes(id)),
+  ]
+  if (order.every((id, index) => id === current[index]?.id)) return false
+  const reordered = order.map((id, index) => ({ ...byId.get(id)!, index }))
+  appStore.replaceScheduleActiveSlides(reordered)
+  // Only each slide's place, as savePillarMoves saves it, so an older copy of a slide never overwrites a teammate's edit.
+  void batchUpdateSlides(reordered.map((slide) => ({ _id: slide._id, index: slide.index })), { scheduleId })
+  void broadcastSlideUpdate("reorder-slides", { slideOrder: order, reorderedByName: authStore.user?.fullname || "Anonymous" })
+  return true
+}
+
+// What Pillar's moves in one reply undo as: one step that puts the schedule
+// back in the order it had before, and forward again on redo.
+const recordPillarMoves = (before: string[], after: string[], scheduleId: string) => {
+  recordUndoStep({
+    label: "Move slides",
+    undo: () => applyPillarOrder(before, scheduleId),
+    redo: () => applyPillarOrder(after, scheduleId),
+  })
+}
+
+emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], setlists = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
   const scheduleId = appStore.currentState.activeSchedule?._id
   try {
     const editTemplates = await pillarEditTemplates(edits)
     for (const edit of edits) await buildPillarEdit(getPillarEditTarget(edit.slideId).slide, edit, editTemplates)
     const templates = await checkPillarRestyles(restyles)
     for (const { slideId } of moves) getPillarEditTarget(slideId)
+    for (const { slideId } of setlists) getPillarEditTarget(slideId)
     // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
+    const alreadyThere = new Set(slides.value.map((slide) => slide.id))
     await placePillarSlides(toAdd, {
       has: (slideId) => slides.value.some((slide) => slide.id === slideId),
       build: buildPillarSlide,
@@ -2384,7 +2471,12 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], e
         broadcastSlideCreated(newSlide)
       },
     })
+    // One undo step for everything this reply added. A retry finds them
+    // already there, so it records nothing the second time.
+    const added = toAdd.filter(({ slideId }) => !alreadyThere.has(slideId)).map(({ slideId }) => appStore.activeSlidesById.get(slideId)).filter((slide): slide is Slide => !!slide)
+    if (added.length) recordSlideMembership("Add slides", added, true)
     for (const swap of swaps) await swapPillarSong(swap)
+    for (const setlist of setlists) await editPillarSetlist(setlist)
     for (const edit of edits) await editPillarSlide(edit, editTemplates)
     for (const restyle of restyles) await restylePillarSlide(restyle, templates)
     await uploadOfflineSlides()

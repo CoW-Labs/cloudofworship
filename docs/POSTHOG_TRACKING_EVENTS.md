@@ -35,7 +35,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 📅 Schedule Management
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `SCHEDULE_CREATED` | `scheduleName`, `hasSlides` | New schedule created | ✅ Added |
+| `SCHEDULE_CREATED` | `scheduleName`, `hasSlides`, `source` | New schedule created. `source: "pillar"` when Pillar made it; those omit `scheduleName`, which is the church's own words | ✅ Added |
 | `SCHEDULE_SELECTED` | `scheduleName`, `scheduleId` | User switches to a schedule | ✅ Added |
 | `SCHEDULE_DELETED` | `scheduleId` | Schedule deleted | ⚠️ Missing |
 | `SCHEDULE_RENAMED` | `oldName`, `newName`, `scheduleId` | Schedule renamed | ⚠️ Missing |
@@ -312,8 +312,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_REPLY_FAILED` | `reason` | A reply failed, was interrupted or couldn't be reached | ✅ Added |
 | `PILLAR_PREVIEW_SHOWN` | `items`, `newSongs`, `refreshed` | A schedule preview appears. `refreshed` is true when Apply found the schedule had changed and showed an updated one | ✅ Added |
 | `PILLAR_APPLY_ATTEMPTED` | `resumed` | Apply starts. `resumed` is true when it finishes an Apply interrupted earlier on this device | ✅ Added |
-| `PILLAR_APPLY_COMPLETED` | `slides`, `edits`, `restyled`, `editTypes`, `saved` | The slides are in the schedule. `edits` counts existing slides Pillar changed; `restyled` how many of those got a new template, style, background or layout; `editTypes` the kinds of slide edited (`text`, `bible`, `song`…). `saved` is false while they are still uploading | ✅ Added |
-| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, or `error`) | ✅ Added |
+| `PILLAR_APPLY_COMPLETED` | `slides`, `edits`, `restyled`, `editTypes`, `setlistEdits`, `alerts`, `alertsLive`, `stageCountdowns`, `newSchedules`, `saved` | The slides are in the schedule. `edits` counts existing slides Pillar changed; `restyled` how many of those got a new template, style, background or layout; `editTypes` the kinds of slide edited (`text`, `bible`, `song`…); `setlistEdits` how many setlists had songs added, taken out or reordered; `alerts`, `alertsLive`, `stageCountdowns` and `newSchedules` count what Pillar did outside the schedule (`alertsLive` is the alerts put on screen). `saved` is false while they are still uploading | ✅ Added |
+| `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, `teams_required` when an alert or stage countdown needs Teams, `schedule_limit` when a free church has no room for a new schedule, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
 
