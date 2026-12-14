@@ -27,7 +27,7 @@
       <Transition name="fade-sm">
         <div
           v-if="showFirstRun && activeTab === null"
-          class="absolute inset-x-0 bottom-0 z-10 p-1"
+          class="absolute inset-x-0 bottom-[var(--mobile-bar-space)] z-10 p-1"
         >
           <LazyMobileFirstRun
             @open-action="openQuickAction"
