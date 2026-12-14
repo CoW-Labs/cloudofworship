@@ -52,6 +52,35 @@
               </span>
             </li>
           </ol>
+          <template v-else-if="item.kind === 'showAlert'">
+            <p class="text-sm [overflow-wrap:anywhere]">“{{ item.text }}”</p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">
+              {{ item.live ? `Goes on the congregation's screen now, at the ${item.position}.` : "Saved in Alerts, ready for you to send." }}
+            </p>
+          </template>
+          <template v-else-if="item.kind === 'stageCountdown'">
+            <p v-if="item.clear" class="text-sm">Goes off the stage display.</p>
+            <template v-else>
+              <p class="text-sm">{{ item.minutes }} minutes<template v-if="item.text"> · {{ item.text }}</template></p>
+              <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">Counts down on the stage display only. The congregation's screen stays as it is.</p>
+            </template>
+          </template>
+          <template v-else-if="item.kind === 'newSchedule'">
+            <p class="text-sm [overflow-wrap:anywhere]">{{ item.name }}</p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">An empty schedule that opens in place of this one.</p>
+          </template>
+          <template v-else-if="item.kind === 'editSetlist'">
+            <ol class="list-decimal space-y-0.5 pl-5 text-sm [overflow-wrap:anywhere]">
+              <li v-for="(song, index) in item.songs" :key="index">
+                {{ song.title }}
+                <span v-if="!song.kept" class="text-xs text-[var(--ds-ink-muted)]">· {{ song.artist || "Unknown artist" }}<template v-if="song.isNew"> · new</template> · added</span>
+              </li>
+            </ol>
+            <p v-if="item.removed.length" class="mt-1 text-xs text-[var(--ds-ink-muted)]">
+              Taken out: <span v-for="(song, index) in item.removed" :key="index" class="line-through">{{ song.title }}<template v-if="index < item.removed.length - 1">, </template></span>
+            </p>
+            <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">The setlist keeps its place in the schedule.</p>
+          </template>
           <template v-else-if="item.kind === 'replaceSong'">
             <p class="text-sm">
               <span class="text-[var(--ds-ink-muted)] line-through">{{ item.from.title }}</span>
@@ -186,7 +215,9 @@ const SLIDE_KIND_TYPES: Record<string, string> = { text: slideTypes.text, interl
 const libraryType = (item: PillarPreviewItem) => (item.kind === "slide" && item.slide.kind === "library" ? item.slide.type : undefined)
 const iconFor = (item: PillarPreviewItem) => {
   if (item.kind === "restyleSlide" || item.kind === "moveSlide") return undefined
-  if (item.kind === "setlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
+  if (item.kind === "showAlert") return undefined
+  if (item.kind === "stageCountdown" || item.kind === "newSchedule") return undefined
+  if (item.kind === "setlist" || item.kind === "editSetlist") return getIconBySlideType(slideTypes.songSetlist) ?? undefined
   if (item.kind === "editSlide") return getIconBySlideType(normalizePillarEdit(item.slide).type) ?? undefined
   if (item.kind !== "slide") return getIconBySlideType(slideTypes.song) ?? undefined
   return getIconBySlideType(libraryType(item) ?? SLIDE_KIND_TYPES[item.slide.kind] ?? slideTypes.text) ?? undefined
@@ -202,6 +233,12 @@ const songAction = (item: PillarPreviewItem): QuickAction => ({
         ? "i-ph-paint-brush"
         : item.kind === "moveSlide"
           ? "i-ph-arrows-down-up"
+          : item.kind === "showAlert"
+            ? "i-bx-bell"
+            : item.kind === "stageCountdown"
+              ? "i-ph-timer"
+              : item.kind === "newSchedule"
+                ? "i-bx-calendar-plus"
           : "i-bx-music",
   action: "",
   ...describePreviewItem(item),

@@ -35,6 +35,10 @@ import {
   escapeHtml,
   slidesToAdd,
   slidesToSwap,
+  slidesToSetlist,
+  stageCountdownTime,
+  actionsOf,
+  planSetlistSongs,
   slidesToRestyle,
   slidesToMove,
   movedOrder,
@@ -292,6 +296,70 @@ describe("describePreviewItem, slides that aren't songs", () => {
         song: { title: "Firm Foundation" },
       })
     ).toEqual({ name: "Way Maker → Firm Foundation", desc: "Swap song · on “Way Maker”" })
+  })
+})
+
+describe("changing the songs in a setlist", () => {
+  const result = {
+    songs: [{ _id: "song_new", title: "Fresh" }] as any[],
+    slides: <any[]>[{ slideId: "slide_set", setlist: { songIds: ["song_new", "song_b", "song_a"] } }],
+  }
+
+  it("hands back the setlist's songs in order, with the full song only for those Apply just claimed", () => {
+    expect(slidesToSetlist(result)).toEqual([
+      {
+        slideId: "slide_set",
+        entries: [{ songId: "song_new", song: result.songs[0] }, { songId: "song_b", song: undefined }, { songId: "song_a", song: undefined }],
+      },
+    ])
+  })
+
+  it("is not a slide to add, swap or edit", () => {
+    expect(slidesToAdd(result)).toEqual([])
+    expect(slidesToSwap(result)).toEqual([])
+  })
+
+  it("keeps the items a setlist already has, adds the rest and follows the wanted order", () => {
+    // Two existing items, the second named by its slug as well as its id.
+    const current = [["song_a"], ["song_b", "slug-b"]]
+    expect(planSetlistSongs(current, ["song_new", "song_b", "song_a"])).toEqual([{ add: "song_new" }, { keep: 1 }, { keep: 0 }])
+    expect(planSetlistSongs(current, ["slug-b"])).toEqual([{ keep: 1 }])
+  })
+
+  it("keeps a song listed twice once per place it's wanted, never one item for two places", () => {
+    const current = [["song_a"], ["song_a"]]
+    expect(planSetlistSongs(current, ["song_a", "song_a"])).toEqual([{ keep: 0 }, { keep: 1 }])
+    expect(planSetlistSongs([["song_a"]], ["song_a", "song_a"])).toEqual([{ keep: 0 }, { add: "song_a" }])
+  })
+
+  it("describes the change by what was added and taken out", () => {
+    const base = { opId: "op_1", kind: "editSetlist" as const, slideId: "s", slideName: "Song Setlist 1 (3 songs)" }
+    expect(describePreviewItem({ ...base, songs: [{ title: "Fresh" }, { title: "B", kept: true }], removed: [{ id: "a", title: "A" }] })).toEqual({
+      name: "Song Setlist 1 (3 songs)",
+      desc: "Change setlist · 1 added, 1 taken out",
+    })
+    expect(describePreviewItem({ ...base, songs: [{ title: "B", kept: true }, { title: "A", kept: true }], removed: [] }).desc).toBe("Change setlist · new order")
+  })
+})
+
+describe("alerts, the stage countdown and a new schedule", () => {
+  it("writes a stage countdown's minutes the way the stage timer reads them", () => {
+    expect(stageCountdownTime(5)).toBe("00:05:00")
+    expect(stageCountdownTime(90)).toBe("01:30:00")
+    expect(stageCountdownTime(180)).toBe("03:00:00")
+  })
+
+  it("hands back the actions, or none", () => {
+    expect(actionsOf({})).toEqual([])
+    expect(actionsOf({ actions: [{ id: "a", kind: "newSchedule", name: "Easter" }] })).toHaveLength(1)
+  })
+
+  it("describes each by what it does", () => {
+    expect(describePreviewItem({ opId: "1", kind: "showAlert", text: "Hello", position: "top", color: "red", live: true })).toEqual({ name: "Hello", desc: "Alert on screen · top" })
+    expect(describePreviewItem({ opId: "1", kind: "showAlert", text: "Hello", position: "top", color: "red", live: false }).desc).toBe("Alert saved, ready to send")
+    expect(describePreviewItem({ opId: "2", kind: "stageCountdown", minutes: 10 })).toEqual({ name: "10-minute countdown", desc: "Stage display only" })
+    expect(describePreviewItem({ opId: "2", kind: "stageCountdown", clear: true }).desc).toBe("Take it off the stage display")
+    expect(describePreviewItem({ opId: "3", kind: "newSchedule", name: "Easter" }).name).toBe("Easter")
   })
 })
 

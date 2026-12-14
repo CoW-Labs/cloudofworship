@@ -15,6 +15,8 @@ import {
   slidesToMove,
   slidesToRestyle,
   slidesToSwap,
+  slidesToSetlist,
+  actionsOf,
   type PillarEvent,
   type PillarPhoto,
   type PillarPreview,
@@ -24,7 +26,8 @@ import {
 /**
  * The Pillar panel's state and its calls to the API.
  *
- * Nothing is saved until Apply. Apply runs in two parts: the server claims
+ * A reply's changes are added to the schedule as soon as it ends, with no tap.
+ * That Apply runs in two parts: the server claims
  * and creates the songs and hands back the full songs with reserved slide
  * ids; the panel then builds the slides with the app's own createSongSlide
  * and asks the schedule editor to insert and save them (the
@@ -44,6 +47,8 @@ export type PillarAddSlidesRequest = {
   slides: ReturnType<typeof slidesToAdd>
   /** Song slides already in the schedule that should show a different song. */
   swaps?: ReturnType<typeof slidesToSwap>
+  /** Setlists already in the schedule that should show other songs, or the same ones in another order. */
+  setlists?: ReturnType<typeof slidesToSetlist>
   /** Text and interlude slides already in the schedule that should say something else. */
   edits?: ReturnType<typeof slidesToEdit>
   /** Slides already in the schedule to give a template's look. */
@@ -87,6 +92,7 @@ export const usePillar = (
   const { getToken } = useAuthToken()
   const appStore = useAppStore()
   const nuxtApp = useNuxtApp()
+  const pillarActions = usePillarActions()
 
   const chatId = ref<string | null>(null)
   const entries = ref<PillarChatEntry[]>([])
@@ -275,7 +281,13 @@ export const usePillar = (
     // Typing instead of tapping answers the question in words; the card closes.
     if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
-    await addToSchedule(await stream({ text, attachments, ...(photos.length ? { images: photos } : {}) }))
+    await addToSchedule(await stream({ text, attachments, ...liveSlide(), ...(photos.length ? { images: photos } : {}) }))
+  }
+
+  /** The slide on the projector now, so Pillar asks before changing what the congregation is looking at. */
+  const liveSlide = () => {
+    const liveSlideId = appStore.currentState?.liveSlideId
+    return liveSlideId ? { liveSlideId: String(liveSlideId) } : {}
   }
 
   /** Sends the buttons the user tapped. */
@@ -286,7 +298,7 @@ export const usePillar = (
     const { askId } = ask.value
     usePosthogCapture("PILLAR_QUESTION_ANSWERED", { questions: ask.value.questions.length, method })
     ask.value = null
-    await addToSchedule(await stream({ answer: { askId, choices } }))
+    await addToSchedule(await stream({ answer: { askId, choices }, ...liveSlide() }))
   }
 
   /** Asks the schedule editor to insert and save the new slides, and waits until it has. */
@@ -295,12 +307,13 @@ export const usePillar = (
     swaps: PillarAddSlidesRequest["swaps"] = [],
     edits: PillarAddSlidesRequest["edits"] = [],
     restyles: PillarAddSlidesRequest["restyles"] = [],
-    moves: PillarAddSlidesRequest["moves"] = []
+    moves: PillarAddSlidesRequest["moves"] = [],
+    setlists: PillarAddSlidesRequest["setlists"] = []
   ) =>
     withTimeout(
       new Promise<void>((resolve, reject) => {
         const emitter = (nuxtApp.$emitter || appStore.currentState.emitter) as Emitter<any>
-        const request: PillarAddSlidesRequest = { slides, swaps, edits, restyles, moves, done: (error) => (error ? reject(error) : resolve()) }
+        const request: PillarAddSlidesRequest = { slides, swaps, setlists, edits, restyles, moves, done: (error) => (error ? reject(error) : resolve()) }
         emitter.emit(appWideActions.pillarAddSlides, request)
       }),
       ADD_SLIDES_TIMEOUT_MS,
@@ -376,7 +389,12 @@ export const usePillar = (
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
       const edits = slidesToEdit(body, draftId, version)
-      await addSlides(slidesToAdd(body), slidesToSwap(body), edits, slidesToRestyle(body), slidesToMove(body))
+      const setlists = slidesToSetlist(body)
+      const actions = actionsOf(body)
+      // Alerts and stage countdowns first: one the plan doesn't include stops Apply before any slide changes. Each
+      // runs once per id, so trying Apply again doesn't show an alert twice or restart a countdown.
+      pillarActions.runForSchedule(actions)
+      await addSlides(slidesToAdd(body), slidesToSwap(body), edits, slidesToRestyle(body), slidesToMove(body), setlists)
 
       applyProgress.value = "Finishing up"
       const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
@@ -389,6 +407,13 @@ export const usePillar = (
           // Edits that changed how a slide looks or is laid out, not only its words.
           restyled: changes.filter((edit) => edit.template || edit.style || edit.background || edit.boxes || edit.addBoxes || edit.autoLayout).length,
           editTypes: [...new Set(changes.map((edit) => edit.type))],
+          // Setlists whose songs changed (added, taken out or reordered).
+          setlistEdits: setlists.length,
+          // What Pillar did outside the schedule.
+          alerts: actions.filter((action) => action.kind === "alert").length,
+          alertsLive: actions.filter((action) => action.kind === "alert" && action.live).length,
+          stageCountdowns: actions.filter((action) => action.kind === "stageCountdown").length,
+          newSchedules: actions.filter((action) => action.kind === "newSchedule").length,
           saved: done.status === "applied",
         })
       } else {
@@ -401,6 +426,8 @@ export const usePillar = (
       preview.value = null
       if (outcome.text) entries.value.push({ type: "message", role: "pillar", text: outcome.text })
       else notice.value = outcome.notice
+      // Last, because opening another schedule moves the panel on to that schedule's chat.
+      if (done.status === "applied" || done.status === "slides_missing") pillarActions.openNewSchedules(actions)
     } catch (error) {
       const known = error instanceof PillarApplyError ? error : null
       usePosthogCapture("PILLAR_APPLY_FAILED", { reason: known?.reason ?? "error" })

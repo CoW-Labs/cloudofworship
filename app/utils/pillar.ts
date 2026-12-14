@@ -150,6 +150,10 @@ export type PillarPreviewItem =
   | { opId: string; kind: "setlist"; songs: PillarPreviewSong[]; position: PlacedLabel }
   | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
   | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
+  | { opId: string; kind: "showAlert"; text: string; position: "top" | "bottom"; color: string; live: boolean }
+  | { opId: string; kind: "stageCountdown"; minutes?: number; text?: string; clear?: true }
+  | { opId: string; kind: "newSchedule"; name: string }
+  | { opId: string; kind: "editSetlist"; slideId: string; slideName: string; songs: (PillarPreviewSong & { id?: string; kept?: boolean })[]; removed: { id: string; title: string }[] }
   | { opId: string; kind: "editSlide"; slideId: string; slideName: string; slide: PillarSlideEdit }
   | { opId: string; kind: "restyleSlide"; slideId: string; slideName: string; template: string; templateName: string }
   | { opId: string; kind: "moveSlide"; slideId: string; slideName: string; position: PlacedLabel }
@@ -399,6 +403,14 @@ export type PillarPreviewSong = { title: string; artist?: string | null; lyrics?
 export function describePreviewItem(item: PillarPreviewItem): { name: string; desc: string } {
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
+  if (item.kind === "showAlert") return { name: item.text, desc: item.live ? `Alert on screen · ${item.position}` : "Alert saved, ready to send" }
+  if (item.kind === "stageCountdown") return item.clear ? { name: "Stage countdown", desc: "Take it off the stage display" } : { name: `${item.minutes}-minute countdown`, desc: "Stage display only" }
+  if (item.kind === "newSchedule") return { name: item.name, desc: "New schedule · opens in place of this one" }
+  if (item.kind === "editSetlist") {
+    const added = item.songs.filter((song) => !song.kept).length
+    const parts = [added && `${added} added`, item.removed.length && `${item.removed.length} taken out`].filter(Boolean)
+    return { name: item.slideName, desc: `Change setlist · ${parts.length ? parts.join(", ") : "new order"}` }
+  }
   if (item.kind === "editSlide") return { name: item.slideName, desc: describeEditParts(item.slide) }
   if (item.kind === "restyleSlide") return { name: item.slideName, desc: `New look · “${item.templateName}”` }
   if (item.kind === "moveSlide") return { name: item.slideName, desc: `Move · ${item.position.label}` }
@@ -665,13 +677,21 @@ export function libraryCopy<S extends { saved?: boolean }>(saved: S | undefined,
   return copy ? { ...copy, saved: false } : null
 }
 
+/** What the app does itself rather than saving as a slide. Each `id` was reserved when it was drafted. */
+export type PillarAction =
+  | { id: string; kind: "alert"; text: string; position: "top" | "bottom"; color: string; speed: number; live: boolean }
+  | { id: string; kind: "stageCountdown"; minutes?: number; text?: string; clear?: true }
+  | { id: string; kind: "newSchedule"; name: string }
+
 type ApplyResult = {
+  actions?: PillarAction[]
   songs: Song[]
   slides: (
     | { slideId: string; songId: string; position: PillarPosition }
     | { slideId: string; songIds: string[]; position: PillarPosition }
     | { slideId: string; slide: PillarSlideSpec; position: PillarPosition }
     | { slideId: string; songId: string; replace: true }
+    | { slideId: string; setlist: { songIds: string[] } }
     | { slideId: string; edit: PillarSlideEdit }
     | { slideId: string; restyle: { template: string; templateName: string } }
     | { slideId: string; move: PillarPosition }
@@ -683,6 +703,12 @@ export type SlideToAdd = { slideId: string; position: PillarPosition } & ({ song
 
 /** A song slide already in the schedule, and the song it should show instead. */
 export type SlideToSwap = { slideId: string; song: Song }
+
+/**
+ * A setlist already in the schedule, and the songs it should show, in order. A song Apply just claimed or created
+ * comes with its full `song`; one the setlist already has comes as its id alone, and the setlist keeps its own copy.
+ */
+export type SlideToSetlist = { slideId: string; entries: { songId: string; song?: Song }[] }
 
 const fullSongs = (result: ApplyResult) => {
   const songs = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
@@ -731,6 +757,38 @@ export function movedOrder(order: string[], slideId: string, position: PillarPos
   return at === -1 ? [...rest, ...moving] : [...rest.slice(0, at + 1), ...moving, ...rest.slice(at + 1)]
 }
 
+/** A countdown length in minutes as the stage timer reads it, "HH:MM:SS". */
+export const stageCountdownTime = (minutes: number) => {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
+}
+
+/** The alerts, stage countdowns and new schedule Apply asks for. */
+export const actionsOf = (result: { actions?: PillarAction[] }): PillarAction[] => result.actions ?? []
+
+/** The setlists Apply asks to change, each with the songs it should show in order. */
+export function slidesToSetlist(result: ApplyResult): SlideToSetlist[] {
+  const fresh = new Map(result.songs.map((song) => [String(song._id ?? song.id), song]))
+  return result.slides.flatMap((slide) =>
+    "setlist" in slide ? [{ slideId: slide.slideId, entries: slide.setlist.songIds.map((songId) => ({ songId, song: fresh.get(songId) })) }] : []
+  )
+}
+
+/**
+ * What to do for each song a setlist should show, in order: keep the item the setlist already has for it, or add
+ * the song. `current` is each existing item's ids (a slide may name its song by its `_id` or its slug). A song
+ * the setlist has twice is kept twice only if it's wanted twice; an item is never kept for two places.
+ */
+export function planSetlistSongs(current: string[][], wanted: string[]): ({ keep: number } | { add: string })[] {
+  const used = new Set<number>()
+  return wanted.map((songId) => {
+    const at = current.findIndex((ids, index) => !used.has(index) && ids.includes(songId))
+    if (at === -1) return { add: songId }
+    used.add(at)
+    return { keep: at }
+  })
+}
+
 /** The song slides Apply asks to swap, each with its full new song. */
 export function slidesToSwap(result: ApplyResult): SlideToSwap[] {
   const full = fullSongs(result)
@@ -758,7 +816,7 @@ export function slidesToAdd(result: ApplyResult): SlideToAdd[] {
   const full = fullSongs(result)
   return chainSharedPositions(
     result.slides.flatMap((slide): SlideToAdd[] => {
-      if ("replace" in slide || "edit" in slide || "restyle" in slide || "move" in slide) return []
+      if ("replace" in slide || "setlist" in slide || "edit" in slide || "restyle" in slide || "move" in slide) return []
       if ("slide" in slide) return [{ slideId: slide.slideId, slide: slide.slide, position: slide.position }]
       if ("songIds" in slide) return [{ slideId: slide.slideId, songs: slide.songIds.map(full), position: slide.position }]
       return [{ slideId: slide.slideId, song: full(slide.songId), position: slide.position }]
