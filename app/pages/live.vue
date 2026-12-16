@@ -3,6 +3,7 @@
     class="main relative max-h-[100vh] overflow-hidden bg-black min-h-[100vh]"
     :id="currentState.liveSlideId?.toString()"
     @contextmenu.prevent="!isTauri && windowMenuRef?.open()"
+    @mousedown="dragWindow"
   >
     <!-- Desktop window actions belong to the operator window. Native NDI
          captures every rendered pixel here, including menus and transitions. -->
@@ -75,7 +76,7 @@
         :slide="mostUpdatedLiveSlide"
         :slide-label="false"
         :slide-styles="currentState.settings.slideStyles"
-        :audio-muted="mostUpdatedLiveSlide?.slideStyle?.isMediaMuted!!"
+        :audio-muted="isSlidesOutput || !!mostUpdatedLiveSlide?.slideStyle?.isMediaMuted"
         :camera-mode="isSlidesOutput ? 'placeholder' : 'capture'"
       />
     </Transition>
@@ -89,6 +90,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { stopProjectionMedia } from "~/utils/stopProjectionMedia"
 import { publicStylesheet } from "~/utils/publicStylesheet"
 import type { Emitter } from "mitt"
 import { useAppStore } from "@/store/app"
@@ -131,9 +133,9 @@ const windowMenuOpen = ref(false)
 const windowMenuRef = ref<{ open: () => void; close: () => void } | null>(null)
 const { closeWindow } = useCloseDisplayWindow("live output")
 const { prewarm: prewarmCamera } = useCameraStream()
-const mediaRecorder = ref<MediaRecorder | null>(null)
-const mediaRecorderInterval = ref()
-const FPS = 10
+const releasePlayers = () => stopProjectionMedia(document)
+let unlistenClose: (() => void) | undefined
+let disposed = false
 // What is on screen: one slide, a slide pair's members, or null for blank.
 const livePayload = ref<LivePayload>(null)
 
@@ -362,6 +364,15 @@ const checkFullScreen = async () => {
   isFullScreen.value = !!document.fullscreenElement
 }
 
+// The desktop live window has no title bar, so a press anywhere on it moves
+// it while it is windowed.
+const dragWindow = (event: MouseEvent) => {
+  if (!isTauri || event.button !== 0 || event.detail > 1 || isFullScreen.value) return
+  void tauriWindow()
+    .then((win) => win.startDragging())
+    .catch((error) => console.warn("Could not move the live window:", error))
+}
+
 const toggleFullScreen = async () => {
   if (isTauri) {
     try {
@@ -390,6 +401,18 @@ const blockFindShortcut = (event: KeyboardEvent) => {
 }
 
 onMounted(() => {
+  window.addEventListener("pagehide", releasePlayers)
+  if (isTauri) {
+    // Tauri destroys the window after this handler returns. Never wait on
+    // FFmpeg, network writes or local recording finalization to silence it.
+    void tauriWindow()
+      .then((win) => win.onCloseRequested(releasePlayers))
+      .then((unlisten) => {
+        if (disposed) unlisten()
+        else unlistenClose = unlisten
+      })
+      .catch((error) => console.warn("Could not bind display cleanup:", error))
+  }
   window.addEventListener("fullscreenchange", checkFullScreen)
   window.addEventListener("webkitfullscreenchange", checkFullScreen)
   window.addEventListener("mozfullscreenchange", checkFullScreen)
@@ -641,6 +664,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  unlistenClose?.()
+  window.removeEventListener("pagehide", releasePlayers)
+  releasePlayers()
   const urls = new Set<string>()
   localizedLiveMedia.forEach((media) => {
     if (media.background) urls.add(media.background)

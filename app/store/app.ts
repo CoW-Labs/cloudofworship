@@ -193,7 +193,7 @@ export const useAppStore = defineStore("app", {
           verseTransitionInterval: 0.3,
           footnotes: false,
           songAndHymnLabelsVisibility: false,
-          liveWindowFullscreen: true, // Default to fullscreen mode
+          liveWindowFullscreen: false,
           closeLiveWindowWithOperator: false, // Default: live window stays open when operator tab closes
           ndiEnabled: false,
           allowRemoteControl: true, // Default: a teammate's phone may drive this device's live output

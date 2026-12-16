@@ -37,6 +37,7 @@ mod keep_awake;
 mod mixer;
 mod quality;
 mod stats;
+mod uplink;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window_capture;
 
@@ -47,6 +48,10 @@ pub use stats::Counters;
 /// YouTube's primary RTMP ingest. The stream key is appended as the last path
 /// segment, e.g. rtmp://a.rtmp.youtube.com/live2/xxxx-xxxx-xxxx-xxxx.
 const YOUTUBE_INGEST_BASE: &str = "rtmp://a.rtmp.youtube.com/live2";
+
+/// How many seconds of stream the uplink queue holds before dropping its
+/// backlog. Rides out an upload hiccup without piling on delay.
+const UPLINK_BUFFER_SECONDS: usize = 6;
 
 /// Event name the frontend listens on for live status changes.
 const STATUS_EVENT: &str = "stream://status";
@@ -184,6 +189,9 @@ struct Feed {
   encoder: Child,
   input: Arc<Mutex<Option<ChildStdin>>>,
   forwarder: Option<JoinHandle<()>>,
+  /// Writes the encoder's output to the pusher, so the network never holds up
+  /// the encoder (see `uplink`).
+  uplink: Option<JoinHandle<()>>,
   /// Stops whatever produces the input (the native window capture).
   stop_source: Option<Box<dyn FnOnce() + Send>>,
   /// Live numbers for the operator, and the thread that reports them.
@@ -243,6 +251,12 @@ impl StreamBridge {
     mixer_settings: Option<MixerSettings>,
     recording_name: Option<String>,
   ) -> Result<StreamStatus, String> {
+    log::info!(
+      "stream: start requested (source {source}, quality {}, audio {:?}, recording {})",
+      quality.as_deref().unwrap_or("default"),
+      audio_device,
+      recording_name.is_some()
+    );
     let _op = self.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
     // The broadcast takes over the audio input from the pre-flight meter.
     self.stop_audio_meter();
@@ -333,15 +347,19 @@ impl StreamBridge {
   ) -> Result<StreamStatus, String> {
     // Find the window and audio device before touching a running stream.
     let target = window_capture::locate(&self.inner.app, quality)?;
+    #[cfg(target_os = "macos")]
+    let use_mixer = !matches!(audio, Some("") | Some("none"));
     let audio = resolve_audio_device(audio)?;
 
     // On macOS the mixer owns the audio: the microphone and the app's own
     // sound go through it, and the encoder reads the mix from a local socket.
     #[cfg(target_os = "macos")]
-    let (mixer, mixer_port) = {
+    let (mixer, mixer_port) = if use_mixer {
       let mixer = mixer::Mixer::start(self.inner.app.clone(), audio.clone(), mixer_settings)?;
       let port = mixer.port();
       (Some(mixer), Some(port))
+    } else {
+      (None, None)
     };
     #[cfg(not(target_os = "macos"))]
     let (mixer, mixer_port): (Option<MixerHandle>, Option<u16>) = {
@@ -381,19 +399,7 @@ impl StreamBridge {
     };
     let fail: window_capture::FailHandler = {
       let bridge = self.clone();
-      Arc::new(move |message| {
-        if stopping.swap(true, Ordering::AcqRel) {
-          return;
-        }
-        // Tear the whole session down (encoder, pusher, capture) from a fresh
-        // thread — the caller may be the capture's own pacer, which stop joins.
-        let bridge = bridge.clone();
-        std::thread::spawn(move || {
-          let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
-          bridge.stop_locked();
-          bridge.set_status(StreamPhase::Error, Some(message));
-        });
-      })
+      Arc::new(move |message| bridge.fail_session(&stopping, message))
     };
     let capture = match window_capture::start(target, quality, input, fail, counters) {
       Ok(capture) => capture,
@@ -500,16 +506,48 @@ impl StreamBridge {
     let stopping = Arc::new(AtomicBool::new(false));
     let child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(first)));
 
+    // The network gets its own thread and a few seconds of buffer, so a slow
+    // upload can't back up into the encoder, the audio mixer or the recording.
+    let queue = uplink::Uplink::new(
+      (quality.total_kbps() as usize * 1000 / 8 * UPLINK_BUFFER_SECONDS).max(1 << 20),
+    );
+    let uplink_thread = {
+      let queue = queue.clone();
+      let pusher_input = pusher_input.clone();
+      let counters = counters.clone();
+      std::thread::Builder::new()
+        .name("cow-stream-uplink".into())
+        .spawn(move || {
+          while let Some(chunk) = queue.pop() {
+            let mut slot = pusher_input.lock().unwrap_or_else(|p| p.into_inner());
+            // No pusher (reconnecting): what arrives meanwhile is stale, so it
+            // is discarded rather than replayed into the next one.
+            if let Some(stdin) = slot.as_mut() {
+              let writing = std::time::Instant::now();
+              if stdin.write_all(&chunk).is_ok() {
+                counters.sent_bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                if writing.elapsed() > Duration::from_millis(100) {
+                  counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+                }
+              } else {
+                *slot = None;
+              }
+            }
+          }
+        })
+        .ok()
+    };
+
     // The local copy is written on its own thread, so a slow disk can never
     // hold up the upload: chunks go through a bounded queue and are dropped
     // (from the copy only) if the disk can't keep up.
-    // Encoder → pusher. A failed write means the pusher died (network); drop
-    // its stdin and keep draining the encoder until the supervisor brings up a
-    // replacement. Encoder EOF while not stopping means the feed itself broke.
+    // Encoder → recording and uplink, without ever waiting on either. Encoder
+    // EOF while not stopping means the feed itself broke.
     let forwarder = {
       let bridge = self.clone();
       let stopping = stopping.clone();
       let counters = counters.clone();
+      let queue = queue.clone();
       let incomplete = recording.as_ref().map(|recording| recording.incomplete.clone());
       std::thread::Builder::new()
         .name("cow-stream-forwarder".into())
@@ -535,25 +573,19 @@ impl StreamBridge {
                 }
               }
             }
-            let mut slot = pusher_input.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(stdin) = slot.as_mut() {
-              let writing = std::time::Instant::now();
-              if stdin.write_all(&buffer[..read]).is_ok() {
-                counters.sent_bytes.fetch_add(read as u64, Ordering::Relaxed);
-                if writing.elapsed() > Duration::from_millis(100) {
-                  counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
-                }
-              } else {
-                *slot = None;
-              }
+            if let Some(drops) = queue.push(&buffer[..read]) {
+              counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+              counters.keyframe_wanted.store(true, Ordering::Release);
+              log::warn!(
+                "stream: the upload fell {UPLINK_BUFFER_SECONDS}s behind; dropped the backlog and resumed live ({drops} so far). The recording is unaffected."
+              );
             }
           }
-          if !stopping.swap(true, Ordering::AcqRel) {
-            bridge.set_status(
-              StreamPhase::Error,
-              Some("The live window feed stopped. Go live again to restart the stream.".into()),
-            );
-          }
+          queue.close();
+          bridge.fail_session(
+            &stopping,
+            "The live window feed stopped. Go live again to restart the stream.".into(),
+          );
         })
         .ok()
     };
@@ -565,6 +597,7 @@ impl StreamBridge {
       counters.clone(),
       stopping.clone(),
       quality.total_kbps(),
+      quality.fps,
     );
     self
       .inner
@@ -579,6 +612,7 @@ impl StreamBridge {
           encoder,
           input,
           forwarder,
+          uplink: uplink_thread,
           stop_source: None,
           counters,
           reporter,
@@ -608,6 +642,7 @@ impl StreamBridge {
   }
 
   pub fn stop_blocking(&self) -> StreamStatus {
+    log::info!("stream: stop requested");
     let _op = self.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
     self.stop_locked();
     self.set_status(StreamPhase::Idle, None)
@@ -640,16 +675,14 @@ impl StreamBridge {
                 Ok(process) => *slot = Some(process),
                 Err(e) => {
                   drop(slot);
-                  bridge.set_status(
-                    StreamPhase::Error,
-                    Some(format!("Could not restart FFmpeg ({e}).")),
-                  );
+                  bridge.fail_session(&stopping, format!("Could not restart FFmpeg ({e})."));
                   return;
                 }
               }
               drop(slot);
               if let Some(counters) = &counters {
                 counters.reconnects.fetch_add(1, Ordering::Relaxed);
+                counters.keyframe_wanted.store(true, Ordering::Release);
               }
               bridge.set_status(StreamPhase::Live, None);
             }
@@ -690,13 +723,9 @@ impl StreamBridge {
             attempt = 0;
           }
           if attempt >= MAX_RECONNECT_ATTEMPTS {
-            bridge.set_status(
-              StreamPhase::Error,
-              Some(
-                "Streaming stopped and couldn't reconnect. Check your network and \
-                 stream key, then try again."
-                  .to_string(),
-              ),
+            bridge.fail_session(
+              &stopping,
+              "Streaming stopped and couldn't reconnect. Check your network and stream key, then try again.".into(),
             );
             return;
           }
@@ -720,6 +749,31 @@ impl StreamBridge {
         }
       })
       .ok()
+  }
+
+  /// A worker reports terminal failure without joining itself. Match the
+  /// session after taking the operation lock so a late failure cannot stop a retry.
+  fn fail_session(&self, stopping: &Arc<AtomicBool>, message: String) {
+    if stopping.swap(true, Ordering::AcqRel) {
+      return;
+    }
+    log::warn!("stream: ending the session: {message}");
+    let bridge = self.clone();
+    let stopping = stopping.clone();
+    std::thread::spawn(move || {
+      let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
+      let is_current = bridge
+        .inner
+        .session
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|session| Arc::ptr_eq(&session.stopping, &stopping));
+      if is_current {
+        bridge.stop_locked();
+        bridge.set_status(StreamPhase::Error, Some(message));
+      }
+    });
   }
 
   /// Kills the FFmpeg process and joins the supervisor. Caller must hold the
@@ -757,6 +811,9 @@ impl StreamBridge {
       feed.input.lock().unwrap_or_else(|p| p.into_inner()).take();
       if let Some(forwarder) = feed.forwarder.take() {
         let _ = forwarder.join();
+      }
+      if let Some(uplink) = feed.uplink.take() {
+        let _ = uplink.join();
       }
       if let Some(reporter) = feed.reporter.take() {
         let _ = reporter.join();
@@ -1325,7 +1382,7 @@ fn window_encoder_args(
     // No `-fflags nobuffer` here: it makes FFmpeg discard what it read while
     // probing, which at the start of a stream is its first ~2 seconds of video.
     args.extend(
-      ["-probesize", "262144", "-analyzeduration", "0", "-f", demuxer].map(String::from),
+      ["-probesize", "262144", "-analyzeduration", "100000", "-f", demuxer].map(String::from),
     );
     args.extend(["-framerate".to_string(), quality.fps.to_string()]);
     // Raw H.264 packets arrive with no timestamps at all, so FFmpeg's input
@@ -1352,7 +1409,10 @@ fn window_encoder_args(
     // wall-clock stamping here: on a raw stream it stops audio from arriving
     // at all (measured), and the samples already carry their own timing.
     args.extend(
-      ["-thread_queue_size", "1024", "-f", "f32le", "-ar", "48000", "-ac", "2"]
+      // The format is known. Avoid buffering a second of PCM to probe it
+      // while the video pipe waits for FFmpeg to start draining.
+      ["-thread_queue_size", "1024", "-probesize", "32", "-analyzeduration", "1",
+       "-f", "f32le", "-ar", "48000", "-ac", "2"]
         .map(String::from),
     );
     args.extend(["-i".to_string(), format!("tcp://127.0.0.1:{port}")]);

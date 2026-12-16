@@ -252,9 +252,15 @@ const {
   qualityIsUpscaled: streamQualityUpscaled,
   sourceHeight: streamSourceHeight,
   initialize,
-  start: startStream,
+  start: startSource,
   end: endStream,
 } = useStreamOutput()
+
+// Use the same window creation and preflight sequence as the Go Live menu.
+const startStream = () => {
+  if (streamSource.value === "test") return startSource()
+  useGlobalEmit(appWideActions.goLive, { stream: true })
+}
 
 onMounted(() => {
   initialize()

@@ -32,6 +32,9 @@ export interface StreamStats {
   bitrateKbps: number
   targetKbps: number
   fps: number
+  targetFps: number
+  encoderDrops: number
+  uploadStalls: number
   framesDelayed: number
   delayedPercent: number
   windowFps: number
@@ -139,13 +142,19 @@ interface Capture {
   tracks: MediaStreamTrack[]
 }
 let capture: Capture | null = null
+let captureGeneration = 0
 
 const stopCapture = () => {
   const current = capture
   capture = null
   if (!current) return
-  if (current.recorder.state !== "inactive") current.recorder.stop()
-  current.tracks.forEach((track) => track.stop())
+  try {
+    if (current.recorder.state !== "inactive") current.recorder.stop()
+  } catch (error) {
+    console.warn("Could not stop the window recorder:", error)
+  } finally {
+    current.tracks.forEach((track) => track.stop())
+  }
 }
 
 // WebKit records fragmented MP4 (hardware H.264); Chromium-based webviews
@@ -445,7 +454,7 @@ export const useStreamOutput = () => {
   }
 
   // Captures the live window in-page and streams the recording to the backend.
-  const startLiveWindowCapture = async () => {
+  const startLiveWindowCapture = async (generation: number) => {
     const recordingType = typeof MediaRecorder !== "undefined" && pickRecordingType()
     if (!recordingType || !navigator.mediaDevices?.getDisplayMedia) {
       throw new Error("This app version can't record the live window.")
@@ -459,6 +468,7 @@ export const useStreamOutput = () => {
         audio: false,
       })
     } catch (error) {
+      if (generation !== captureGeneration) return idleStatus()
       if (isGestureError(error)) {
         needsPicker.value = true
         throw new Error("Choose the live output window to start the stream.")
@@ -467,6 +477,11 @@ export const useStreamOutput = () => {
         throw new Error("Window sharing was cancelled, so the stream didn't start.")
       }
       throw error
+    }
+    // The operator can close the live window while an OS prompt is open.
+    if (generation !== captureGeneration) {
+      video.getTracks().forEach((track) => track.stop())
+      return idleStatus()
     }
     // A whole-screen share streams everything the operator does (switching
     // desktops, other apps), so insist on the live window itself.
@@ -490,6 +505,10 @@ export const useStreamOutput = () => {
       throw new Error(`Couldn't open the audio input: ${messageOf(error)}`)
     }
 
+    if (generation !== captureGeneration) {
+      tracks.forEach((track) => track.stop())
+      return idleStatus()
+    }
     const started = await invokeTauri<StreamStatus>("stream_start", {
       streamKey: streamKey.value,
       source: "browser",
@@ -500,22 +519,48 @@ export const useStreamOutput = () => {
       throw error
     })
 
-    const recorder = new MediaRecorder(new MediaStream(tracks), {
-      mimeType: recordingType,
-      videoBitsPerSecond: 8_000_000,
-      audioBitsPerSecond: 192_000,
-    })
+    if (generation !== captureGeneration) {
+      tracks.forEach((track) => track.stop())
+      return idleStatus()
+    }
+    let recorder: MediaRecorder
+    try {
+      recorder = new MediaRecorder(new MediaStream(tracks), {
+        mimeType: recordingType,
+        videoBitsPerSecond: 8_000_000,
+        audioBitsPerSecond: 192_000,
+      })
+    } catch (error) {
+      tracks.forEach((track) => track.stop())
+      await invokeTauri("stream_stop")
+      throw error
+    }
     // Chunks must reach FFmpeg in order, so each send waits for the previous.
     let sending = Promise.resolve()
+    // A congested IPC pipe must not retain a service's worth of Blob objects.
+    // MediaRecorder chunks depend on earlier chunks, so never skip one.
+    let pendingBytes = 0
     recorder.ondataavailable = (event) => {
-      if (!event.data.size) return
+      if (!event.data.size || capture?.recorder !== recorder) return
+      pendingBytes += event.data.size
+      if (pendingBytes > 8 * 1024 * 1024) {
+        end()
+        nuxtApp.runWithContext(() =>
+          useToast().add({ title: "Window sharing fell behind. Restart the stream.", color: "red" })
+        )
+        return
+      }
       sending = sending
         .then(async () => {
           if (capture?.recorder !== recorder) return
           const bytes = new Uint8Array(await event.data.arrayBuffer())
-          await invokeTauri("stream_feed", bytes)
+          if (capture?.recorder === recorder) await invokeTauri("stream_feed", bytes)
         })
-        .catch((error) => console.warn("YouTube feed chunk failed:", error))
+        .catch((error) => {
+          console.warn("YouTube feed chunk failed:", error)
+          if (capture?.recorder === recorder) end()
+        })
+        .finally(() => { pendingBytes -= event.data.size })
     }
     // The operator clicked "Stop sharing" in the OS: that ends the broadcast.
     video.getVideoTracks()[0]?.addEventListener("ended", () => {
@@ -523,7 +568,16 @@ export const useStreamOutput = () => {
     })
 
     capture = { recorder, tracks }
-    recorder.start(250)
+    recorder.onerror = () => {
+      if (capture?.recorder === recorder) end()
+    }
+    try {
+      recorder.start(250)
+    } catch (error) {
+      stopCapture()
+      await invokeTauri("stream_stop")
+      throw error
+    }
     return started
   }
 
@@ -537,7 +591,7 @@ export const useStreamOutput = () => {
     return `Cloud of Worship ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}-${now.getMilliseconds().toString().padStart(3, "0")}`
   }
 
-  const startNativeWindowCapture = async (recordOnly = false) => {
+  const startNativeWindowCapture = async (generation: number, recordOnly = false) => {
     try {
       const name = recordLocally.value || recordOnly ? recordingName() : null
       const started = await invokeTauri<StreamStatus>("stream_start", {
@@ -548,45 +602,52 @@ export const useStreamOutput = () => {
         mixerSettings: mixer.settingsForStart(),
         recordingName: name,
       })
+      if (generation !== captureGeneration) return idleStatus()
       isRecording.value = Boolean(name)
       return started
     } catch (error) {
+      if (generation !== captureGeneration) return idleStatus()
       if (recordOnly || !messageOf(error).includes("isn't available on this OS")) throw error
       if (recordLocally.value) {
         throw new Error("Local recording is not available for window sharing on this computer.")
       }
-      return startLiveWindowCapture()
+      return startLiveWindowCapture(generation)
     }
   }
 
   const start = async (options: { recordOnly?: boolean } = {}) => {
-    if (!isDesktop) return status.value
+    if (!isDesktop || isInvoking.value || isStreaming.value) return status.value
+    const generation = ++captureGeneration
     isInvoking.value = true
     const recordOnly = options.recordOnly === true
     try {
       stopCapture()
+      let started: StreamStatus
       if (recordOnly) {
-        status.value = await startNativeWindowCapture(true)
-        isRecordOnly.value = true
+        started = await startNativeWindowCapture(generation, true)
       } else if (source.value === "live-window") {
-        status.value = await startNativeWindowCapture()
+        started = await startNativeWindowCapture(generation)
       } else {
         if (recordLocally.value) {
           throw new Error("Local recording is available for the live window, not the test pattern.")
         }
-        status.value = await invokeTauri<StreamStatus>("stream_start", {
+        started = await invokeTauri<StreamStatus>("stream_start", {
           streamKey: streamKey.value,
           source: source.value,
           audioDevice: audioDevice.value,
           quality: quality.value,
         })
       }
+      if (generation !== captureGeneration) return status.value
+      status.value = started
+      isRecordOnly.value = recordOnly
       track("STREAM_STARTED", {
         recordOnly,
         source: source.value,
         quality: source.value === "live-window" ? quality.value : DEFAULT_STREAM_QUALITY,
       })
     } catch (error) {
+      if (generation !== captureGeneration) return status.value
       stopCapture()
       isRecording.value = false
       isRecordOnly.value = false
@@ -597,13 +658,14 @@ export const useStreamOutput = () => {
         error: messageOf(error).slice(0, 120),
       })
     } finally {
-      isInvoking.value = false
+      if (generation === captureGeneration) isInvoking.value = false
     }
     return status.value
   }
 
   const stop = async () => {
     if (!isDesktop) return status.value
+    ++captureGeneration
     isInvoking.value = true
     needsPicker.value = false
     stopCapture()
@@ -698,7 +760,7 @@ export const useStreamOutput = () => {
   // A test-pattern run has no window to close, so it just stops.
   const end = () => {
     if (source.value === "test") return void stop()
-    useGlobalEmit(appWideActions.closeLiveWindow)
+    nuxtApp.runWithContext(() => useGlobalEmit(appWideActions.closeLiveWindow))
   }
 
   return {

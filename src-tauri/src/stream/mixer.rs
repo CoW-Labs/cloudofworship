@@ -297,11 +297,9 @@ fn soft_limit(x: f32) -> f32 {
   }
 }
 
-/// Writes one slice. `Ok(false)` means nothing was written because the encoder
-/// is backed up, so the slice can be skipped cleanly. Once a slice has started
-/// it is finished (or the connection is dropped), because a torn slice would
-/// shift every sample after it and turn the audio into noise.
-fn write_slice(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<bool> {
+/// FFmpeg timestamps PCM by sample count. Even skipping a complete slice
+/// shifts every subsequent sample by 10 ms, so retry short stalls in place.
+fn write_slice(stream: &mut impl Write, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
   use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
   let mut written = 0;
   let started = Instant::now();
@@ -311,17 +309,14 @@ fn write_slice(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::
       Ok(n) => written += n,
       Err(e) if e.kind() == Interrupted => {}
       Err(e) if matches!(e.kind(), TimedOut | WouldBlock) => {
-        if written == 0 {
-          return Ok(false);
-        }
-        if stop.load(Ordering::Acquire) || started.elapsed() > Duration::from_secs(5) {
+        if stop.load(Ordering::Acquire) || started.elapsed() > MAX_CATCH_UP {
           return Err(e);
         }
       }
       Err(e) => return Err(e),
     }
   }
-  Ok(true)
+  Ok(())
 }
 
 fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
@@ -341,6 +336,7 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
     }
   };
   let _ = stream.set_nonblocking(false);
+  super::window_capture::prioritise_current_thread();
   let _ = stream.set_nodelay(true);
   let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
   log::info!("audio mixer: encoder connected, {SAMPLE_RATE} Hz stereo");
@@ -354,7 +350,6 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
   let mut ticks: u64 = 0;
   let mut master_peak: f32 = 0.0;
   let mut warned_silent_app = false;
-  let mut skipped_writes: u64 = 0;
 
   while !mixer.stop.load(Ordering::Acquire) {
     next += TICK;
@@ -422,23 +417,11 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
       master_peak = master_peak.max(limited.abs());
       bytes.extend_from_slice(&limited.to_le_bytes());
     }
-    match write_slice(&mut stream, &bytes, &mixer.stop) {
-      Ok(true) => {}
-      Ok(false) => {
-        // The encoder is backed up (a slow upload holds it for a moment). The
-        // slice never started, so skipping it keeps the stream aligned. Giving
-        // up here would silence the rest of the stream even after the upload
-        // recovers.
-        skipped_writes += 1;
-        if skipped_writes == 1 || skipped_writes % 100 == 0 {
-          log::warn!("audio mixer: the encoder is behind; dropped {skipped_writes} slices so far");
-        }
-        continue;
-      }
-      Err(error) => {
+    if let Err(error) = write_slice(&mut stream, &bytes, &mixer.stop) {
+      if !mixer.stop.load(Ordering::Acquire) {
         log::warn!("audio mixer: the encoder closed the audio connection ({error})");
-        break;
       }
+      break;
     }
 
     ticks += 1;
@@ -495,9 +478,16 @@ fn run_mic(mixer: Arc<Mixer>, device: String) {
       }
     };
     let Some(mut stdout) = child.stdout.take() else { break };
-    *mixer.mic_child.lock().unwrap_or_else(|p| p.into_inner()) = Some(child);
-    if mixer.stop.load(Ordering::Acquire) {
-      break;
+    {
+      // Stop may have inspected an empty slot while FFmpeg was spawning.
+      // Check and publish under the same lock so someone always reaps it.
+      let mut slot = mixer.mic_child.lock().unwrap_or_else(|p| p.into_inner());
+      if mixer.stop.load(Ordering::Acquire) {
+        let _ = child.kill();
+        let _ = child.wait();
+        break;
+      }
+      *slot = Some(child);
     }
 
     let mut buffer = vec![0u8; 8192];
@@ -618,4 +608,48 @@ fn start_app_capture(mixer: &Arc<Mixer>) -> Result<SCStream, String> {
     .start_capture()
     .map_err(|e| format!("Could not start app audio capture ({e})."))?;
   Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::io::{ErrorKind, Result};
+
+  #[derive(Default)]
+  struct StalledWriter {
+    calls: usize,
+    bytes: Vec<u8>,
+  }
+
+  impl Write for StalledWriter {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+      self.calls += 1;
+      match self.calls {
+        1 => Err(ErrorKind::WouldBlock.into()),
+        3 => Err(ErrorKind::TimedOut.into()),
+        _ => {
+          let count = bytes.len().min(3);
+          self.bytes.extend_from_slice(&bytes[..count]);
+          Ok(count)
+        }
+      }
+    }
+
+    fn flush(&mut self) -> Result<()> { Ok(()) }
+  }
+
+  #[test]
+  fn retries_stalls_before_and_during_a_stereo_sample() {
+    let mut writer = StalledWriter::default();
+    let sample = [1, 2, 3, 4, 5, 6, 7, 8];
+    write_slice(&mut writer, &sample, &AtomicBool::new(false)).unwrap();
+    assert_eq!(writer.bytes, sample);
+  }
+
+  #[test]
+  fn stop_interrupts_a_blocked_mixer() {
+    let mut writer = StalledWriter::default();
+    assert!(write_slice(&mut writer, &[0; 8], &AtomicBool::new(true)).is_err());
+    assert_eq!(writer.calls, 1);
+  }
 }

@@ -13,7 +13,7 @@
         >
           <div class="flex w-max items-center gap-6">
             <div v-if="showStream" class="flex shrink-0 items-center gap-3">
-              <span class="flex w-[5.25rem] items-center gap-1.5 whitespace-nowrap font-semibold text-gray-900 dark:text-white">
+              <span class="flex items-center gap-1.5 whitespace-nowrap font-semibold text-gray-900 dark:text-white">
                 <span class="h-2 w-2 shrink-0 rounded-full" :class="streamHealth.dot" />
                 {{ streamHealth.label }}
               </span>
@@ -37,7 +37,7 @@
                    them sit snug and nothing moves sideways as values change. -->
               <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
                 <template v-if="streamStats">
-                  <span class="inline-block w-[4.6ch] tabular-nums">{{ kbpsParts(streamStats.bitrateKbps).value }}</span>{{ kbpsParts(streamStats.bitrateKbps).unit }}
+                  <span class="inline-block w-[4ch] text-right tabular-nums">{{ kbpsParts(streamStats.bitrateKbps).value }}</span>{{ kbpsParts(streamStats.bitrateKbps).unit }}
                   <template v-if="!isRecordOnly">
                     <span class="text-gray-400 dark:text-[#6b7280]">/ {{ formatKbps(streamStats.targetKbps) }} target</span>
                   </template>
@@ -185,7 +185,7 @@ const showNdi = computed(
 
 const SILENT_DB = -60
 const SETTLE_SECS = 5
-const MIN_HEALTHY_FPS = 25
+const MIN_HEALTHY_FPS_RATIO = 0.9
 const MAX_HEALTHY_DELAYED_PERCENT = 2
 
 const streamHealth = computed(() => {
@@ -194,7 +194,7 @@ const streamHealth = computed(() => {
   }
   const current = streamStats.value
   if (current && current.uptimeSecs > SETTLE_SECS) {
-    if (current.fps < MIN_HEALTHY_FPS || current.delayedPercent > MAX_HEALTHY_DELAYED_PERCENT) {
+    if (current.fps < current.targetFps * MIN_HEALTHY_FPS_RATIO || current.delayedPercent > MAX_HEALTHY_DELAYED_PERCENT) {
       return { label: "Struggling", dot: "bg-amber-500" }
     }
   }

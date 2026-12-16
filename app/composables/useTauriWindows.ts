@@ -1,5 +1,6 @@
 import type { BackgroundThrottlingPolicy } from '@tauri-apps/api/window'
 import { useAppStore } from '~/store/app'
+import { desktopLiveWindowBounds } from '~/utils/desktopLiveWindowBounds'
 import { WEBVIEW2_WINDOW_OPTIONS } from '~/utils/constants'
 
 /**
@@ -106,34 +107,27 @@ export const useTauriWindows = () => {
       const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow')
       const monitors = await getMonitors()
 
-      if (monitors.length === 0) {
+      const targetMonitor = monitors[monitorIndex ?? 0] ?? monitors[0]
+      if (!targetMonitor) {
         throw new Error('No monitors detected')
       }
 
-      // Select target monitor
-      const targetMonitor = monitors[monitorIndex || 0] || monitors[0]
-
-      // Get fullscreen setting from store
-      const isFullscreen = appStore.currentState.settings.liveWindowFullscreen ?? true
-
-      // Monitors report physical pixels but window options are logical, so the
-      // scale factor has to be divided out for HiDPI/scaled displays.
-      const scale = targetMonitor.scaleFactor || 1
+      const isFullscreen = appStore.currentState.settings.liveWindowFullscreen ?? false
+      const bounds = desktopLiveWindowBounds(targetMonitor, isFullscreen)
 
       // Create the window
       const liveWindow = new WebviewWindow(liveWindowLabel, {
         url: '/live',
         ...WEBVIEW2_WINDOW_OPTIONS,
         title: 'Cloud of Worship - Live Output',
-        fullscreen: isFullscreen,
+        fullscreen: false,
         alwaysOnTop: false,
-        decorations: !isFullscreen, // Show decorations only when not fullscreen
+        // No title bar, even windowed: the projector and the stream show only
+        // the slide. Drag anywhere on it to move it (see /live).
+        decorations: false,
         resizable: true,
         skipTaskbar: false,
-        x: targetMonitor.position.x / scale,
-        y: targetMonitor.position.y / scale,
-        width: targetMonitor.size.width / scale,
-        height: targetMonitor.size.height / scale,
+        ...bounds,
         // Keep playing videos and animations at full speed while the window
         // sits on another desktop: the YouTube stream captures it (macOS 14+).
         backgroundThrottling: 'disabled' as BackgroundThrottlingPolicy,
