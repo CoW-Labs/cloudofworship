@@ -38,7 +38,7 @@ import {
 // *proportions* as a 1600x900 one instead of the same absolute pixels.
 export const PANEL_SIZE_LIMITS = {
   quickActionsWidth: { min: 240, max: 550, default: 340 },
-  liveOutputWidth: { min: 320, max: 600, default: 450 },
+  liveOutputWidth: { min: 320, max: 1200, default: 450 },
   previewHeight: { min: 170, max: 900, default: 290 },
   livePreviewHeight: { min: 140, max: 700, default: 280 },
   transcriptPanelHeight: { min: 160, max: 520, default: 280 },
@@ -50,7 +50,7 @@ export const PANEL_SIZE_LIMITS = {
 // the absolute limits above.
 export const PANEL_SIZE_RATIOS = {
   quickActionsWidth: { axis: "width", ideal: 0.21, min: 0.18, max: 0.34 },
-  liveOutputWidth: { axis: "width", ideal: 0.28, min: 0.25, max: 0.38 },
+  liveOutputWidth: { axis: "width", ideal: 0.28, min: 0.25, max: 0.76 },
   previewHeight: { axis: "height", ideal: 0.35, min: 0.26, max: 0.6 },
   livePreviewHeight: { axis: "height", ideal: 0.34, min: 0.22, max: 0.55 },
   transcriptPanelHeight: { axis: "height", ideal: 0.34, min: 0.22, max: 0.5 },

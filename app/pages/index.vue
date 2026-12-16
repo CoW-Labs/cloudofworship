@@ -51,7 +51,9 @@ const appStore = useAppStore()
 // Resizable panel widths — bounds and defaults track the viewport so the three
 // columns keep their proportions on smaller screens instead of squeezing the
 // centre column down to two thumbnails per row.
-const { panelBounds, panelSize, commitPanelSize } = usePanelLayout()
+const { panelBounds, panelSize, commitPanelSize, availableWidth } =
+  usePanelLayout()
+const MIN_CENTER_WIDTH = 360
 const quickActionsBounds = panelBounds("quickActionsWidth")
 const liveOutputBounds = panelBounds("liveOutputWidth")
 const quickActionsLayoutWidth = panelSize("quickActionsWidth")
@@ -94,8 +96,14 @@ const onResizeMove = (event: MouseEvent) => {
     )
   } else {
     const { min, max } = liveOutputBounds.value
+    // The schedule in the middle always keeps a usable width.
+    const roomForRight = Math.max(
+      min,
+      availableWidth.value - quickActionsWidth.value - MIN_CENTER_WIDTH
+    )
     liveOutputWidth.value = Math.min(
       max,
+      roomForRight,
       Math.max(min, resizeStartWidth - delta)
     )
   }

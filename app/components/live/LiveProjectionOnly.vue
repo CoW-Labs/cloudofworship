@@ -493,7 +493,8 @@ import {
   safePlayMedia,
   safePostMessage,
 } from "~/utils/browserSafety"
-import { externalEmbedUrl } from "~/utils/externalVideo"
+import { externalEmbedUrl, externalPlayerMessage } from "~/utils/externalVideo"
+import { listenToExternalPlayer } from "~/utils/externalPlayerClock"
 import { cameraCaptureIsExclusive } from "~/composables/useCameraStream"
 import useCameraShare from "~/composables/useCameraShare"
 import {
@@ -1523,6 +1524,52 @@ const sendEmbedMute = () => {
 watch(effectiveMuted, (muted, wasMuted) => {
   if (muted !== wasMuted) sendEmbedMute()
 })
+
+// The embed asks to autoplay, but a player that loads with the window (the
+// slide was already live when the live window opened) can come up paused on
+// its cover picture. Once the player answers, nudge it to play, unless the
+// operator has sent it a command. Only in the first seconds of each player, and only
+// until it plays, so it never fights a pause pressed later.
+const AUTOPLAY_GRACE_MS = 8000
+let autoplayWatch: ReturnType<typeof listenToExternalPlayer> | null = null
+let autoplayTimer: ReturnType<typeof setTimeout> | null = null
+const stopAutoplayWatch = () => {
+  autoplayWatch?.stop()
+  autoplayWatch = null
+  if (autoplayTimer) clearTimeout(autoplayTimer)
+  autoplayTimer = null
+}
+watch(
+  [iframe, embedSrc],
+  ([el, src]) => {
+    stopAutoplayWatch()
+    const data = props.slide?.data as ExternalVideo | undefined
+    if (!el || !src || !props.fullScreen) return
+    if (data?.type !== "youtube" && data?.type !== "vimeo") return
+    const type = data.type
+    const startedAt = Date.now()
+    const commandAt = props.slide?.slideStyle?.mediaCommandAt
+    let nudges = 0
+    const watcher = listenToExternalPlayer(el, type, (state) => {
+      const stillStarting = Date.now() - startedAt < AUTOPLAY_GRACE_MS
+      // Any play, pause or seek from the operator since this player loaded
+      // wins: from then on the player does what it is told.
+      const operatorPaused = props.slide?.slideStyle?.mediaCommandAt !== commandAt
+      if (state.playing || !stillStarting) {
+        if (autoplayWatch === watcher) stopAutoplayWatch()
+        return
+      }
+      if (operatorPaused || nudges >= 3) return
+      nudges++
+      safePostMessage(el.contentWindow, externalPlayerMessage(type, { kind: "play" }), "*")
+      sendEmbedMute()
+    })
+    autoplayWatch = watcher
+    autoplayTimer = setTimeout(stopAutoplayWatch, AUTOPLAY_GRACE_MS)
+  },
+  { flush: "post" }
+)
+onBeforeUnmount(stopAutoplayWatch)
 // Files take the level straight on the element; embeds through their API.
 const applyMediaVolume = () => {
   if (video.value) video.value.volume = mediaVolume.value

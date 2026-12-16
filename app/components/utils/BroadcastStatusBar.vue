@@ -2,7 +2,7 @@
   <Transition name="broadcast-bar" :css="!settings.reduceEffects">
     <div
       v-if="showStream || showNdi"
-      class="flex shrink-0 items-center gap-4 border-t border-gray-200 bg-white py-2 pl-4 pr-[4.5rem] text-xs [--bar-bg:#ffffff] dark:border-white/10 dark:bg-[#131a27] dark:[--bar-bg:#131a27]"
+      class="flex shrink-0 items-center gap-4 border-t border-gray-200 bg-white px-4 py-2 text-xs [--bar-bg:#ffffff] dark:border-white/10 dark:bg-[#131a27] dark:[--bar-bg:#131a27]"
     >
       <!-- Only the readouts scroll, and fade at whichever edge has more past it.
            The mixer stays put on the right. -->
