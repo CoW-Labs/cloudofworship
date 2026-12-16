@@ -41,9 +41,18 @@
 
       <SettingsRow
         label="YouTube stream key"
-        description="Find it in YouTube Studio under Go Live, then Stream settings. It stays on this device."
         stacked
       >
+        <template #description>
+          Find it in YouTube Studio under Go Live, then Stream settings. It stays on this device.
+          <a
+            href="https://cloudofworship.com/blog/what-is-a-youtube-stream-key-and-how-to-find-it"
+            target="_blank"
+            rel="noopener"
+            class="border-b border-primary-200 text-primary-900 dark:text-primary-100 hover:text-primary-700 dark:hover:text-primary-300"
+            >How to find your key</a
+          >
+        </template>
         <CowInput
           v-model="streamKey"
           class="stream-key-input w-full mt-3"
