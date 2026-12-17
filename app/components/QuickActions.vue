@@ -49,10 +49,9 @@
                 <SearchIcon class="w-4 h-4 text-gray-400 dark:text-[#9aa3b2]" />
               </template>
             </UInput>
-            <!-- type="transition": the span also runs the 3.6s infinite
-                 shimmer, and without this Vue waits for that animation, not
-                 the 150ms fade, so the faded-out span kept repainting for
-                 most of every 5s cycle. -->
+            <!-- type="transition": the span also runs the shimmer sweep, and
+                 without this Vue waits for that animation, not the 150ms
+                 fade, before removing the faded-out span. -->
             <Transition name="quick-actions-placeholder-fade" type="transition">
               <span
                 v-if="!searchInput"
@@ -2338,7 +2337,13 @@ watch(focusedActionIndex, () => {
   background-clip: text;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: quick-actions-placeholder-shimmer 3.6s ease-in-out infinite;
+  /* One sweep per suggestion, then it rests. A background-position animation
+     repaints the text on every frame, and an endless one kept the whole
+     operator window recompositing at 60fps: about 1.5 CPU cores and a third of
+     an integrated GPU on a quad-core laptop (measured), taken from the live
+     window and the stream encoder. The span is re-keyed for each suggestion,
+     so the sweep replays every 5s. */
+  animation: quick-actions-placeholder-shimmer 1.6s ease-in-out 1 forwards;
 }
 
 .quick-actions-searching-text {
