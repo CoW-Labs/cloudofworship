@@ -27,7 +27,6 @@
     <NdiOutputSettings v-else source="live" />
 
     <SettingsGroup
-      v-if="streamingEnabled"
       title="Live stream"
       note="Broadcast your live output (slides/lyrics) and audio online. Going live streams the live output window automatically."
     >
@@ -275,7 +274,6 @@ onMounted(() => {
   initialize()
 })
 
-const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
 const streamQualityNote = computed(() =>
   streamQualityUpscaled.value
     ? `Your live window is ${streamSourceHeight.value}p, so this quality is an upscale. It won't look sharper than 1080p.`
