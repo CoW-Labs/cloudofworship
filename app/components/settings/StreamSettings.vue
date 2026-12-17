@@ -39,13 +39,48 @@
       </template>
 
       <SettingsRow
-        label="YouTube stream key"
+        label="Stream to"
+        description="Where your stream goes. Pick Other for any RTMP server."
+      >
+        <SettingsSelect
+          width="w-full sm:w-[160px]"
+          :options="destinationChoices"
+          :model-value="streamDestinationDetails.label"
+          :disabled="isStreaming"
+          @change="setDestinationChoice"
+        />
+      </SettingsRow>
+
+      <SettingsRow
+        v-if="streamDestination === 'custom'"
+        label="Server URL"
+        description="Starts with rtmp:// or rtmps://. Your platform lists it next to the stream key."
+        stacked
+      >
+        <CowInput
+          v-model="customServer"
+          class="stream-key-input w-full mt-3"
+          label="Paste the server URL"
+          placeholder="rtmps://live.example.com/app"
+          :disabled="isStreaming"
+        />
+        <p
+          v-if="customServer.trim() && !serverIsValid"
+          class="mt-1.5 text-xs text-amber-600 dark:text-amber-400"
+        >
+          That doesn't look like an RTMP address. It should start with rtmp:// or rtmps://.
+        </p>
+      </SettingsRow>
+
+      <SettingsRow
+        label="Stream key"
         stacked
       >
         <template #description>
-          Find it in YouTube Studio under Go Live, then Stream settings. It stays on this device.
+          {{ streamDestinationDetails.keyHelp }} It stays on this device.
           <a
-            href="https://cloudofworship.com/blog/what-is-a-youtube-stream-key-and-how-to-find-it"
+            v-if="streamDestinationDetails.keyHelpUrl"
+            :href="streamDestinationDetails.keyHelpUrl"
             target="_blank"
             rel="noopener"
             class="border-b border-primary-200 text-primary-900 dark:text-primary-100 hover:text-primary-700 dark:hover:text-primary-300"
@@ -57,7 +92,7 @@
           class="stream-key-input w-full mt-3"
           label="Paste your key"
           type="password"
-          placeholder="xxxx-xxxx-xxxx-xxxx"
+          :placeholder="streamDestinationDetails.keyPlaceholder"
           :disabled="isStreaming"
         />
       </SettingsRow>
@@ -104,7 +139,7 @@
 
       <SettingsRow
         label="Check before streaming"
-        description="Before each stream, test your upload speed, your connection to YouTube and your audio level."
+        :description="`Before each stream, test your upload speed, your connection to ${platformName} and your audio level.`"
       >
         <CowToggle
           bare
@@ -116,7 +151,7 @@
 
       <SettingsRow
         label="Send a test pattern instead"
-        description="Broadcasts color bars and a tone rather than your live output — handy to confirm the YouTube connection first."
+        :description="`Broadcasts color bars and a tone instead of your live output. Handy for checking ${platformName} works before Sunday.`"
       >
         <CowToggle
           bare
@@ -148,7 +183,7 @@
             size="2xs"
             class="!px-3.5 !py-1.5 text-xs"
             :loading="streamBusy"
-            :disabled="!streamKey.trim()"
+            :disabled="!hasStreamKey"
             @click="startStream"
           >
             <Icon name="i-ph-broadcast" class="w-3.5 h-3.5" />
@@ -173,10 +208,10 @@
         >
           <li class="flex items-center gap-2.5 py-2.5">
             <Icon
-              :name="streamKey.trim() ? 'i-ph-key' : 'i-ph-warning'"
+              :name="hasStreamKey ? 'i-ph-key' : 'i-ph-warning'"
               class="w-4 h-4 shrink-0"
               :class="
-                streamKey.trim()
+                hasStreamKey
                   ? 'text-gray-400 dark:text-[#9aa3b2]'
                   : 'text-amber-500'
               "
@@ -185,10 +220,10 @@
             <span
               class="ml-auto font-medium"
               :class="
-                !streamKey.trim() && 'text-amber-600 dark:text-amber-400'
+                !hasStreamKey && 'text-amber-600 dark:text-amber-400'
               "
             >
-              {{ streamKey.trim() ? "Added" : "Add one above to go live" }}
+              {{ streamKeyStatus }}
             </span>
           </li>
           <li class="flex items-center gap-2.5 py-2.5">
@@ -228,6 +263,8 @@
 </template>
 
 <script setup lang="ts">
+import { STREAM_DESTINATIONS } from "~/composables/useStreamOutput"
+
 const { enabled: ndiOnly } = useNdiOnlyMode()
 // Off: the original Live-only NDI from the live window.
 const { enabled: ndiOffscreen } = useNdiOffscreenOutputs()
@@ -248,6 +285,13 @@ const {
   isInvoking: streamBusy,
   isStreaming,
   streamKey,
+  hasStreamKey,
+  destination: streamDestination,
+  setDestination,
+  destinationDetails: streamDestinationDetails,
+  platformName,
+  customServer,
+  serverIsValid,
   source: streamSource,
   streamOnGoLive,
   audioChoices: streamAudioChoices,
@@ -272,6 +316,20 @@ const startStream = () => {
 
 onMounted(() => {
   initialize()
+})
+
+const destinationChoices = STREAM_DESTINATIONS.map((destination) => destination.label)
+const setDestinationChoice = (label: string) => {
+  const choice = STREAM_DESTINATIONS.find((destination) => destination.label === label)
+  if (choice) setDestination(choice.id)
+}
+
+const streamKeyStatus = computed(() => {
+  if (hasStreamKey.value) return "Added"
+  if (streamDestination.value === "custom" && !serverIsValid.value) {
+    return customServer.value.trim() ? "Check the server URL" : "Add a server URL above"
+  }
+  return "Add one above to go live"
 })
 
 const streamQualityNote = computed(() =>

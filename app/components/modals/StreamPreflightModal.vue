@@ -175,7 +175,7 @@
 
 <script setup lang="ts">
 // The pre-flight check shown before a stream starts (see the go-live
-// handler in the app layout): upload speed, whether YouTube's server can be
+// handler in the app layout): upload speed, whether the platform's server can be
 // reached, a live meter for the chosen audio input, and the quality and
 // encoder the stream will use. Nothing here blocks going live; it tells the
 // operator what to fix first.
@@ -213,7 +213,8 @@ const {
   audioDeviceName,
   meterDb,
   getPlan,
-  checkYoutube,
+  checkServer,
+  platformName,
   measureUploadMbps,
   startAudioMeter,
   stopAudioMeter,
@@ -291,7 +292,7 @@ const runChecks = async () => {
     .then((result) => id === run && (plan.value = result))
     .catch((error) => console.warn("Couldn't read the stream plan:", error))
 
-  checkYoutube()
+  checkServer()
     .then((ms) => id === run && (youtube.value = { state: "ok", ms }))
     .catch((error) => {
       if (id === run) youtube.value = { state: "fail", error: String(error) }
@@ -421,20 +422,25 @@ const internetRow = computed<Row>(() => {
   }
 })
 
+// "YouTube", "Facebook", or "Server" for a custom RTMP address.
+const serverLabel = computed(() =>
+  platformName.value === "your server" ? "Server" : platformName.value
+)
+
 const youtubeRow = computed<Row>(() => {
   const { state, ms, error } = youtube.value
   if (state === "checking")
-    return { key: "youtube", label: "YouTube", value: "Connecting…", state }
+    return { key: "youtube", label: serverLabel.value, value: "Connecting…", state }
   if (state === "ok")
     return {
       key: "youtube",
-      label: "YouTube",
+      label: serverLabel.value,
       value: `Reachable (${ms} ms)`,
       state,
     }
   return {
     key: "youtube",
-    label: "YouTube",
+    label: serverLabel.value,
     value: "Not reachable",
     state,
     hint: error || "Check this computer's internet connection.",
