@@ -1,4 +1,6 @@
 import { useAudioMixer } from "~/composables/useAudioMixer"
+import type { PostHog } from "posthog-js"
+import type { FeatureFlagKey } from "~/composables/useFeatureFlags"
 
 // Frontend control for the desktop (Tauri) YouTube streaming feature. Talks to
 // the Rust `stream` module's stream_start/stream_stop/stream_status commands and
@@ -183,6 +185,9 @@ export const useStreamOutput = () => {
   const nuxtApp = useNuxtApp()
   const track = (event: string, properties?: Record<string, unknown>) =>
     nuxtApp.runWithContext(() => usePosthogCapture(event, properties))
+  // A PostHog flag read at go-live. False when PostHog isn't running.
+  const checkFeatureFlag = (key: FeatureFlagKey): boolean =>
+    (nuxtApp.$posthog as PostHog | undefined)?.isFeatureEnabled(key) === true
 
   const status = useState<StreamStatus>("stream-status", idleStatus)
   const isInvoking = useState<boolean>("stream-pending", () => false)
@@ -601,6 +606,9 @@ export const useStreamOutput = () => {
         quality: quality.value,
         mixerSettings: mixer.settingsForStart(),
         recordingName: name,
+        // Remote off switch for in-process GPU encoding (Windows). An
+        // unreachable flag reads as off, which keeps the GPU encoder.
+        gpuEncoder: !checkFeatureFlag("disable-gpu-encoder"),
       })
       if (generation !== captureGeneration) return idleStatus()
       isRecording.value = Boolean(name)

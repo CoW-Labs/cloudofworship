@@ -1,13 +1,15 @@
-//! Audio mixer for the live window stream (macOS).
+//! Audio mixer for the live window stream (macOS and Windows).
 //!
 //! The stream used to take one audio input device straight into FFmpeg, so
 //! anything the app itself played (a video slide, a song track) never reached
 //! the broadcast. The mixer fixes that by owning the audio instead:
 //!
-//! * the **microphone** (the chosen input device) is read by a small FFmpeg
-//!   process that writes raw 48 kHz stereo floats;
-//! * the **app audio** is captured with ScreenCaptureKit, filtered to this app
-//!   only, so nothing else on the computer (notifications, music) leaks in;
+//! * the **microphone** (the chosen input device) is read as raw 48 kHz
+//!   stereo floats: by a small FFmpeg process on macOS, and in-process with
+//!   WASAPI on Windows (see `win.rs`);
+//! * the **app audio** is captured for this app only, so nothing else on the
+//!   computer (notifications, music) leaks in: ScreenCaptureKit on macOS
+//!   (`mac.rs`), process loopback on Windows (`win.rs`);
 //! * a mixer thread adds the two with their own gain and mute, ten
 //!   milliseconds at a time, and writes the result to the encoder over a
 //!   loopback socket as one steady stream.
@@ -29,12 +31,19 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use screencapturekit::cm::CMSampleBufferExt;
-use screencapturekit::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::MixerSettings;
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac as platform;
+#[cfg(target_os = "windows")]
+mod win;
+#[cfg(target_os = "windows")]
+use win as platform;
 
 pub const MIC: usize = 0;
 pub const APP: usize = 1;
@@ -119,8 +128,10 @@ pub struct Mixer {
   /// arriving" check a few seconds in.
   app_packets: AtomicU64,
   threads: Mutex<Vec<JoinHandle<()>>>,
+  /// The FFmpeg microphone reader, when one runs (always on macOS; on
+  /// Windows only if WASAPI can't find the device).
   mic_child: Mutex<Option<Child>>,
-  app_capture: Mutex<Option<SCStream>>,
+  app_capture: Mutex<Option<platform::AppCapture>>,
 }
 
 /// What the panel shows for one source.
@@ -191,14 +202,14 @@ impl Mixer {
       let mixer = mixer.clone();
       if let Ok(handle) = std::thread::Builder::new()
         .name("cow-audio-mic".into())
-        .spawn(move || run_mic(mixer, device))
+        .spawn(move || platform::run_mic(mixer, device))
       {
         threads.push(handle);
       }
     }
     *mixer.threads.lock().unwrap_or_else(|p| p.into_inner()) = threads;
 
-    match start_app_capture(&mixer) {
+    match platform::start_app_capture(&mixer) {
       Ok(stream) => {
         *mixer.app_capture.lock().unwrap_or_else(|p| p.into_inner()) = Some(stream);
         mixer.sources[APP].present.store(true, Ordering::Relaxed);
@@ -272,8 +283,8 @@ impl Mixer {
       let _ = child.kill();
       let _ = child.wait();
     }
-    if let Some(stream) = self.app_capture.lock().unwrap_or_else(|p| p.into_inner()).take() {
-      let _ = stream.stop_capture();
+    if let Some(capture) = self.app_capture.lock().unwrap_or_else(|p| p.into_inner()).take() {
+      capture.stop();
     }
     let threads = std::mem::take(&mut *self.threads.lock().unwrap_or_else(|p| p.into_inner()));
     for thread in threads {
@@ -457,7 +468,7 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
 
 /// Reads the microphone through its own FFmpeg process and feeds the mixer,
 /// restarting it if the device drops out.
-fn run_mic(mixer: Arc<Mixer>, device: String) {
+fn run_mic_ffmpeg(mixer: Arc<Mixer>, device: String) {
   let mut failures = 0;
   while !mixer.stop.load(Ordering::Acquire) {
     let started = Instant::now();
@@ -523,91 +534,6 @@ fn run_mic(mixer: Arc<Mixer>, device: String) {
     log::warn!("audio mixer: the microphone input ended; restarting it");
     std::thread::sleep(Duration::from_secs(1));
   }
-}
-
-/// ScreenCaptureKit audio for this app only. The picture side is the smallest
-/// the API allows at one frame a second: it is only here to carry the audio.
-fn start_app_capture(mixer: &Arc<Mixer>) -> Result<SCStream, String> {
-  let content = SCShareableContent::create()
-    .with_on_screen_windows_only(false)
-    .get()
-    .map_err(|e| {
-      format!(
-        "macOS refused to list the apps ({e}). Allow Cloud of Worship in System Settings, \
-         Privacy & Security, Screen & System Audio Recording."
-      )
-    })?;
-  let display = content.displays().into_iter().next().ok_or("No display was found.")?;
-  let pid = std::process::id() as i32;
-  let apps = content.applications();
-  let this_app = apps
-    .iter()
-    .find(|a| a.process_id() == pid)
-    .ok_or("macOS did not list Cloud of Worship as a running app.")?;
-  let filter = SCContentFilter::create()
-    .with_display(&display)
-    .with_including_applications(&[this_app], &[])
-    .try_build()
-    .map_err(|e| format!("Could not set up app audio capture ({e})."))?;
-  let configuration = SCStreamConfiguration::new()
-    .with_width(2)
-    .with_height(2)
-    .with_minimum_frame_interval(&CMTime::new(1, 1))
-    .with_captures_audio(true)
-    .with_sample_rate(SAMPLE_RATE as i32)
-    .with_channel_count(2);
-
-  let mut stream = SCStream::new(&filter, &configuration);
-  let target = mixer.clone();
-  let audio_handler = stream.add_output_handler(
-    move |sample: CMSampleBuffer, kind: SCStreamOutputType| {
-      if kind != SCStreamOutputType::Audio {
-        return;
-      }
-      target.app_packets.fetch_add(1, Ordering::Relaxed);
-      let Some(list) = sample.audio_buffer_list() else { return };
-      let float = |data: &[u8]| -> Vec<f32> {
-        data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
-      };
-      let mut interleaved: Vec<f32>;
-      if list.num_buffers() >= 2 {
-        // One buffer per channel (the usual shape): weave left and right.
-        let (Some(left), Some(right)) = (list.buffer(0), list.buffer(1)) else { return };
-        let (left, right) = (float(left.data()), float(right.data()));
-        let frames = left.len().min(right.len());
-        interleaved = Vec::with_capacity(frames * 2);
-        for i in 0..frames {
-          interleaved.push(left[i]);
-          interleaved.push(right[i]);
-        }
-      } else if let Some(buffer) = list.get(0) {
-        let data = float(buffer.data());
-        if buffer.number_channels >= 2 {
-          interleaved = data;
-        } else {
-          interleaved = Vec::with_capacity(data.len() * 2);
-          for sample in data {
-            interleaved.push(sample);
-            interleaved.push(sample);
-          }
-        }
-      } else {
-        return;
-      }
-      target.push(APP, &interleaved);
-    },
-    SCStreamOutputType::Audio,
-  );
-  if audio_handler.is_none() {
-    return Err("macOS rejected the app audio capture.".into());
-  }
-  // The stream also produces tiny pictures; give them somewhere to go so the
-  // system doesn't log a dropped frame for each one.
-  let _ = stream.add_output_handler(|_: CMSampleBuffer, _: SCStreamOutputType| {}, SCStreamOutputType::Screen);
-  stream
-    .start_capture()
-    .map_err(|e| format!("Could not start app audio capture ({e})."))?;
-  Ok(stream)
 }
 
 #[cfg(test)]

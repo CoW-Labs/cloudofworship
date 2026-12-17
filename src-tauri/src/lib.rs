@@ -8,6 +8,8 @@ mod ndi;
 mod desktop_update;
 mod easyworship;
 mod stream;
+#[cfg(target_os = "windows")]
+mod win_audio;
 
 /// WebView2 flags for every window of the app. They must be the same on all
 /// of them: windows with different flags get separate browser processes, and

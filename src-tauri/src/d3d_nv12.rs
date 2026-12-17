@@ -210,6 +210,21 @@ impl Nv12Converter {
     })
   }
 
+  /// Converts only `area` of each source frame (left, top, right, bottom in
+  /// source pixels), scaled to the full output: the page inside a window's
+  /// frame, say. The whole frame is used until this is called.
+  pub fn crop_source(&self, area: (u32, u32, u32, u32)) {
+    let rect = windows::Win32::Foundation::RECT {
+      left: area.0 as i32,
+      top: area.1 as i32,
+      right: area.2 as i32,
+      bottom: area.3 as i32,
+    };
+    unsafe {
+      self.video_context.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&rect));
+    }
+  }
+
   /// Whether this converter was built for frames of this size.
   pub fn takes(&self, source_width: u32, source_height: u32) -> bool {
     let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -235,6 +250,44 @@ impl Nv12Converter {
       let mut streams = [stream];
       let result =
         self.video_context.VideoProcessorBlt(&self.processor, &self.output_view, 0, &streams);
+      ManuallyDrop::drop(&mut streams[0].pInputSurface);
+      result.map_err(|e| format!("The graphics card couldn't convert a frame ({e})."))
+    }
+  }
+
+  /// A target `blit_into` can write to: an NV12 texture of the output size on
+  /// this converter's device (the hardware encoder's input textures).
+  pub fn output_view(
+    &self,
+    texture: &ID3D11Texture2D,
+  ) -> Result<ID3D11VideoProcessorOutputView, String> {
+    let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+      ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+      Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+        Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+      },
+    };
+    let mut view = None;
+    unsafe {
+      self
+        ._video_device
+        .CreateVideoProcessorOutputView(texture, &self._enumerator, &desc, Some(&mut view))
+        .map_err(|e| format!("Could not create the encoder's video input ({e})."))?;
+    }
+    view.ok_or_else(|| "The video processor gave no encoder input.".to_string())
+  }
+
+  /// Scales and converts the last snapshot straight into `target` (see
+  /// `output_view`), so the frame never leaves the GPU.
+  pub fn blit_into(&self, target: &ID3D11VideoProcessorOutputView) -> Result<(), String> {
+    unsafe {
+      let stream = D3D11_VIDEO_PROCESSOR_STREAM {
+        Enable: true.into(),
+        pInputSurface: ManuallyDrop::new(Some(self.input_view.clone())),
+        ..Default::default()
+      };
+      let mut streams = [stream];
+      let result = self.video_context.VideoProcessorBlt(&self.processor, target, 0, &streams);
       ManuallyDrop::drop(&mut streams[0].pInputSurface);
       result.map_err(|e| format!("The graphics card couldn't convert a frame ({e})."))
     }

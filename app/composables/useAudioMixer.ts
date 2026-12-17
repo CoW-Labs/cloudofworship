@@ -1,4 +1,5 @@
-// Frontend for the desktop stream's audio mixer (see src-tauri/src/stream/mixer.rs).
+// Frontend for the desktop stream's audio mixer, on macOS and Windows (see
+// src-tauri/src/stream/mixer/).
 //
 // The mixer mixes the microphone and this app's own sound (video slides, song
 // tracks) into the broadcast. The levels are the operator's own and stay on
