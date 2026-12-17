@@ -13,62 +13,107 @@
         >
           <div class="flex w-max items-center gap-6">
             <div v-if="showStream" class="flex shrink-0 items-center gap-3">
-              <span class="flex items-center gap-1.5 whitespace-nowrap font-semibold text-gray-900 dark:text-white">
-                <span class="h-2 w-2 shrink-0 rounded-full" :class="streamHealth.dot" />
-                {{ streamHealth.label }}
-              </span>
-              <span
-                v-if="isRecording && !isRecordOnly"
-                class="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-red-600 dark:text-red-400"
-                title="Saving a copy of this stream on this computer"
-              >
-                <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
-                REC
-              </span>
-              <span
-                v-if="liveWindowHidden"
-                class="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-amber-600 dark:text-amber-400"
-                title="The live window is on another desktop, so macOS stops painting it and the video freezes. Put it on a second screen or stay on its desktop."
-              >
-                <Icon name="i-ph-warning" class="h-3.5 w-3.5 shrink-0" />
-                Live window hidden: video frozen
-              </span>
+              <!-- Each readout explains itself on hover. The tooltip slot wraps,
+                   because CowTooltip's bubble is single-line by default. -->
+              <CowTooltip>
+                <span class="flex items-center gap-1.5 whitespace-nowrap font-semibold text-gray-900 dark:text-white">
+                  <span class="h-2 w-2 shrink-0 rounded-full" :class="streamHealth.dot" />
+                  {{ streamHealth.label }}
+                  <!-- Fixed box so the readouts after it don't shift each second. -->
+                  <span class="inline-block min-w-[4ch] font-normal tabular-nums text-gray-500 dark:text-[#9aa3b2]">{{ elapsed }}</span>
+                </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    {{ explain.status }}
+                  </span>
+                </template>
+              </CowTooltip>
+              <CowTooltip v-if="isRecording && !isRecordOnly">
+                <span class="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-red-600 dark:text-red-400">
+                  <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" />
+                  REC
+                </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    Keeping a copy on this computer for {{ elapsed }}, for the folks who missed it.
+                  </span>
+                </template>
+              </CowTooltip>
+              <CowTooltip v-if="liveWindowHidden">
+                <span class="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold text-amber-600 dark:text-amber-400">
+                  <Icon name="i-ph-warning" class="h-3.5 w-3.5 shrink-0" />
+                  Live window hidden: video frozen
+                </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    The live window wandered off to another desktop and froze. Bring it back to a screen.
+                  </span>
+                </template>
+              </CowTooltip>
               <!-- Only the number boxes have a fixed width, so the words next to
                    them sit snug and nothing moves sideways as values change. -->
-              <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
-                <template v-if="streamStats">
-                  <span class="inline-block w-[4ch] text-right tabular-nums">{{ kbpsParts(streamStats.bitrateKbps).value }}</span>{{ kbpsParts(streamStats.bitrateKbps).unit }}
-                  <template v-if="!isRecordOnly">
-                    <span class="text-gray-400 dark:text-[#6b7280]">/ {{ formatKbps(streamStats.targetKbps) }} target</span>
+              <CowTooltip>
+                <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
+                  <template v-if="streamStats">
+                    <span class="inline-block w-[4ch] text-right tabular-nums">{{ kbpsParts(streamStats.bitrateKbps).value }}</span>{{ kbpsParts(streamStats.bitrateKbps).unit }}
+                    <template v-if="!isRecordOnly">
+                      <span class="text-gray-400 dark:text-[#6b7280]">/ {{ formatKbps(streamStats.targetKbps) }} target</span>
+                    </template>
                   </template>
+                  <template v-else>—</template>
+                </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    {{ explain.bitrate }}
+                  </span>
                 </template>
-                <template v-else>—</template>
-              </span>
-              <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
-                <span class="inline-block w-[2ch] text-right tabular-nums">{{ streamStats ? Math.round(streamStats.fps) : "—" }}</span> fps
-              </span>
-              <span
-                class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]"
-                :class="{ 'text-amber-600 dark:text-amber-400': (streamStats?.delayedPercent ?? 0) > 2 }"
-              >
-                <span class="inline-block min-w-[2ch] text-right tabular-nums">{{ streamStats?.framesDelayed ?? 0 }}</span> delayed (<span class="inline-block w-[3ch] text-right tabular-nums">{{ (streamStats?.delayedPercent ?? 0).toFixed(1) }}</span>%)
-              </span>
-              <span class="flex w-[5.75rem] items-center gap-1.5 whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
-                Audio
+              </CowTooltip>
+              <CowTooltip>
+                <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
+                  <span class="inline-block w-[2ch] text-right tabular-nums">{{ streamStats ? Math.round(streamStats.fps) : "—" }}</span> fps
+                </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    {{ explain.fps }}
+                  </span>
+                </template>
+              </CowTooltip>
+              <CowTooltip>
                 <span
-                  v-if="streamStats?.audioDb === null || streamStats?.audioDb === undefined || streamStats.audioDb <= SILENT_DB"
-                  class="text-gray-900 dark:text-white"
+                  class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]"
+                  :class="{ 'text-amber-600 dark:text-amber-400': (streamStats?.delayedPercent ?? 0) > 2 }"
                 >
-                  No sound
+                  <span class="inline-block min-w-[2ch] text-right tabular-nums">{{ streamStats?.framesDelayed ?? 0 }}</span> delayed (<span class="inline-block w-[3ch] text-right tabular-nums">{{ (streamStats?.delayedPercent ?? 0).toFixed(1) }}</span>%)
                 </span>
-                <span v-else class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    {{ explain.delayed }}
+                  </span>
+                </template>
+              </CowTooltip>
+              <CowTooltip>
+                <span class="flex w-[5.75rem] items-center gap-1.5 whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
+                  Audio
                   <span
-                    class="block h-full w-full origin-left rounded-full transition-transform duration-300"
-                    :class="streamStats.audioDb > -6 ? 'bg-red-500' : 'bg-green-500'"
-                    :style="{ transform: `scaleX(${audioPercent / 100})` }"
-                  />
+                    v-if="streamStats?.audioDb === null || streamStats?.audioDb === undefined || streamStats.audioDb <= SILENT_DB"
+                    class="text-gray-900 dark:text-white"
+                  >
+                    No sound
+                  </span>
+                  <span v-else class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
+                    <span
+                      class="block h-full w-full origin-left rounded-full transition-transform duration-300"
+                      :class="streamStats.audioDb > -6 ? 'bg-red-500' : 'bg-green-500'"
+                      :style="{ transform: `scaleX(${audioPercent / 100})` }"
+                    />
+                  </span>
                 </span>
-              </span>
+                <template #text>
+                  <span class="block w-max max-w-64 whitespace-normal leading-snug">
+                    {{ explain.audio }}
+                  </span>
+                </template>
+              </CowTooltip>
             </div>
 
             <div v-if="showStream && showNdi" class="h-4 w-px shrink-0 bg-gray-200 dark:bg-white/10" />
@@ -162,7 +207,7 @@ watch(
 )
 onBeforeUnmount(() => clearInterval(liveWindowTimer))
 // The mixer only exists while a stream runs, and only where the desktop app
-// has one (macOS for now); `active` comes from the app itself.
+// has one (macOS and Windows); `active` comes from the app itself.
 const mixerState = useAudioMixer()
 const mixerOpen = ref(false)
 // The popover opens upward from the bar and is kept inside the window.
@@ -205,6 +250,61 @@ const audioPercent = computed(() => {
   const db = streamStats.value?.audioDb
   if (db === null || db === undefined) return 0
   return Math.round(Math.min(1, Math.max(0, (db - SILENT_DB) / -SILENT_DB)) * 100)
+})
+
+// How long this session has run, as 4:05 or 1:02:09. A recording starts with
+// the stream, so the one clock covers both.
+const elapsed = computed(() => {
+  const secs = Math.max(0, Math.floor(streamStats.value?.uptimeSecs ?? 0))
+  const h = Math.floor(secs / 3600)
+  const m = Math.floor((secs % 3600) / 60)
+  const ss = String(secs % 60).padStart(2, "0")
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`
+})
+
+// Tooltip text for each readout, built from the live numbers so it says what
+// is happening now rather than what the readout means in general.
+const LOUD_DB = -6
+const explain = computed(() => {
+  const s = streamStats.value
+  if (!s) {
+    return { status: "Warming up the cameras… well, the window.", bitrate: "Counting the first bytes.", fps: "Frames are on their way.", delayed: "Nothing late yet. Nothing on time yet either.", audio: "Listening for the first note." }
+  }
+  const fps = Math.round(s.fps)
+  const fpsLow = s.fps < s.targetFps * MIN_HEALTHY_FPS_RATIO
+  const delayedHigh = s.delayedPercent > MAX_HEALTHY_DELAYED_PERCENT
+  const bitrateLow = !isRecordOnly.value && s.bitrateKbps < s.targetKbps * 0.7
+
+  let status: string
+  if (streamStatus.value.phase === "reconnecting") status = "The internet blinked. Reconnecting, no need to panic."
+  else if (streamHealth.value.label === "Struggling") {
+    status = delayedHigh
+      ? `${s.delayedPercent.toFixed(1)}% of frames running late. A lower quality will help them keep up.`
+      : `Only ${fps} of ${s.targetFps} fps. A lower quality lightens the load.`
+  } else if (isRecordOnly.value) status = `Recording for ${elapsed.value}. Just you and this computer, nothing goes online.`
+  else status = `On air for ${elapsed.value}, smooth as a well-rehearsed choir.`
+
+  const audio = s.audioDb === null || s.audioDb <= SILENT_DB
+    ? "Silence, and not the reverent kind. Check the mixer."
+    : s.audioDb > LOUD_DB
+      ? `Peaking at ${Math.round(s.audioDb)} dB. Joyful noise, a bit too joyful. Turn it down.`
+      : `Peaking at ${Math.round(s.audioDb)} dB. Loud enough to hear, quiet enough to enjoy.`
+
+  return {
+    status,
+    bitrate: isRecordOnly.value
+      ? `Saving ${formatKbps(s.bitrateKbps)} to disk. The hard drive has room.`
+      : bitrateLow
+        ? `Sending ${formatKbps(s.bitrateKbps)} of ${formatKbps(s.targetKbps)}. The upload is squeezing through a straw.`
+        : `Sending ${formatKbps(s.bitrateKbps)}. Right on target.`,
+    fps: fpsLow ? `${fps} of ${s.targetFps} fps. Things may look a little jumpy.` : `${fps} of ${s.targetFps} fps. Butter.`,
+    delayed: s.framesDelayed === 0
+      ? "Every frame on time. Better than most Sunday mornings."
+      : delayedHigh
+        ? `${s.framesDelayed} frames late (${s.delayedPercent.toFixed(1)}%). This computer has too much on its plate.`
+        : `${s.framesDelayed} frames late (${s.delayedPercent.toFixed(1)}%). Fashionably late is fine under 2%.`,
+    audio,
+  }
 })
 
 const formatKbps = (kbps: number) =>

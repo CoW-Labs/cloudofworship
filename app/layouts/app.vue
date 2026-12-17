@@ -40,7 +40,7 @@
       />
       <UpgradePlanModal />
       <SlideConflictModal />
-      <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
+      <StreamPreflightModal v-if="isTauriApp" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
       <LazyPillarPanel
@@ -200,7 +200,6 @@ let pendingStreamGoLive = false
 // Set when the operator chose "Live window only" in the pre-flight check.
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
-const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
 // The panel's code only downloads for churches the flag is on for.
 const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 // Set by the mobile route while Quick Actions is open, so it can have the whole
@@ -1275,7 +1274,6 @@ async function startConfiguredNdiOutputs() {
 function willStreamOnGoLive() {
   return (
     useTauri().isTauri &&
-    streamingEnabled.value &&
     !skipStreamThisGoLive &&
     (pendingStreamGoLive || streamOutput.streamOnGoLive.value) &&
     streamOutput.hasStreamKey.value
@@ -1288,8 +1286,7 @@ async function startYoutubeForLiveWindow() {
   const recordOnly =
     skipStreamThisGoLive &&
     streamOutput.recordLocally.value &&
-    useTauri().isTauri &&
-    streamingEnabled.value
+    useTauri().isTauri
   if (!willStreamOnGoLive() && !recordOnly) return
   const generation = liveGeneration
   // Let the freshly opened live window finish its full-screen transition

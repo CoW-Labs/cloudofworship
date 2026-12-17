@@ -33,7 +33,7 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, State};
 
 mod keep_awake;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod mixer;
 mod quality;
 mod stats;
@@ -134,26 +134,26 @@ impl Default for MixerSettings {
   }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use mixer::MixerState;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MixerState {
   pub active: bool,
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl MixerState {
   pub fn inactive() -> Self {
     Self { active: false }
   }
 }
 
-/// The running audio mixer. Only macOS has one for now; elsewhere the stream
-/// takes its audio input device directly, as before.
-#[cfg(target_os = "macos")]
+/// The running audio mixer (macOS and Windows); elsewhere the stream would
+/// take its audio input device directly.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 type MixerHandle = Arc<mixer::Mixer>;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 type MixerHandle = ();
 
 #[derive(Clone)]
@@ -204,6 +204,19 @@ struct Feed {
   /// The local copy of the stream (MPEG-TS while live, MP4 once it ends) and
   /// the thread that writes it.
   recording: Option<Recording>,
+  /// How a window feed encoding on the GPU was started, so it can carry on
+  /// with FFmpeg encoding if the GPU encoder fails (see `fail_session`).
+  restart: Option<WindowRestart>,
+}
+
+/// A window feed's start settings, kept while the GPU encodes it.
+#[derive(Clone)]
+struct WindowRestart {
+  url: String,
+  audio: Option<String>,
+  quality: StreamQuality,
+  mixer_settings: MixerSettings,
+  recording: Option<PathBuf>,
 }
 
 struct Recording {
@@ -347,23 +360,19 @@ impl StreamBridge {
   ) -> Result<StreamStatus, String> {
     // Find the window and audio device before touching a running stream.
     let target = window_capture::locate(&self.inner.app, quality)?;
-    #[cfg(target_os = "macos")]
+    let hardware = target.hardware_encoded();
+    let (restart_url, restart_audio, restart_recording) =
+      (url.clone(), audio.map(str::to_string), recording.clone());
     let use_mixer = !matches!(audio, Some("") | Some("none"));
     let audio = resolve_audio_device(audio)?;
 
-    // On macOS the mixer owns the audio: the microphone and the app's own
-    // sound go through it, and the encoder reads the mix from a local socket.
-    #[cfg(target_os = "macos")]
+    // The mixer owns the audio: the microphone and the app's own sound go
+    // through it, and the encoder reads the mix from a local socket.
     let (mixer, mixer_port) = if use_mixer {
       let mixer = mixer::Mixer::start(self.inner.app.clone(), audio.clone(), mixer_settings)?;
       let port = mixer.port();
       (Some(mixer), Some(port))
     } else {
-      (None, None)
-    };
-    #[cfg(not(target_os = "macos"))]
-    let (mixer, mixer_port): (Option<MixerHandle>, Option<u16>) = {
-      let _ = mixer_settings;
       (None, None)
     };
 
@@ -374,7 +383,6 @@ impl StreamBridge {
       recording,
     );
     if let Err(error) = started {
-      #[cfg(target_os = "macos")]
       if let Some(mixer) = &mixer {
         mixer.stop();
       }
@@ -417,6 +425,15 @@ impl StreamBridge {
       .and_then(|s| s.feed.as_mut())
     {
       feed.stop_source = Some(Box::new(move || capture.stop()));
+      if hardware {
+        feed.restart = Some(WindowRestart {
+          url: restart_url,
+          audio: restart_audio,
+          quality,
+          mixer_settings,
+          recording: restart_recording,
+        });
+      }
     }
     Ok(self.set_status(StreamPhase::Live, None))
   }
@@ -619,6 +636,7 @@ impl StreamBridge {
           _awake: keep_awake::KeepAwake::begin("Streaming the live output to YouTube"),
           mixer: None,
           recording,
+          restart: None,
         }),
       });
     Ok(())
@@ -769,10 +787,39 @@ impl StreamBridge {
         .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .is_some_and(|session| Arc::ptr_eq(&session.stopping, &stopping));
-      if is_current {
-        bridge.stop_locked();
-        bridge.set_status(StreamPhase::Error, Some(message));
+      if !is_current {
+        return;
       }
+      // The GPU encoder broke mid-stream (a driver fault, a GPU reset): carry
+      // on with FFmpeg encoding rather than end the service's stream. Only
+      // once: the new session doesn't encode on the GPU.
+      let restart = bridge
+        .inner
+        .session
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .and_then(|session| session.feed.as_ref())
+        .and_then(|feed| feed.restart.clone())
+        .filter(|_| window_capture::hardware_encoder_disabled());
+      bridge.stop_locked();
+      let mut message = message;
+      if let Some(restart) = restart {
+        log::warn!("stream: the GPU encoder failed; continuing with FFmpeg encoding");
+        bridge.set_status(StreamPhase::Reconnecting, None);
+        let recording = restart.recording.as_deref().map(continued_recording);
+        match bridge.start_window_feed_locked(
+          restart.url,
+          restart.audio.as_deref(),
+          restart.quality,
+          restart.mixer_settings,
+          recording,
+        ) {
+          Ok(_) => return,
+          Err(error) => message = format!("{message} Switching to the standard encoder failed too ({error})."),
+        }
+      }
+      bridge.set_status(StreamPhase::Error, Some(message));
     });
   }
 
@@ -823,7 +870,7 @@ impl StreamBridge {
       }
       // The encoder is gone, so the mixer's socket is closed; stop its threads
       // and the app audio capture.
-      #[cfg(target_os = "macos")]
+      #[cfg(any(target_os = "macos", target_os = "windows"))]
       if let Some(mixer) = feed.mixer.take() {
         mixer.stop();
       }
@@ -1103,8 +1150,16 @@ fn list_audio_devices() -> Result<Vec<AudioDevice>, String> {
 fn audio_input_args(device: &str) -> Vec<String> {
   #[cfg(target_os = "macos")]
   let input = ["-f".to_string(), "avfoundation".to_string(), "-i".to_string(), format!(":{device}")];
+  // DirectShow hands audio over in half-second blocks unless told otherwise.
+  // FFmpeg then stamps each block on arrival, half a second late, and the
+  // muxer stops reading video while it waits for the next one, which backs
+  // the video pipe up twice a second. 50 ms blocks fix both.
   #[cfg(target_os = "windows")]
-  let input = ["-f".to_string(), "dshow".to_string(), "-i".to_string(), format!("audio={device}")];
+  let input = ["-audio_buffer_size", "50", "-f", "dshow", "-i"]
+    .map(String::from)
+    .into_iter()
+    .chain([format!("audio={device}")])
+    .collect::<Vec<_>>();
   let mut args = ["-use_wallclock_as_timestamps", "1", "-thread_queue_size", "1024"]
     .map(String::from)
     .to_vec();
@@ -1337,6 +1392,13 @@ fn browser_encoder_args(quality: StreamQuality) -> Vec<String> {
   args
 }
 
+/// The colour of the Windows GPU's NV12 frames (see `d3d_nv12`): BT.709 with
+/// studio range. Given on the raw input and on the encoded output, so FFmpeg
+/// sees nothing to convert.
+#[cfg(target_os = "windows")]
+const BT709_TAGS: [&str; 8] =
+  ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+
 /// Encoder for the native window feed.
 ///
 /// Two shapes, chosen by how the window was captured:
@@ -1402,6 +1464,13 @@ fn window_encoder_args(
       "-framerate".to_string(),
       quality.fps.to_string(),
     ]);
+    // Say what the GPU produced (BT.709 studio range) on the input as well as
+    // the output. With the tags on the output only, FFmpeg reads the raw input
+    // as untagged and inserts a software scaler that "converts" every frame
+    // from BT.601 to BT.709 through RGB: almost two CPU cores at 1080p30 on a
+    // quad-core laptop (measured), and a visible colour shift.
+    #[cfg(target_os = "windows")]
+    args.extend(BT709_TAGS.map(String::from));
   }
   args.extend(["-i".to_string(), "pipe:0".to_string()]);
   if let Some(port) = mixer_port {
@@ -1437,15 +1506,24 @@ fn window_encoder_args(
     // The GPU converted to BT.709 studio range; say so, or players may assume
     // BT.601 for an untagged stream and shift the colours.
     #[cfg(target_os = "windows")]
-    args.extend(
-      ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
-        .map(String::from),
-    );
+    args.extend(BT709_TAGS.map(String::from));
   }
   // A raw stream has no timestamps, and FFmpeg can't work out the rate of one
   // from a short probe, so each frame is stamped from its position instead.
   let video_filters = if target.hardware_encoded() {
-    format!("setts=ts=N/({}*TB),dump_extra=freq=keyframe", quality.fps)
+    // Windows' GPU encoders don't all write the colour description into the
+    // stream, and a copied stream can't be re-tagged by FFmpeg's encoder
+    // options; without it players guess BT.601 and shift the colours. Stamp
+    // what `d3d_nv12` produced: BT.709 primaries, transfer and matrix, studio
+    // range.
+    #[cfg(target_os = "windows")]
+    let colour = match quality.codec {
+      Codec::H264 => ",h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+      Codec::Hevc => ",hevc_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+    };
+    #[cfg(not(target_os = "windows"))]
+    let colour = "";
+    format!("setts=ts=N/({}*TB){colour},dump_extra=freq=keyframe", quality.fps)
   } else {
     "dump_extra=freq=keyframe".to_string()
   };
@@ -1518,6 +1596,17 @@ impl StreamBridge {
       .map_err(|e| format!("Could not create the recordings folder ({e})."))?;
     Ok(Some(folder.join(format!("{clean}.ts"))))
   }
+}
+
+/// Where a recording continues after the stream restarts mid-session: next
+/// to the first part, which is finished and kept, never overwritten.
+fn continued_recording(first: &std::path::Path) -> PathBuf {
+  let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("Recording");
+  let folder = first.parent().map(PathBuf::from).unwrap_or_default();
+  (2..)
+    .map(|part| folder.join(format!("{stem} (part {part}).ts")))
+    .find(|path| !path.exists() && !path.with_extension("mp4").exists())
+    .expect("an unused part number")
 }
 
 /// Opens the recording file and a thread that appends whatever the encoder
@@ -1644,8 +1733,15 @@ pub async fn stream_start(
   quality: Option<String>,
   mixer_settings: Option<MixerSettings>,
   recording_name: Option<String>,
+  gpu_encoder: Option<bool>,
 ) -> Result<StreamStatus, String> {
   let bridge = state.inner().clone();
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  if let Some(allowed) = gpu_encoder {
+    window_capture::allow_hardware_encoder(allowed);
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  let _ = gpu_encoder;
   tauri::async_runtime::spawn_blocking(move || {
     bridge.start_blocking(stream_key, source, audio_device, quality, mixer_settings, recording_name)
   })
@@ -1681,10 +1777,11 @@ pub fn stream_live_window_visible(app: AppHandle) -> Option<bool> {
 }
 
 /// The mixer's levels and what it is capturing, for the panel. Inactive when
-/// nothing is streaming or this computer has no mixer.
+/// nothing is streaming or this computer has no mixer (only macOS and
+/// Windows have one).
 #[tauri::command]
 pub fn stream_mixer_state(state: State<'_, StreamBridge>) -> MixerState {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     return mixer.state();
   }
@@ -1700,7 +1797,7 @@ pub fn stream_mixer_set(
   gain: Option<f32>,
   muted: Option<bool>,
 ) -> Result<(), String> {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     return mixer.set(&source, gain, muted);
   }
@@ -1712,7 +1809,7 @@ pub fn stream_mixer_set(
 /// nothing is emitted that nobody is looking at.
 #[tauri::command]
 pub fn stream_mixer_levels(state: State<'_, StreamBridge>, on: bool) {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     mixer.set_levels(on);
   }
