@@ -255,6 +255,7 @@
 
         <StreamStats
           v-if="isStreaming && streamSource !== 'test'"
+          hide-status
           class="mt-3 !w-full"
         />
       </div>
