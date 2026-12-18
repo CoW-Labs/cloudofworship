@@ -42,6 +42,9 @@
       </div>
     </div>
 
+    <!-- The overlays on screen; drag a chip onto the preview to move it. -->
+    <OnScreenTray :class="mobile ? '' : 'mt-2'" />
+
     <!-- CONTROLLED OUTPUT — which screen this device's taps land on. A phone
          has no projector of its own, so without this line an operator cannot
          tell whether taking a slide live moves the congregation screen or
@@ -158,20 +161,22 @@
              Hidden on mobile, where the same action lives in the menu below. -->
         <CowTooltip
           v-if="!mobile"
-          text="Blank the live output"
+          :text="isBlanked ? 'Bring the last slide back' : 'Blank the live output'"
           shortcut="blank-output"
         >
           <CowButton
             variant="primary"
             size="2xs"
             class="whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
-            :disabled="!liveSlide"
+            :class="{ 'ring-2 ring-primary-300 dark:ring-primary-700 brightness-90': isBlanked }"
+            :aria-pressed="isBlanked"
+            :disabled="!canToggleBlank"
             @click="goBlank"
           >
             <template #leading>
-              <IconWrapper name="i-ph-eye-slash" size="3.5" />
+              <IconWrapper :name="isBlanked ? 'i-ph-eye' : 'i-ph-eye-slash'" size="3.5" />
             </template>
-            Blank
+            {{ isBlanked ? "Blanked" : "Blank" }}
           </CowButton>
         </CowTooltip>
 
@@ -327,7 +332,7 @@
               variant="ghost"
               color="gray"
               block
-              :disabled="!liveSlide"
+              :disabled="!canToggleBlank"
               @click.stop.prevent="
                 () => {
                   close()
@@ -336,9 +341,9 @@
               "
             >
               <template #leading>
-                <IconWrapper name="i-ph-eye-slash" size="4" />
+                <IconWrapper :name="isBlanked ? 'i-ph-eye' : 'i-ph-eye-slash'" size="4" />
               </template>
-              Blank the live output
+              {{ isBlanked ? "Bring the last slide back" : "Blank the live output" }}
             </UButton>
           </template>
         </MoreActionsMenu>
@@ -674,6 +679,11 @@ const {
   connectToHost,
   stopControlling,
 } = useLiveOutputControl()
+const {
+  liveOverlays: liveOverlayList,
+  clearAll: clearAllOverlays,
+  toggle: toggleOverlay,
+} = useLiveOverlays()
 
 const {
   canUseLivestreamLink,
@@ -1029,7 +1039,7 @@ onMounted(() => {
   // this handler registers first, so it would swallow every dismiss keypress.
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.blankOutput, () => {
-      if (!liveSlide.value) return false
+      if (!canToggleBlank.value) return false
       goBlank()
       return true
     })
@@ -1079,7 +1089,16 @@ const emitOverlaySocketAction = (action: string, slide?: Slide) => {
   }
 }
 
+const { isEnabled: overlaysV2Enabled } = useFeatureFlags("overlays-v2")
+const overlayLibrary = useOverlayLibrary()
+
 const toggleSlideOverlay = (slide: Slide) => {
+  // With the revamp on, an old overlay slide goes through the new layer.
+  if (overlaysV2Enabled.value) {
+    const overlay = overlayFromLegacySlide(slide)
+    if (overlay && toggleOverlay(overlay, "schedule")) void overlayLibrary.save(overlay, { shown: true })
+    return
+  }
   if (!hasAccessToFeature(appWideActions.showSlideOverlay)) {
     useGlobalEmit(appWideActions.showUpgradeModal, {
       feature: appWideActions.showSlideOverlay,
@@ -1100,9 +1119,49 @@ const toggleSlideOverlay = (slide: Slide) => {
   emitOverlaySocketAction(appWideActions.showSlideOverlay, overlaySlide)
 }
 
+// The slide a deliberate Blank took off screen. Kept local to this window (a
+// plain string ref, nothing synced or persisted), so blanking costs nothing
+// beyond what it already did. It tells "operator blanked" apart from "nothing
+// has gone live yet", and lets Blank work as a toggle.
+const blankedSlideId = ref<string | null>(null)
+const isBlanked = computed(
+  () =>
+    !!blankedSlideId.value &&
+    !currentState.value.liveSlideId &&
+    activeSlidesById.value.has(blankedSlideId.value)
+)
+const canToggleBlank = computed(
+  () => isBlanked.value || !!liveSlide.value || !!liveOverlayList.value.length
+)
+// Anything else going live (a click, arrows, another device) ends the blank.
+watch(
+  () => currentState.value.liveSlideId,
+  (id) => {
+    if (id) blankedSlideId.value = null
+  }
+)
+
 const goBlank = () => {
-  if (!liveSlide.value) return
+  if (isBlanked.value) {
+    const id = blankedSlideId.value!
+    blankedSlideId.value = null
+    currentState.value.outputBlanked = false
+    setLiveSlide(id)
+    usePosthogCapture("LIVE_OUTPUT_BLANKED", { on: false })
+    return
+  }
+  // Blank clears the screen: the slide and every overlay on it.
+  if (!liveSlide.value) {
+    clearAllOverlays("blank")
+    return
+  }
+  const id = liveSlide.value.id
   blankOutput()
+  if (!currentState.value.liveSlideId) {
+    blankedSlideId.value = id
+    currentState.value.outputBlanked = true
+    usePosthogCapture("LIVE_OUTPUT_BLANKED", { on: true })
+  }
 }
 
 // Clicking a schedule card sends it live; double-clicking opens it in the

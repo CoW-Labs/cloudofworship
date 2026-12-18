@@ -142,6 +142,7 @@ let ackTimer: ReturnType<typeof setTimeout> | null = null
 export const useLiveOutputControl = () => {
   const appStore = useAppStore()
   const authStore = useAuthStore()
+  const liveOverlays = useLiveOverlays()
   const {
     requireSlideAccess,
     hasAccessToSlide,
@@ -288,6 +289,8 @@ export const useLiveOutputControl = () => {
   const applyBlankLocally = () => {
     useBroadcastPost(null)
     appStore.setLiveSlide("")
+    // Blank means a clear screen: overlays come down with the slide.
+    liveOverlays.clearAll("blank")
   }
 
   const applyControlRequest = (request: LiveOutputControlRequest) => {

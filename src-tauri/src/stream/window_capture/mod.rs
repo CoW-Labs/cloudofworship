@@ -13,13 +13,15 @@
 //! * **Pipe**: tightly packed raw frames at the final size, written to
 //!   FFmpeg's stdin, which encodes them (NV12 on Windows, where the GPU has
 //!   already scaled and converted them; BGRA on the macOS fallback).
-//! * **Hardware encoder** (macOS): the capture's own GPU surfaces are handed to
-//!   VideoToolbox without a CPU copy, and only the compressed H.264 reaches
-//!   FFmpeg. See `vt_encoder`.
+//! * **Hardware encoder**: frames stay on the GPU and only the compressed
+//!   stream reaches FFmpeg. On macOS the capture's own surfaces are handed to
+//!   VideoToolbox (see `vt_encoder`); on Windows the GPU's video processor
+//!   converts each frame straight into the Media Foundation encoder's input
+//!   textures (see `mf_encoder`).
 
 use std::io::Write;
 use std::process::ChildStdin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -34,6 +36,8 @@ mod macos;
 use macos as platform;
 #[cfg(target_os = "macos")]
 mod vt_encoder;
+#[cfg(target_os = "windows")]
+mod mf_encoder;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
@@ -53,10 +57,15 @@ enum Picture {
   /// Tightly packed raw frames for the pipe: NV12 from the GPU on Windows,
   /// BGRA on macOS's FFmpeg fallback.
   Packed(Arc<Vec<u8>>),
-  /// The capture's own GPU surface, for the hardware encoder. Holding it keeps
-  /// the surface out of the capture's pool, so it is only ever the latest one.
+  /// The capture's own NV12 surface (macOS). The pacer copies it into an
+  /// app-owned pool buffer, and only when it is new, before the hardware
+  /// encoder sees it; the capture's surface itself is never held by the encoder.
   #[cfg(target_os = "macos")]
   Surface(screencapturekit::cv::CVPixelBuffer),
+  /// One of the Windows hardware encoder's input textures, already holding
+  /// the converted frame (see `mf_encoder`).
+  #[cfg(target_os = "windows")]
+  Texture(usize),
 }
 
 /// The latest picture. Swapped as a whole so the pacer never holds the lock
@@ -76,6 +85,9 @@ struct Sink {
   #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
   hardware: bool,
   latest: LatestFrame,
+  /// Counts pictures published. Bumped under the `latest` lock, so the pacer can
+  /// tell whether the picture it reads is one it has already handled.
+  generation: AtomicU64,
   /// A recycled buffer for the next packed frame, so a 1080p+ capture doesn't
   /// allocate and free ~8MB thirty-plus times a second.
   spare: Mutex<Option<Vec<u8>>>,
@@ -85,6 +97,15 @@ struct Sink {
   rejected: Arc<Mutex<Vec<String>>>,
   /// Live stream stats (new pictures, frames sent and delayed).
   stats: Arc<Counters>,
+  /// Windows hardware encoding: the tier (the encoder is built on the
+  /// capture's own device, so on its first frame), the encoder once built, and
+  /// the pipe it writes to.
+  #[cfg(target_os = "windows")]
+  quality: StreamQuality,
+  #[cfg(target_os = "windows")]
+  encoder: Mutex<Option<Arc<mf_encoder::MfEncoder>>>,
+  #[cfg(target_os = "windows")]
+  input: Arc<Mutex<Option<ChildStdin>>>,
 }
 
 impl Sink {
@@ -104,9 +125,18 @@ impl Sink {
     self.replace(Picture::Surface(surface));
   }
 
+  #[cfg(target_os = "windows")]
+  fn publish_texture(&self, slot: usize) {
+    self.replace(Picture::Texture(slot));
+  }
+
   fn replace(&self, picture: Picture) {
     self.stats.window_frames.fetch_add(1, Ordering::Relaxed);
-    let previous = self.latest.lock().unwrap_or_else(|p| p.into_inner()).replace(picture);
+    let previous = {
+      let mut latest = self.latest.lock().unwrap_or_else(|p| p.into_inner());
+      self.generation.fetch_add(1, Ordering::Release);
+      latest.replace(picture)
+    };
     // The pacer clones the Arc while it writes; if it is still holding the old
     // frame we simply let go of ours and allocate next time.
     if let Some(Picture::Packed(old)) = previous {
@@ -140,6 +170,10 @@ pub struct Target {
   /// can take this size and rate (macOS). `None` means frames go to FFmpeg.
   #[cfg(target_os = "macos")]
   encoder: Option<Arc<vt_encoder::VtEncoder>>,
+  /// Whether this computer's GPU encoder passed its self-test for this size
+  /// and rate (Windows). The encoder itself is built on the first frame.
+  #[cfg(target_os = "windows")]
+  hardware: bool,
 }
 
 impl Target {
@@ -149,7 +183,11 @@ impl Target {
     {
       self.encoder.is_some()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+      self.hardware
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
       false
     }
@@ -160,7 +198,11 @@ impl Target {
 enum Output {
   Pipe(Arc<Mutex<Option<ChildStdin>>>),
   #[cfg(target_os = "macos")]
-  Hardware(Arc<vt_encoder::VtEncoder>),
+  Hardware(Arc<vt_encoder::VtEncoder>, screencapturekit::cv::CVPixelBufferPool),
+  /// The Windows hardware encoder, which the capture builds on its first
+  /// frame and leaves in the sink.
+  #[cfg(target_os = "windows")]
+  Gpu,
 }
 
 pub struct WindowCapture {
@@ -180,6 +222,28 @@ impl WindowCapture {
 }
 
 /// Finds the live output window and picks the output frame size.
+/// Whether the GPU encoder failed earlier in this run, so streams now encode
+/// in FFmpeg (Windows; always false elsewhere).
+pub fn hardware_encoder_disabled() -> bool {
+  #[cfg(target_os = "windows")]
+  {
+    mf_encoder::broken()
+  }
+  #[cfg(not(target_os = "windows"))]
+  {
+    false
+  }
+}
+
+/// Allows or forbids GPU encoding for streams started from now on (Windows;
+/// elsewhere the platform encoder is always used).
+pub fn allow_hardware_encoder(allowed: bool) {
+  #[cfg(target_os = "windows")]
+  mf_encoder::set_allowed(allowed);
+  #[cfg(not(target_os = "windows"))]
+  let _ = allowed;
+}
+
 pub fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, String> {
   platform::locate(app, quality)
 }
@@ -217,20 +281,27 @@ pub fn start(
   let encoder = target.encoder.clone();
   #[cfg(target_os = "macos")]
   let hardware = encoder.is_some();
-  #[cfg(not(target_os = "macos"))]
+  #[cfg(target_os = "windows")]
+  let hardware = target.hardware;
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   let hardware = false;
   let output = {
     #[cfg(target_os = "macos")]
     {
       match encoder {
         Some(encoder) => {
-          encoder.attach(input.clone(), fail.clone());
-          Output::Hardware(encoder)
+          let pool = platform::new_encoder_pool(target.width, target.height)?;
+          encoder.attach(input.clone(), fail.clone())?;
+          Output::Hardware(encoder, pool)
         }
         None => Output::Pipe(input),
       }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+      if hardware { Output::Gpu } else { Output::Pipe(input.clone()) }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
       Output::Pipe(input)
     }
@@ -242,18 +313,31 @@ pub fn start(
     hardware,
     spare: Mutex::new(None),
     latest: Arc::new(Mutex::new(None)),
+    generation: AtomicU64::new(0),
     stop: Arc::new(AtomicBool::new(false)),
     fail,
     rejected: Arc::new(Mutex::new(Vec::new())),
     stats,
+    #[cfg(target_os = "windows")]
+    quality,
+    #[cfg(target_os = "windows")]
+    encoder: Mutex::new(None),
+    #[cfg(target_os = "windows")]
+    input,
   });
   let native = platform::start(target.native, sink.clone())?;
   let stop = sink.stop.clone();
   let pacer = std::thread::Builder::new()
     .name("cow-stream-pacer".into())
-    .spawn(move || pace(&sink, output))
-    .ok();
-  Ok(WindowCapture { native, stop, pacer })
+    .spawn(move || pace(&sink, output));
+  match pacer {
+    Ok(pacer) => Ok(WindowCapture { native, stop, pacer: Some(pacer) }),
+    Err(error) => {
+      stop.store(true, Ordering::Release);
+      platform::stop(native);
+      Err(format!("Could not start the live window frame pacer ({error})."))
+    }
+  }
 }
 
 /// Writes the latest frame every 1/30s on a fixed schedule (repeating it while
@@ -266,14 +350,34 @@ fn pace(sink: &Sink, output: Output) {
   let mut next = started;
   let mut sent = 0u64;
   let mut health = Health::new();
+  // Newest app-owned copy handed to the encoder and the picture generation it
+  // came from. A static slide is copied once, then the same buffer is repeated.
+  #[cfg(target_os = "macos")]
+  let mut copied: Option<(u64, screencapturekit::cv::CVPixelBuffer)> = None;
+  #[cfg(target_os = "windows")]
+  let mut gpu_encoder: Option<Arc<mf_encoder::MfEncoder>> = None;
+  #[cfg(target_os = "windows")]
+  if matches!(output, Output::Gpu) {
+    mf_encoder::join_com();
+  }
+  prioritise_current_thread();
   while !sink.stop.load(Ordering::Acquire) {
     let now = Instant::now();
     if next > now {
       std::thread::sleep(next - now);
     }
+    // Match the audio mixer after sleep. Replaying minutes of stale ticks
+    // would saturate the encoder and leave picture and sound out of sync.
+    if now.saturating_duration_since(next) > Duration::from_secs(5) {
+      next = now;
+    }
     next += interval;
 
-    let picture = sink.latest.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    let (picture, generation) = {
+      let latest = sink.latest.lock().unwrap_or_else(|p| p.into_inner());
+      (latest.clone(), sink.generation.load(Ordering::Acquire))
+    };
     let Some(picture) = picture else {
       if started.elapsed() > FIRST_FRAME_TIMEOUT {
         log::warn!(
@@ -298,21 +402,79 @@ fn pace(sink: &Sink, output: Output) {
         }
       }
       #[cfg(target_os = "macos")]
-      (Output::Hardware(encoder), Picture::Surface(surface)) => {
-        if let Err(error) = encoder.encode(surface) {
+      (Output::Hardware(encoder, pool), Picture::Surface(source)) => {
+        if copied.as_ref().map(|(seen, _)| *seen) != Some(generation) {
+          match platform::copy_encoder_frame(pool, source) {
+            Ok(Some(frame)) => copied = Some((generation, frame)),
+            // Every pool buffer is still in the encoder: repeat the last one
+            // and try again next tick.
+            Ok(None) => {}
+            Err(error) => sink.reject(error),
+          }
+        }
+        let Some((_, frame)) = &copied else { continue };
+        if sink.stats.keyframe_wanted.swap(false, Ordering::AcqRel) {
+          encoder.request_keyframe();
+        }
+        let result = encoder.encode(frame);
+        sink.stats.encoder_drops.store(encoder.dropped(), Ordering::Relaxed);
+        if let Err(error) = result {
+          sink.fail(error);
+          return;
+        }
+      }
+      #[cfg(target_os = "windows")]
+      (Output::Gpu, Picture::Texture(slot)) => {
+        if gpu_encoder.is_none() {
+          gpu_encoder = sink.encoder.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        }
+        let Some(encoder) = &gpu_encoder else { continue };
+        if sink.stats.keyframe_wanted.swap(false, Ordering::AcqRel) {
+          encoder.request_keyframe();
+        }
+        let result = encoder.encode(*slot);
+        sink.stats.encoder_drops.store(encoder.dropped(), Ordering::Relaxed);
+        // The encoder has already noted whether the fault was its own (see
+        // `mf_encoder::Fault`), which decides whether the stream carries on
+        // with FFmpeg encoding.
+        if let Err(error) = result {
           sink.fail(error);
           return;
         }
       }
       // The capture publishes the kind of picture its output wants, so a
       // mismatch can only be a bug; skip the frame rather than send garbage.
-      #[cfg_attr(not(target_os = "macos"), allow(unreachable_patterns))]
+      #[allow(unreachable_patterns)]
       _ => continue,
     }
     health.record(sink, writing.elapsed());
     sent += 1;
     if sent == 1 {
       log::info!("live window capture: first frame after {:?}", started.elapsed());
+    }
+  }
+}
+
+/// Gives the calling thread a high scheduling priority, so a busy computer
+/// doesn't make the frame clock slip by milliseconds: the highest class macOS
+/// offers, and "highest" on Windows (what OBS gives its video thread). The
+/// thread sleeps between frames, so it takes nothing from the rest.
+pub(super) fn prioritise_current_thread() {
+  #[cfg(target_os = "macos")]
+  {
+    extern "C" {
+      fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+  }
+  #[cfg(target_os = "windows")]
+  {
+    use ::windows::Win32::System::Threading::{
+      GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    };
+    unsafe {
+      let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     }
   }
 }
@@ -345,8 +507,9 @@ impl Health {
     }
     let published = sink.stats.window_frames.load(Ordering::Relaxed);
     let seconds = elapsed.as_secs_f64();
+    let encoder_drops = sink.stats.encoder_drops.load(Ordering::Relaxed);
     log::info!(
-      "stream health: window {:.1} new fps, sent {:.1} fps, {} slow writes, \
+      "stream health: {encoder_drops} encoder drops so far, window {:.1} new fps, sent {:.1} fps, {} slow writes, \
        {} upload stalls so far, {} KB handed to the uploader so far",
       (published - self.published) as f64 / seconds,
       self.sent as f64 / seconds,

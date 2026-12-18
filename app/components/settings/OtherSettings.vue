@@ -51,7 +51,9 @@
     </SettingsGroup>
 
     <!-- OVERLAY LAYOUT SETTINGS -->
+    <!-- With the overlay revamp, each overlay keeps its own place and size. -->
     <SettingsGroup
+      v-if="!overlaysV2Enabled"
       title="Content Overlay Layout"
       note="These settings apply to text, countdown, and time overlays."
     >
@@ -77,7 +79,7 @@
     </SettingsGroup>
 
     <!-- DECORATIVE OVERLAY SETTINGS -->
-    <SettingsGroup title="Overlays & Themes">
+    <SettingsGroup :title="overlaysV2Enabled ? 'Effects' : 'Overlays & Themes'">
       <template #badge>
         <IconWrapper
           v-if="showTeamsBadge && !hasAccessToOverlays"
@@ -88,7 +90,7 @@
       </template>
 
       <SettingsRow
-        label="Decorative overlay"
+        :label="overlaysV2Enabled ? 'Screen effect' : 'Decorative overlay'"
         description="Adds an ambient effect on top of every live slide."
         :disabled="!hasAccessToOverlays"
       >
@@ -143,6 +145,8 @@ const decorativeOverlayOptions = [
 ]
 
 const hasAccessToOverlays = computed(() => hasAccessToFeature("overlays-themes"))
+// The overlay revamp moves overlays out of settings; only effects stay here.
+const { isEnabled: overlaysV2Enabled } = useFeatureFlags("overlays-v2")
 
 const showTeamsBadge = computed(() => isPaywallEnabled.value)
 

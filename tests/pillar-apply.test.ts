@@ -42,6 +42,7 @@ function setup({
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
       requests.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      if (path.startsWith("/pillar/chats?")) return Response.json({ chats: [] })
       if (path === "/pillar/chats") return Response.json({ chatId: "chat" }, { status: 201 })
       if (path === "/pillar/chats/chat/messages") return reply()
       if (path === "/pillar/drafts/draft/apply") return applyAnswers[Math.min(applyCount++, applyAnswers.length - 1)]!()
@@ -60,6 +61,7 @@ function setup({
   vi.stubGlobal("useAuthToken", () => ({ getToken: () => "test" }))
   vi.stubGlobal("useNuxtApp", () => ({ $emitter: { emit: saveSchedule } }))
   vi.stubGlobal("usePosthogCapture", vi.fn())
+  vi.stubGlobal("usePillarActions", () => ({ runForSchedule: vi.fn(), openNewSchedules: vi.fn() }))
   const scope = effectScope()
   const pillar = scope.run(() => usePillar(ref("schedule")))!
   const applyRequests = () => requests.filter((request) => request.path.endsWith("/apply"))

@@ -80,9 +80,11 @@ const popperOptions = computed(() => ({
 }))
 
 // The Nuxt UI preset pins the bubble to `h-6` with `truncate`, which clips the
-// longer, more explanatory labels we want here.
+// longer, more explanatory labels we want here. `h-auto` lets a `#text` slot
+// that wraps (whitespace-normal + a max width) grow to two lines; plain `text`
+// stays on one line and keeps the same 24px height.
 const tooltipBase =
-  "[@media(pointer:coarse)]:hidden px-2 py-1 text-xs font-normal relative whitespace-nowrap"
+  "[@media(pointer:coarse)]:hidden h-auto px-2 py-1 text-xs font-normal relative whitespace-nowrap"
 
 // The preset's `z-20` container loses to hover-revealed editor panels — the
 // chapter verse list under the verse switcher is `z-40` and expands over

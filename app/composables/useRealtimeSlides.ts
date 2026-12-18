@@ -58,6 +58,8 @@ export { tabSessionId }
 
 export const useRealtimeSlides = (options: RealtimeSlidesOptions = {}) => {
   const appStore = useAppStore()
+  const liveOverlays = useLiveOverlays()
+  watch(() => appStore.currentState.activeSchedule?._id, liveOverlays.resetSchedule, { flush: "sync" })
   const authStore = useAuthStore()
   const toast = useToast()
   const { applyOverlaySettings } = useOverlaySettings()
@@ -575,6 +577,10 @@ export const useRealtimeSlides = (options: RealtimeSlidesOptions = {}) => {
         useBroadcastOverlayPost(appWideActions.showSlideOverlay, overlaySlide)
         break
       }
+
+      case 'live-overlays':
+        liveOverlays.receive(data)
+        break
 
       case 'remove-slide-overlay':
         if (data?.tabId === tabSessionId) return

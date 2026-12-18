@@ -31,6 +31,7 @@ definePageMeta({layout:"live"})
 useHead({meta:[{name:"robots",content:"noindex"}],link:[{rel:"stylesheet",href:publicStylesheet("/css/fonts.css")},{rel:"stylesheet",href:publicStylesheet("/css/main.css")}]})
 const route=useRoute()
 const source=route.query.source
+provide("overlayOutput","ndi")
 const app=useAppStore()
 const scene=shallowRef<NdiRenderScene|null>(null)
 const state=computed(()=>app.currentState)

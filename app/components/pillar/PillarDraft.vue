@@ -61,7 +61,7 @@
           <template v-else-if="item.kind === 'stageCountdown'">
             <p v-if="item.clear" class="text-sm">Goes off the stage display.</p>
             <template v-else>
-              <p class="text-sm">{{ item.minutes }} minutes<template v-if="item.text"> · {{ item.text }}</template></p>
+              <p class="text-sm">{{ item.seconds ? lengthName(item) : `${item.minutes} minutes` }}<template v-if="item.text"> · {{ item.text }}</template></p>
               <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">Counts down on the stage display only. The congregation's screen stays as it is.</p>
             </template>
           </template>
@@ -98,7 +98,7 @@
                 <p v-if="change.content.kind === 'interlude' && change.content.subtitle" class="text-xs text-[var(--ds-ink-muted)]">{{ change.content.subtitle }}</p>
                 <p v-if="change.content.kind === 'scripture'" class="text-sm">{{ change.content.label ?? "Same passage" }}<span v-if="change.content.version" class="text-xs text-[var(--ds-ink-muted)]"> · {{ change.content.version }}</span></p>
                 <p v-if="change.content.kind === 'hymn'" class="text-sm">Hymn {{ change.content.number }}, “{{ change.content.title }}”</p>
-                <p v-if="change.content.kind === 'countdown'" class="text-sm">{{ [change.content.minutes && `${change.content.minutes} min`, change.content.label].filter(Boolean).join(" · ") }}</p>
+                <p v-if="change.content.kind === 'countdown'" class="text-sm">{{ [(change.content.minutes || change.content.seconds) && lengthName(change.content), change.content.label].filter(Boolean).join(" · ") }}</p>
                 <p v-if="change.content.kind === 'time'" class="text-sm">{{ change.content.label }}</p>
               </template>
               <p class="mt-1 text-xs text-[var(--ds-ink-muted)]">{{ editSummary(change) }}</p>
@@ -151,7 +151,7 @@
             <p class="text-sm">Shows the current time<span v-if="item.slide.label"> · {{ item.slide.label }}</span></p>
           </template>
           <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'countdown'" :item="item">
-            <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes).slice(3) }}</span></p>
+            <p class="text-sm">{{ item.slide.label }} <span class="font-mono">{{ countdownTime(item.slide.minutes, item.slide.seconds).slice(3) }}</span></p>
           </PillarSlides>
           <PillarSlides v-else-if="item.kind === 'slide' && item.slide.kind === 'interlude'" :item="item">
             <p class="text-sm font-semibold">{{ item.slide.heading }}</p>
@@ -177,7 +177,7 @@
 import { ref, watch } from "vue"
 import { readLocalPassage } from "~/composables/useScripture"
 import type { QuickAction } from "~/types"
-import { countdownTime, describePreviewItem, normalizePillarEdit, type PillarPreview, type PillarPreviewItem, type PillarSlideChange } from "~/utils/pillar"
+import { countdownTime, describePreviewItem, lengthName, normalizePillarEdit, type PillarPreview, type PillarPreviewItem, type PillarSlideChange } from "~/utils/pillar"
 import { getIconBySlideType } from "~/utils/slideTypeIcon"
 import ActionCard from "~/components/utils/ActionCard.vue"
 import PillarSlides from "./PillarSlides.vue"

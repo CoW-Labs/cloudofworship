@@ -33,10 +33,11 @@ use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, State};
 
 mod keep_awake;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod mixer;
 mod quality;
 mod stats;
+mod uplink;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window_capture;
 
@@ -44,9 +45,14 @@ pub use quality::StreamQuality;
 use quality::{Codec, AUDIO_KBPS};
 pub use stats::Counters;
 
-/// YouTube's primary RTMP ingest. The stream key is appended as the last path
-/// segment, e.g. rtmp://a.rtmp.youtube.com/live2/xxxx-xxxx-xxxx-xxxx.
+/// YouTube's primary RTMP ingest, used when the operator gives no server. The
+/// stream key is appended as the last path segment, e.g.
+/// rtmp://a.rtmp.youtube.com/live2/xxxx-xxxx-xxxx-xxxx.
 const YOUTUBE_INGEST_BASE: &str = "rtmp://a.rtmp.youtube.com/live2";
+
+/// How many seconds of stream the uplink queue holds before dropping its
+/// backlog. Rides out an upload hiccup without piling on delay.
+const UPLINK_BUFFER_SECONDS: usize = 6;
 
 /// Event name the frontend listens on for live status changes.
 const STATUS_EVENT: &str = "stream://status";
@@ -56,7 +62,6 @@ const RECORDING_EVENT: &str = "stream://recording";
 const RECORDING_ERROR_EVENT: &str = "stream://recording-error";
 
 /// YouTube's RTMP ingest host and port, for the pre-flight reachability check.
-const YOUTUBE_INGEST_HOST: &str = "a.rtmp.youtube.com:1935";
 
 /// How often the supervisor polls the FFmpeg child for exit / a stop request.
 const MONITOR_POLL: Duration = Duration::from_millis(500);
@@ -129,26 +134,26 @@ impl Default for MixerSettings {
   }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use mixer::MixerState;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MixerState {
   pub active: bool,
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl MixerState {
   pub fn inactive() -> Self {
     Self { active: false }
   }
 }
 
-/// The running audio mixer. Only macOS has one for now; elsewhere the stream
-/// takes its audio input device directly, as before.
-#[cfg(target_os = "macos")]
+/// The running audio mixer (macOS and Windows); elsewhere the stream would
+/// take its audio input device directly.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 type MixerHandle = Arc<mixer::Mixer>;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 type MixerHandle = ();
 
 #[derive(Clone)]
@@ -184,6 +189,9 @@ struct Feed {
   encoder: Child,
   input: Arc<Mutex<Option<ChildStdin>>>,
   forwarder: Option<JoinHandle<()>>,
+  /// Writes the encoder's output to the pusher, so the network never holds up
+  /// the encoder (see `uplink`).
+  uplink: Option<JoinHandle<()>>,
   /// Stops whatever produces the input (the native window capture).
   stop_source: Option<Box<dyn FnOnce() + Send>>,
   /// Live numbers for the operator, and the thread that reports them.
@@ -196,6 +204,19 @@ struct Feed {
   /// The local copy of the stream (MPEG-TS while live, MP4 once it ends) and
   /// the thread that writes it.
   recording: Option<Recording>,
+  /// How a window feed encoding on the GPU was started, so it can carry on
+  /// with FFmpeg encoding if the GPU encoder fails (see `fail_session`).
+  restart: Option<WindowRestart>,
+}
+
+/// A window feed's start settings, kept while the GPU encodes it.
+#[derive(Clone)]
+struct WindowRestart {
+  url: String,
+  audio: Option<String>,
+  quality: StreamQuality,
+  mixer_settings: MixerSettings,
+  recording: Option<PathBuf>,
 }
 
 struct Recording {
@@ -237,26 +258,37 @@ impl StreamBridge {
   pub fn start_blocking(
     &self,
     stream_key: String,
+    server_url: Option<String>,
     source: String,
     audio_device: Option<String>,
     quality: Option<String>,
     mixer_settings: Option<MixerSettings>,
     recording_name: Option<String>,
   ) -> Result<StreamStatus, String> {
+    log::info!(
+      "stream: start requested (source {source}, quality {}, audio {:?}, recording {})",
+      quality.as_deref().unwrap_or("default"),
+      audio_device,
+      recording_name.is_some()
+    );
     let _op = self.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
     // The broadcast takes over the audio input from the pre-flight meter.
     self.stop_audio_meter();
 
     let key = stream_key.trim();
     // No key but a local copy asked for: record the live window without sending
-    // anything to YouTube. Same capture, encoder and mixer; the pusher just
+    // anything online. Same capture, encoder and mixer; the pusher just
     // discards what it is given.
     let record_only = key.is_empty() && source == "native-window" && recording_name.is_some();
     if key.is_empty() && !record_only {
-      return Err("A YouTube stream key is required.".into());
+      return Err("A stream key is required.".into());
     }
 
-    let url = if record_only { RECORD_ONLY.to_string() } else { ingest_url(key) };
+    let url = if record_only {
+      RECORD_ONLY.to_string()
+    } else {
+      ingest_url(server_url.as_deref(), key)?
+    };
 
     // Only the native window feed can deliver more than the default; the other
     // sources are capped by what they capture.
@@ -333,19 +365,19 @@ impl StreamBridge {
   ) -> Result<StreamStatus, String> {
     // Find the window and audio device before touching a running stream.
     let target = window_capture::locate(&self.inner.app, quality)?;
+    let hardware = target.hardware_encoded();
+    let (restart_url, restart_audio, restart_recording) =
+      (url.clone(), audio.map(str::to_string), recording.clone());
+    let use_mixer = !matches!(audio, Some("") | Some("none"));
     let audio = resolve_audio_device(audio)?;
 
-    // On macOS the mixer owns the audio: the microphone and the app's own
-    // sound go through it, and the encoder reads the mix from a local socket.
-    #[cfg(target_os = "macos")]
-    let (mixer, mixer_port) = {
+    // The mixer owns the audio: the microphone and the app's own sound go
+    // through it, and the encoder reads the mix from a local socket.
+    let (mixer, mixer_port) = if use_mixer {
       let mixer = mixer::Mixer::start(self.inner.app.clone(), audio.clone(), mixer_settings)?;
       let port = mixer.port();
       (Some(mixer), Some(port))
-    };
-    #[cfg(not(target_os = "macos"))]
-    let (mixer, mixer_port): (Option<MixerHandle>, Option<u16>) = {
-      let _ = mixer_settings;
+    } else {
       (None, None)
     };
 
@@ -356,7 +388,6 @@ impl StreamBridge {
       recording,
     );
     if let Err(error) = started {
-      #[cfg(target_os = "macos")]
       if let Some(mixer) = &mixer {
         mixer.stop();
       }
@@ -381,19 +412,7 @@ impl StreamBridge {
     };
     let fail: window_capture::FailHandler = {
       let bridge = self.clone();
-      Arc::new(move |message| {
-        if stopping.swap(true, Ordering::AcqRel) {
-          return;
-        }
-        // Tear the whole session down (encoder, pusher, capture) from a fresh
-        // thread — the caller may be the capture's own pacer, which stop joins.
-        let bridge = bridge.clone();
-        std::thread::spawn(move || {
-          let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
-          bridge.stop_locked();
-          bridge.set_status(StreamPhase::Error, Some(message));
-        });
-      })
+      Arc::new(move |message| bridge.fail_session(&stopping, message))
     };
     let capture = match window_capture::start(target, quality, input, fail, counters) {
       Ok(capture) => capture,
@@ -411,6 +430,15 @@ impl StreamBridge {
       .and_then(|s| s.feed.as_mut())
     {
       feed.stop_source = Some(Box::new(move || capture.stop()));
+      if hardware {
+        feed.restart = Some(WindowRestart {
+          url: restart_url,
+          audio: restart_audio,
+          quality,
+          mixer_settings,
+          recording: restart_recording,
+        });
+      }
     }
     Ok(self.set_status(StreamPhase::Live, None))
   }
@@ -500,16 +528,48 @@ impl StreamBridge {
     let stopping = Arc::new(AtomicBool::new(false));
     let child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(first)));
 
+    // The network gets its own thread and a few seconds of buffer, so a slow
+    // upload can't back up into the encoder, the audio mixer or the recording.
+    let queue = uplink::Uplink::new(
+      (quality.total_kbps() as usize * 1000 / 8 * UPLINK_BUFFER_SECONDS).max(1 << 20),
+    );
+    let uplink_thread = {
+      let queue = queue.clone();
+      let pusher_input = pusher_input.clone();
+      let counters = counters.clone();
+      std::thread::Builder::new()
+        .name("cow-stream-uplink".into())
+        .spawn(move || {
+          while let Some(chunk) = queue.pop() {
+            let mut slot = pusher_input.lock().unwrap_or_else(|p| p.into_inner());
+            // No pusher (reconnecting): what arrives meanwhile is stale, so it
+            // is discarded rather than replayed into the next one.
+            if let Some(stdin) = slot.as_mut() {
+              let writing = std::time::Instant::now();
+              if stdin.write_all(&chunk).is_ok() {
+                counters.sent_bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                if writing.elapsed() > Duration::from_millis(100) {
+                  counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+                }
+              } else {
+                *slot = None;
+              }
+            }
+          }
+        })
+        .ok()
+    };
+
     // The local copy is written on its own thread, so a slow disk can never
     // hold up the upload: chunks go through a bounded queue and are dropped
     // (from the copy only) if the disk can't keep up.
-    // Encoder → pusher. A failed write means the pusher died (network); drop
-    // its stdin and keep draining the encoder until the supervisor brings up a
-    // replacement. Encoder EOF while not stopping means the feed itself broke.
+    // Encoder → recording and uplink, without ever waiting on either. Encoder
+    // EOF while not stopping means the feed itself broke.
     let forwarder = {
       let bridge = self.clone();
       let stopping = stopping.clone();
       let counters = counters.clone();
+      let queue = queue.clone();
       let incomplete = recording.as_ref().map(|recording| recording.incomplete.clone());
       std::thread::Builder::new()
         .name("cow-stream-forwarder".into())
@@ -535,25 +595,19 @@ impl StreamBridge {
                 }
               }
             }
-            let mut slot = pusher_input.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(stdin) = slot.as_mut() {
-              let writing = std::time::Instant::now();
-              if stdin.write_all(&buffer[..read]).is_ok() {
-                counters.sent_bytes.fetch_add(read as u64, Ordering::Relaxed);
-                if writing.elapsed() > Duration::from_millis(100) {
-                  counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
-                }
-              } else {
-                *slot = None;
-              }
+            if let Some(drops) = queue.push(&buffer[..read]) {
+              counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+              counters.keyframe_wanted.store(true, Ordering::Release);
+              log::warn!(
+                "stream: the upload fell {UPLINK_BUFFER_SECONDS}s behind; dropped the backlog and resumed live ({drops} so far). The recording is unaffected."
+              );
             }
           }
-          if !stopping.swap(true, Ordering::AcqRel) {
-            bridge.set_status(
-              StreamPhase::Error,
-              Some("The live window feed stopped. Go live again to restart the stream.".into()),
-            );
-          }
+          queue.close();
+          bridge.fail_session(
+            &stopping,
+            "The live window feed stopped. Go live again to restart the stream.".into(),
+          );
         })
         .ok()
     };
@@ -565,6 +619,7 @@ impl StreamBridge {
       counters.clone(),
       stopping.clone(),
       quality.total_kbps(),
+      quality.fps,
     );
     self
       .inner
@@ -579,12 +634,14 @@ impl StreamBridge {
           encoder,
           input,
           forwarder,
+          uplink: uplink_thread,
           stop_source: None,
           counters,
           reporter,
-          _awake: keep_awake::KeepAwake::begin("Streaming the live output to YouTube"),
+          _awake: keep_awake::KeepAwake::begin("Streaming the live output online"),
           mixer: None,
           recording,
+          restart: None,
         }),
       });
     Ok(())
@@ -608,6 +665,7 @@ impl StreamBridge {
   }
 
   pub fn stop_blocking(&self) -> StreamStatus {
+    log::info!("stream: stop requested");
     let _op = self.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
     self.stop_locked();
     self.set_status(StreamPhase::Idle, None)
@@ -640,16 +698,14 @@ impl StreamBridge {
                 Ok(process) => *slot = Some(process),
                 Err(e) => {
                   drop(slot);
-                  bridge.set_status(
-                    StreamPhase::Error,
-                    Some(format!("Could not restart FFmpeg ({e}).")),
-                  );
+                  bridge.fail_session(&stopping, format!("Could not restart FFmpeg ({e})."));
                   return;
                 }
               }
               drop(slot);
               if let Some(counters) = &counters {
                 counters.reconnects.fetch_add(1, Ordering::Relaxed);
+                counters.keyframe_wanted.store(true, Ordering::Release);
               }
               bridge.set_status(StreamPhase::Live, None);
             }
@@ -690,13 +746,9 @@ impl StreamBridge {
             attempt = 0;
           }
           if attempt >= MAX_RECONNECT_ATTEMPTS {
-            bridge.set_status(
-              StreamPhase::Error,
-              Some(
-                "Streaming stopped and couldn't reconnect. Check your network and \
-                 stream key, then try again."
-                  .to_string(),
-              ),
+            bridge.fail_session(
+              &stopping,
+              "Streaming stopped and couldn't reconnect. Check your network and stream key, then try again.".into(),
             );
             return;
           }
@@ -720,6 +772,60 @@ impl StreamBridge {
         }
       })
       .ok()
+  }
+
+  /// A worker reports terminal failure without joining itself. Match the
+  /// session after taking the operation lock so a late failure cannot stop a retry.
+  fn fail_session(&self, stopping: &Arc<AtomicBool>, message: String) {
+    if stopping.swap(true, Ordering::AcqRel) {
+      return;
+    }
+    log::warn!("stream: ending the session: {message}");
+    let bridge = self.clone();
+    let stopping = stopping.clone();
+    std::thread::spawn(move || {
+      let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
+      let is_current = bridge
+        .inner
+        .session
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|session| Arc::ptr_eq(&session.stopping, &stopping));
+      if !is_current {
+        return;
+      }
+      // The GPU encoder broke mid-stream (a driver fault, a GPU reset): carry
+      // on with FFmpeg encoding rather than end the service's stream. Only
+      // once: the new session doesn't encode on the GPU.
+      let restart = bridge
+        .inner
+        .session
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .and_then(|session| session.feed.as_ref())
+        .and_then(|feed| feed.restart.clone())
+        .filter(|_| window_capture::hardware_encoder_disabled());
+      bridge.stop_locked();
+      let mut message = message;
+      if let Some(restart) = restart {
+        log::warn!("stream: the GPU encoder failed; continuing with FFmpeg encoding");
+        bridge.set_status(StreamPhase::Reconnecting, None);
+        let recording = restart.recording.as_deref().map(continued_recording);
+        match bridge.start_window_feed_locked(
+          restart.url,
+          restart.audio.as_deref(),
+          restart.quality,
+          restart.mixer_settings,
+          recording,
+        ) {
+          Ok(_) => return,
+          Err(error) => message = format!("{message} Switching to the standard encoder failed too ({error})."),
+        }
+      }
+      bridge.set_status(StreamPhase::Error, Some(message));
+    });
   }
 
   /// Kills the FFmpeg process and joins the supervisor. Caller must hold the
@@ -758,6 +864,9 @@ impl StreamBridge {
       if let Some(forwarder) = feed.forwarder.take() {
         let _ = forwarder.join();
       }
+      if let Some(uplink) = feed.uplink.take() {
+        let _ = uplink.join();
+      }
       if let Some(reporter) = feed.reporter.take() {
         let _ = reporter.join();
       }
@@ -766,7 +875,7 @@ impl StreamBridge {
       }
       // The encoder is gone, so the mixer's socket is closed; stop its threads
       // and the app audio capture.
-      #[cfg(target_os = "macos")]
+      #[cfg(any(target_os = "macos", target_os = "windows"))]
       if let Some(mixer) = feed.mixer.take() {
         mixer.stop();
       }
@@ -830,16 +939,56 @@ impl StreamBridge {
 
 /// Where the stream goes: YouTube's ingest with the key.
 ///
+/// The full ingest address: the operator's RTMP(S) server, or YouTube's when
+/// none is given, with the stream key as the last path segment.
+///
 /// Debug builds only: `COW_STREAM_INGEST` replaces the whole URL (key and all),
 /// so a developer can point the real pipeline at a local RTMP receiver and
-/// inspect exactly what YouTube would get. Release builds never read it.
-fn ingest_url(key: &str) -> String {
+/// inspect exactly what the platform would get. Release builds never read it.
+fn ingest_url(server: Option<&str>, key: &str) -> Result<String, String> {
   #[cfg(debug_assertions)]
   if let Some(url) = std::env::var("COW_STREAM_INGEST").ok().filter(|url| !url.trim().is_empty()) {
-    log::warn!("stream: COW_STREAM_INGEST is set; streaming to {url} instead of YouTube");
-    return url;
+    log::warn!("stream: COW_STREAM_INGEST is set; streaming to {url} instead of the chosen server");
+    return Ok(url);
   }
-  format!("{YOUTUBE_INGEST_BASE}/{key}")
+  let base = ingest_base(server)?;
+  Ok(format!("{}/{}", base.trim_end_matches('/'), key.trim_start_matches('/')))
+}
+
+/// The server part of the ingest address, checked: blank means YouTube, and
+/// anything else must be an rtmp:// or rtmps:// URL with a host.
+fn ingest_base(server: Option<&str>) -> Result<String, String> {
+  let server = server.map(str::trim).unwrap_or_default();
+  if server.is_empty() {
+    return Ok(YOUTUBE_INGEST_BASE.to_string());
+  }
+  ingest_host(server)?;
+  // A lower-case scheme, so the key is still found and hidden in the logs.
+  let (scheme, rest) = server.split_once("://").unwrap_or(("", server));
+  Ok(format!("{}://{rest}", scheme.to_ascii_lowercase()))
+}
+
+/// "host:port" for an rtmp(s):// server URL, for the reachability check. RTMP
+/// defaults to port 1935 and RTMPS to 443, as FFmpeg does.
+fn ingest_host(server: &str) -> Result<String, String> {
+  let invalid = || "The server URL must start with rtmp:// or rtmps://.".to_string();
+  let lower = server.to_ascii_lowercase();
+  let (rest, port) = if lower.starts_with("rtmps://") {
+    (&server["rtmps://".len()..], 443)
+  } else if lower.starts_with("rtmp://") {
+    (&server["rtmp://".len()..], 1935)
+  } else {
+    return Err(invalid());
+  };
+  let authority = rest.split('/').next().unwrap_or_default();
+  if authority.is_empty() || authority.contains(char::is_whitespace) {
+    return Err("The server URL is missing its address.".to_string());
+  }
+  if authority.contains(':') {
+    Ok(authority.to_string())
+  } else {
+    Ok(format!("{authority}:{port}"))
+  }
 }
 
 /// Locates the FFmpeg binary. The app bundles an LGPL FFmpeg as a sidecar
@@ -1046,8 +1195,16 @@ fn list_audio_devices() -> Result<Vec<AudioDevice>, String> {
 fn audio_input_args(device: &str) -> Vec<String> {
   #[cfg(target_os = "macos")]
   let input = ["-f".to_string(), "avfoundation".to_string(), "-i".to_string(), format!(":{device}")];
+  // DirectShow hands audio over in half-second blocks unless told otherwise.
+  // FFmpeg then stamps each block on arrival, half a second late, and the
+  // muxer stops reading video while it waits for the next one, which backs
+  // the video pipe up twice a second. 50 ms blocks fix both.
   #[cfg(target_os = "windows")]
-  let input = ["-f".to_string(), "dshow".to_string(), "-i".to_string(), format!("audio={device}")];
+  let input = ["-audio_buffer_size", "50", "-f", "dshow", "-i"]
+    .map(String::from)
+    .into_iter()
+    .chain([format!("audio={device}")])
+    .collect::<Vec<_>>();
   let mut args = ["-use_wallclock_as_timestamps", "1", "-thread_queue_size", "1024"]
     .map(String::from)
     .to_vec();
@@ -1280,6 +1437,13 @@ fn browser_encoder_args(quality: StreamQuality) -> Vec<String> {
   args
 }
 
+/// The colour of the Windows GPU's NV12 frames (see `d3d_nv12`): BT.709 with
+/// studio range. Given on the raw input and on the encoded output, so FFmpeg
+/// sees nothing to convert.
+#[cfg(target_os = "windows")]
+const BT709_TAGS: [&str; 8] =
+  ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+
 /// Encoder for the native window feed.
 ///
 /// Two shapes, chosen by how the window was captured:
@@ -1325,7 +1489,7 @@ fn window_encoder_args(
     // No `-fflags nobuffer` here: it makes FFmpeg discard what it read while
     // probing, which at the start of a stream is its first ~2 seconds of video.
     args.extend(
-      ["-probesize", "262144", "-analyzeduration", "0", "-f", demuxer].map(String::from),
+      ["-probesize", "262144", "-analyzeduration", "100000", "-f", demuxer].map(String::from),
     );
     args.extend(["-framerate".to_string(), quality.fps.to_string()]);
     // Raw H.264 packets arrive with no timestamps at all, so FFmpeg's input
@@ -1345,6 +1509,13 @@ fn window_encoder_args(
       "-framerate".to_string(),
       quality.fps.to_string(),
     ]);
+    // Say what the GPU produced (BT.709 studio range) on the input as well as
+    // the output. With the tags on the output only, FFmpeg reads the raw input
+    // as untagged and inserts a software scaler that "converts" every frame
+    // from BT.601 to BT.709 through RGB: almost two CPU cores at 1080p30 on a
+    // quad-core laptop (measured), and a visible colour shift.
+    #[cfg(target_os = "windows")]
+    args.extend(BT709_TAGS.map(String::from));
   }
   args.extend(["-i".to_string(), "pipe:0".to_string()]);
   if let Some(port) = mixer_port {
@@ -1352,7 +1523,10 @@ fn window_encoder_args(
     // wall-clock stamping here: on a raw stream it stops audio from arriving
     // at all (measured), and the samples already carry their own timing.
     args.extend(
-      ["-thread_queue_size", "1024", "-f", "f32le", "-ar", "48000", "-ac", "2"]
+      // The format is known. Avoid buffering a second of PCM to probe it
+      // while the video pipe waits for FFmpeg to start draining.
+      ["-thread_queue_size", "1024", "-probesize", "32", "-analyzeduration", "1",
+       "-f", "f32le", "-ar", "48000", "-ac", "2"]
         .map(String::from),
     );
     args.extend(["-i".to_string(), format!("tcp://127.0.0.1:{port}")]);
@@ -1377,15 +1551,24 @@ fn window_encoder_args(
     // The GPU converted to BT.709 studio range; say so, or players may assume
     // BT.601 for an untagged stream and shift the colours.
     #[cfg(target_os = "windows")]
-    args.extend(
-      ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
-        .map(String::from),
-    );
+    args.extend(BT709_TAGS.map(String::from));
   }
   // A raw stream has no timestamps, and FFmpeg can't work out the rate of one
   // from a short probe, so each frame is stamped from its position instead.
   let video_filters = if target.hardware_encoded() {
-    format!("setts=ts=N/({}*TB),dump_extra=freq=keyframe", quality.fps)
+    // Windows' GPU encoders don't all write the colour description into the
+    // stream, and a copied stream can't be re-tagged by FFmpeg's encoder
+    // options; without it players guess BT.601 and shift the colours. Stamp
+    // what `d3d_nv12` produced: BT.709 primaries, transfer and matrix, studio
+    // range.
+    #[cfg(target_os = "windows")]
+    let colour = match quality.codec {
+      Codec::H264 => ",h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+      Codec::Hevc => ",hevc_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+    };
+    #[cfg(not(target_os = "windows"))]
+    let colour = "";
+    format!("setts=ts=N/({}*TB){colour},dump_extra=freq=keyframe", quality.fps)
   } else {
     "dump_extra=freq=keyframe".to_string()
   };
@@ -1401,7 +1584,7 @@ fn window_encoder_args(
   args
 }
 
-/// Pusher: copies the encoder's MPEG-TS to YouTube without re-encoding. This is
+/// Pusher: copies the encoder's MPEG-TS to the platform without re-encoding. This is
 /// the only process that touches the network, so it's the one the supervisor
 /// restarts on a connection drop.
 /// Stands in for the ingest address when the session only records. The pusher
@@ -1458,6 +1641,17 @@ impl StreamBridge {
       .map_err(|e| format!("Could not create the recordings folder ({e})."))?;
     Ok(Some(folder.join(format!("{clean}.ts"))))
   }
+}
+
+/// Where a recording continues after the stream restarts mid-session: next
+/// to the first part, which is finished and kept, never overwritten.
+fn continued_recording(first: &std::path::Path) -> PathBuf {
+  let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("Recording");
+  let folder = first.parent().map(PathBuf::from).unwrap_or_default();
+  (2..)
+    .map(|part| folder.join(format!("{stem} (part {part}).ts")))
+    .find(|path| !path.exists() && !path.with_extension("mp4").exists())
+    .expect("an unused part number")
 }
 
 /// Opens the recording file and a thread that appends whatever the encoder
@@ -1579,15 +1773,23 @@ pub async fn stream_feed(
 pub async fn stream_start(
   state: State<'_, StreamBridge>,
   stream_key: String,
+  server_url: Option<String>,
   source: String,
   audio_device: Option<String>,
   quality: Option<String>,
   mixer_settings: Option<MixerSettings>,
   recording_name: Option<String>,
+  gpu_encoder: Option<bool>,
 ) -> Result<StreamStatus, String> {
   let bridge = state.inner().clone();
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  if let Some(allowed) = gpu_encoder {
+    window_capture::allow_hardware_encoder(allowed);
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  let _ = gpu_encoder;
   tauri::async_runtime::spawn_blocking(move || {
-    bridge.start_blocking(stream_key, source, audio_device, quality, mixer_settings, recording_name)
+    bridge.start_blocking(stream_key, server_url, source, audio_device, quality, mixer_settings, recording_name)
   })
   .await
   .map_err(|e| format!("The stream start task failed: {e}"))?
@@ -1621,10 +1823,11 @@ pub fn stream_live_window_visible(app: AppHandle) -> Option<bool> {
 }
 
 /// The mixer's levels and what it is capturing, for the panel. Inactive when
-/// nothing is streaming or this computer has no mixer.
+/// nothing is streaming or this computer has no mixer (only macOS and
+/// Windows have one).
 #[tauri::command]
 pub fn stream_mixer_state(state: State<'_, StreamBridge>) -> MixerState {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     return mixer.state();
   }
@@ -1640,7 +1843,7 @@ pub fn stream_mixer_set(
   gain: Option<f32>,
   muted: Option<bool>,
 ) -> Result<(), String> {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     return mixer.set(&source, gain, muted);
   }
@@ -1652,7 +1855,7 @@ pub fn stream_mixer_set(
 /// nothing is emitted that nobody is looking at.
 #[tauri::command]
 pub fn stream_mixer_levels(state: State<'_, StreamBridge>, on: bool) {
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   if let Some(mixer) = state.mixer() {
     mixer.set_levels(on);
   }
@@ -1782,16 +1985,16 @@ pub async fn stream_plan(
   .map_err(|e| format!("Checking the encoder failed: {e}"))
 }
 
-/// Opens (and closes) a connection to YouTube's ingest server and returns how
-/// long it took in milliseconds. It doesn't send the stream key, so nothing
-/// starts on YouTube.
+/// Opens (and closes) a connection to the chosen ingest server (YouTube's when
+/// none is given) and returns how long it took in milliseconds. It doesn't
+/// send the stream key, so nothing starts on the platform.
 #[tauri::command]
-pub async fn stream_check_youtube() -> Result<u32, String> {
-  tauri::async_runtime::spawn_blocking(|| {
+pub async fn stream_check_ingest(server_url: Option<String>) -> Result<u32, String> {
+  tauri::async_runtime::spawn_blocking(move || {
     use std::net::{TcpStream, ToSocketAddrs};
-    let unreachable =
-      |detail: String| format!("Couldn't reach YouTube's streaming server ({detail}).");
-    let address = YOUTUBE_INGEST_HOST
+    let host = ingest_host(&ingest_base(server_url.as_deref())?)?;
+    let unreachable = |detail: String| format!("Couldn't reach the streaming server ({detail}).");
+    let address = host
       .to_socket_addrs()
       .map_err(|e| unreachable(e.to_string()))?
       .next()
@@ -1802,12 +2005,29 @@ pub async fn stream_check_youtube() -> Result<u32, String> {
     Ok(started.elapsed().as_millis() as u32)
   })
   .await
-  .map_err(|e| format!("The YouTube check failed: {e}"))?
+  .map_err(|e| format!("The server check failed: {e}"))?
 }
 
 #[cfg(test)]
 mod tests {
   use super::{parse_dshow_audio, pick_audio, AudioDevice};
+
+  #[test]
+  fn ingest_urls_default_to_youtube_and_join_custom_servers() {
+    use super::{ingest_base, ingest_host};
+    assert_eq!(ingest_base(None).unwrap(), "rtmp://a.rtmp.youtube.com/live2");
+    assert_eq!(ingest_base(Some("  ")).unwrap(), "rtmp://a.rtmp.youtube.com/live2");
+    assert_eq!(ingest_host("rtmp://a.rtmp.youtube.com/live2").unwrap(), "a.rtmp.youtube.com:1935");
+    assert_eq!(ingest_host("rtmps://live-api-s.facebook.com:443/rtmp/").unwrap(), "live-api-s.facebook.com:443");
+    assert_eq!(ingest_host("RTMPS://ingest.example.com/app").unwrap(), "ingest.example.com:443");
+    assert!(ingest_base(Some("https://example.com/live")).is_err());
+    assert!(ingest_base(Some("rtmp://")).is_err());
+    assert_eq!(ingest_base(Some("RTMPS://ingest.example.com/app")).unwrap(), "rtmps://ingest.example.com/app");
+    assert_eq!(
+      super::ingest_url(Some("rtmps://live-api-s.facebook.com:443/rtmp/"), "FB-1-0-abc").unwrap(),
+      "rtmps://live-api-s.facebook.com:443/rtmp/FB-1-0-abc"
+    );
+  }
 
   #[test]
   fn recording_writer_drains_and_refuses_to_overwrite() {

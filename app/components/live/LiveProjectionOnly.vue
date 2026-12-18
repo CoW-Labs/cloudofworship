@@ -368,6 +368,7 @@
         />
       </div>
 
+      <LiveOverlaysLayer v-if="!hideGlobalLayers" />
       <OverlaySlideView
         v-if="!hideGlobalLayers"
         :size="fullScreen ? '' : 'sm'"
@@ -440,6 +441,7 @@
               >
                 <LiveProjectionOnly
                   embedded
+                  :audio-muted="previewMuted"
                   :full-screen="true"
                   :content-visible="true"
                   :slide="slide"
@@ -465,7 +467,6 @@
 </template>
 
 <script setup lang="ts">
-import { useStreamOnAir } from "~/composables/useStreamOnAir"
 import {
   templateGapColor,
   templateLowerThirdPalette,
@@ -493,7 +494,8 @@ import {
   safePlayMedia,
   safePostMessage,
 } from "~/utils/browserSafety"
-import { externalEmbedUrl } from "~/utils/externalVideo"
+import { externalEmbedUrl, externalPlayerMessage } from "~/utils/externalVideo"
+import { listenToExternalPlayer } from "~/utils/externalPlayerClock"
 import { cameraCaptureIsExclusive } from "~/composables/useCameraStream"
 import useCameraShare from "~/composables/useCameraShare"
 import {
@@ -526,33 +528,13 @@ const isLargePreviewOpen = ref<boolean>(false)
 const largePreviewCardWidth =
   "min(94vw, calc((100vh - 10rem) * 16 / 9 + 1.5rem))"
 
-// The Large Preview plays with sound, like the projector. With a Live Output
-// window open on this computer that is two copies of the same sound, so opening
-// it on a video or audio media slide warns about the echo.
-const makesSound = computed(() => {
-  const slide = props.slide
-  if (!slide || slide.type !== slideTypes.media) return false
-  if (slide.slideStyle?.isMediaMuted) return false
-  const data = slide.data as ExtendedFileT | ExternalVideo | undefined
-  const external = data?.type === "youtube" || data?.type === "vimeo"
-  return (
-    slide.backgroundType === backgroundTypes.video ||
-    external ||
-    !!(data as ExtendedFileT | undefined)?.type?.includes("audio")
-  )
-})
-watch(isLargePreviewOpen, (open) => {
-  if (!open || !makesSound.value) return
-  usePosthogCapture("LARGE_PREVIEW_ECHO_WARNED", { slideType: props.slide?.type })
-  useToast().add({
-    id: "large-preview-echo",
-    title: "Sound is on in Large Preview",
-    description: "If a Live Output window is open on this computer, you may hear an echo.",
-    icon: "i-bx-info-circle",
-    color: "amber",
-    timeout: 6000,
-  })
-})
+// The app audio mix includes the operator's webview. Once a local output
+// takes ownership of sound, keep this preview silent until it is reopened.
+const localOutput = useLocalOutputPresence()
+const previewMuted = ref(false)
+watch([isLargePreviewOpen, localOutput], ([open, active], [wasOpen]) => {
+  if (open && (!wasOpen || active)) previewMuted.value = active
+}, { flush: "sync" })
 const emitter = useNuxtApp().$emitter as Emitter<any>
 const appStore = useAppStore()
 const route = useRoute()
@@ -1256,15 +1238,11 @@ const videoFilterStyle = computed(() => {
 // preview (which already animates: the live dot, interludes, videos). Cards and
 // thumbnails show the still background, so a long schedule never has more than
 // the live slide moving. "Reduce visual effects" (Lite mode) and turning
-// animations off both freeze it. So does a livestream on the projector: the
-// stream captures that window, and a picture that changes every frame costs
-// the encoder far more than a still one between slides.
-const streamOnAir = useStreamOnAir()
+// animations off both freeze it. Capture must preserve the operator's choice.
 const motionKind = computed(() =>
   !props.fitText &&
   !displayedSlide.value?.slideStyle?.transparentBackground &&
-  (props.cameraMode === "preview" ||
-    (props.cameraMode === "capture" && !streamOnAir.value)) &&
+  (props.cameraMode === "preview" || props.cameraMode === "capture") &&
   !performanceSettings.value.reduceEffects &&
   currentState.value.settings.animations
     ? motionOf(displayedSlide.value)
@@ -1547,6 +1525,52 @@ const sendEmbedMute = () => {
 watch(effectiveMuted, (muted, wasMuted) => {
   if (muted !== wasMuted) sendEmbedMute()
 })
+
+// The embed asks to autoplay, but a player that loads with the window (the
+// slide was already live when the live window opened) can come up paused on
+// its cover picture. Once the player answers, nudge it to play, unless the
+// operator has sent it a command. Only in the first seconds of each player, and only
+// until it plays, so it never fights a pause pressed later.
+const AUTOPLAY_GRACE_MS = 8000
+let autoplayWatch: ReturnType<typeof listenToExternalPlayer> | null = null
+let autoplayTimer: ReturnType<typeof setTimeout> | null = null
+const stopAutoplayWatch = () => {
+  autoplayWatch?.stop()
+  autoplayWatch = null
+  if (autoplayTimer) clearTimeout(autoplayTimer)
+  autoplayTimer = null
+}
+watch(
+  [iframe, embedSrc],
+  ([el, src]) => {
+    stopAutoplayWatch()
+    const data = props.slide?.data as ExternalVideo | undefined
+    if (!el || !src || !props.fullScreen) return
+    if (data?.type !== "youtube" && data?.type !== "vimeo") return
+    const type = data.type
+    const startedAt = Date.now()
+    const commandAt = props.slide?.slideStyle?.mediaCommandAt
+    let nudges = 0
+    const watcher = listenToExternalPlayer(el, type, (state) => {
+      const stillStarting = Date.now() - startedAt < AUTOPLAY_GRACE_MS
+      // Any play, pause or seek from the operator since this player loaded
+      // wins: from then on the player does what it is told.
+      const operatorPaused = props.slide?.slideStyle?.mediaCommandAt !== commandAt
+      if (state.playing || !stillStarting) {
+        if (autoplayWatch === watcher) stopAutoplayWatch()
+        return
+      }
+      if (operatorPaused || nudges >= 3) return
+      nudges++
+      safePostMessage(el.contentWindow, externalPlayerMessage(type, { kind: "play" }), "*")
+      sendEmbedMute()
+    })
+    autoplayWatch = watcher
+    autoplayTimer = setTimeout(stopAutoplayWatch, AUTOPLAY_GRACE_MS)
+  },
+  { flush: "post" }
+)
+onBeforeUnmount(stopAutoplayWatch)
 // Files take the level straight on the element; embeds through their API.
 const applyMediaVolume = () => {
   if (video.value) video.value.volume = mediaVolume.value

@@ -1,5 +1,6 @@
 import { defineStore } from "pinia"
 import type {
+  LiveOverlay,
   VerseTransitionStyle,
   Alert,
   AppSettings,
@@ -38,7 +39,7 @@ import {
 // *proportions* as a 1600x900 one instead of the same absolute pixels.
 export const PANEL_SIZE_LIMITS = {
   quickActionsWidth: { min: 240, max: 550, default: 340 },
-  liveOutputWidth: { min: 320, max: 600, default: 450 },
+  liveOutputWidth: { min: 320, max: 1200, default: 450 },
   previewHeight: { min: 170, max: 900, default: 290 },
   livePreviewHeight: { min: 140, max: 700, default: 280 },
   transcriptPanelHeight: { min: 160, max: 520, default: 280 },
@@ -50,7 +51,7 @@ export const PANEL_SIZE_LIMITS = {
 // the absolute limits above.
 export const PANEL_SIZE_RATIOS = {
   quickActionsWidth: { axis: "width", ideal: 0.21, min: 0.18, max: 0.34 },
-  liveOutputWidth: { axis: "width", ideal: 0.28, min: 0.25, max: 0.38 },
+  liveOutputWidth: { axis: "width", ideal: 0.28, min: 0.25, max: 0.76 },
   previewHeight: { axis: "height", ideal: 0.35, min: 0.26, max: 0.6 },
   livePreviewHeight: { axis: "height", ideal: 0.34, min: 0.22, max: 0.55 },
   transcriptPanelHeight: { axis: "height", ideal: 0.34, min: 0.22, max: 0.5 },
@@ -160,6 +161,7 @@ export const useAppStore = defineStore("app", {
         liveSlideId: null,
         slidePairs: [],
         livePairId: null,
+        outputBlanked: false,
         emitter: null,
         settings: {
           appVersion: "0.1.0",
@@ -193,7 +195,7 @@ export const useAppStore = defineStore("app", {
           verseTransitionInterval: 0.3,
           footnotes: false,
           songAndHymnLabelsVisibility: false,
-          liveWindowFullscreen: true, // Default to fullscreen mode
+          liveWindowFullscreen: false,
           closeLiveWindowWithOperator: false, // Default: live window stays open when operator tab closes
           ndiEnabled: false,
           allowRemoteControl: true, // Default: a teammate's phone may drive this device's live output
@@ -224,6 +226,7 @@ export const useAppStore = defineStore("app", {
         activeAlert: null,
         activeOverlay: "none",
         activeOverlaySlide: null,
+        liveOverlays: [],
         recentBibleSearches: [],
         slidesLoading: false,
         lastSynced: new Date().toISOString(),
@@ -499,6 +502,10 @@ export const useAppStore = defineStore("app", {
     },
     setLiveSlide(slide: string) {
       this.currentState.liveSlideId = slide
+      // Only write on a real change, so ordinary slide changes don't sync it.
+      if (slide && this.currentState.outputBlanked) {
+        this.currentState.outputBlanked = false
+      }
       // Blank, or a slide outside the live pair, ends the pair on screen.
       if (!slide || (this.livePair && !this.livePair.slideIds.includes(slide))) {
         this.currentState.livePairId = null
@@ -710,6 +717,9 @@ export const useAppStore = defineStore("app", {
     },
     setActiveOverlaySlide(slide: Slide | null) {
       this.currentState.activeOverlaySlide = slide
+    },
+    setLiveOverlays(overlays: LiveOverlay[]) {
+      this.currentState.liveOverlays = overlays
     },
     setBackgroundVideos(bgVideos: BackgroundVideo[]) {
       this.currentState.backgroundVideos = bgVideos
@@ -1079,6 +1089,7 @@ export const useAppStore = defineStore("app", {
       this.setAlerts([])
       this.setActiveAlert(null)
       this.setActiveOverlaySlide(null)
+      this.setLiveOverlays([])
       this.setRecentBibleSearches("")
       this.setSlidesLoading(false)
       this.setLastSynced(new Date().toISOString())

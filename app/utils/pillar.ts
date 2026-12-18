@@ -139,7 +139,7 @@ export type PillarSlideSpec =
   | { kind: "video"; provider: "youtube" | "vimeo"; url: string }
   | { kind: "time"; label?: string }
   | { kind: "library"; slideId: string; name: string; type: string }
-  | { kind: "countdown"; minutes: number; label: string }
+  | { kind: "countdown"; minutes: number; seconds?: number; label: string }
   | { kind: "interlude"; heading: string; subtitle?: string; variant?: string; theme?: string }
 
 type PlacedLabel = PillarPosition & { label: string }
@@ -151,7 +151,7 @@ export type PillarPreviewItem =
   | { opId: string; kind: "slide"; slideId: string; slide: PillarSlideSpec; position: PlacedLabel }
   | { opId: string; kind: "replaceSong"; slideId: string; slideName: string; from: { id: string; title: string }; song: PillarPreviewSong }
   | { opId: string; kind: "showAlert"; text: string; position: "top" | "bottom"; color: string; live: boolean }
-  | { opId: string; kind: "stageCountdown"; minutes?: number; text?: string; clear?: true }
+  | { opId: string; kind: "stageCountdown"; minutes?: number; seconds?: number; text?: string; clear?: true }
   | { opId: string; kind: "newSchedule"; name: string }
   | { opId: string; kind: "editSetlist"; slideId: string; slideName: string; songs: (PillarPreviewSong & { id?: string; kept?: boolean })[]; removed: { id: string; title: string }[] }
   | { opId: string; kind: "editSlide"; slideId: string; slideName: string; slide: PillarSlideEdit }
@@ -163,7 +163,7 @@ export type PillarContentEdit =
   | { kind: "text"; heading?: string; body?: string }
   | { kind: "interlude"; heading?: string; subtitle?: string; variant?: string; theme?: string }
   | { kind: "scripture"; ref?: string; label?: string; version?: string }
-  | { kind: "countdown"; minutes?: number; label?: string }
+  | { kind: "countdown"; minutes?: number; seconds?: number; label?: string }
   | { kind: "time"; label: string }
   | { kind: "hymn"; number: string; title: string }
 
@@ -404,7 +404,7 @@ export function describePreviewItem(item: PillarPreviewItem): { name: string; de
   if (item.kind === "newSong") return { name: item.title, desc: `Create song · ${item.artist || "Unknown artist"}` }
   if (item.kind === "replaceSong") return { name: `${item.from.title} → ${item.song.title}`, desc: `Swap song · on “${item.slideName}”` }
   if (item.kind === "showAlert") return { name: item.text, desc: item.live ? `Alert on screen · ${item.position}` : "Alert saved, ready to send" }
-  if (item.kind === "stageCountdown") return item.clear ? { name: "Stage countdown", desc: "Take it off the stage display" } : { name: `${item.minutes}-minute countdown`, desc: "Stage display only" }
+  if (item.kind === "stageCountdown") return item.clear ? { name: "Stage countdown", desc: "Take it off the stage display" } : { name: `${lengthName(item)} countdown`, desc: "Stage display only" }
   if (item.kind === "newSchedule") return { name: item.name, desc: "New schedule · opens in place of this one" }
   if (item.kind === "editSetlist") {
     const added = item.songs.filter((song) => !song.kept).length
@@ -467,7 +467,7 @@ export function slideTitle(slide: PillarSlideSpec): string {
   if (slide.kind === "video") return slide.provider === "vimeo" ? "Vimeo video" : "YouTube video"
   if (slide.kind === "time") return slide.label || "Live time"
   if (slide.kind === "library") return slide.name
-  if (slide.kind === "countdown") return `${slide.minutes}-minute countdown`
+  if (slide.kind === "countdown") return `${lengthName(slide)} countdown`
   if (slide.kind === "interlude") return slide.heading
   return slide.heading || firstWords(slide.body ?? "")
 }
@@ -518,10 +518,14 @@ export function pillarTextEditContents(
 }
 
 /** A countdown's length as the HH:MM:SS time countdown slides use. */
-export function countdownTime(minutes: number): string {
+export function countdownTime(minutes: number, seconds = 0): string {
   const pad = (value: number) => String(value).padStart(2, "0")
-  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${pad(seconds)}`
 }
+
+/** A countdown's length in words, to go before "countdown": "5-minute", "1 min 30 s", "45 s". */
+export const lengthName = ({ minutes = 0, seconds = 0 }: { minutes?: number; seconds?: number }) =>
+  seconds ? [minutes && `${minutes} min`, `${seconds} s`].filter(Boolean).join(" ") : `${minutes}-minute`
 
 export type PillarPreview = { draftId: string; version: number; items: PillarPreviewItem[] }
 
@@ -680,7 +684,7 @@ export function libraryCopy<S extends { saved?: boolean }>(saved: S | undefined,
 /** What the app does itself rather than saving as a slide. Each `id` was reserved when it was drafted. */
 export type PillarAction =
   | { id: string; kind: "alert"; text: string; position: "top" | "bottom"; color: string; speed: number; live: boolean }
-  | { id: string; kind: "stageCountdown"; minutes?: number; text?: string; clear?: true }
+  | { id: string; kind: "stageCountdown"; minutes?: number; seconds?: number; text?: string; clear?: true }
   | { id: string; kind: "newSchedule"; name: string }
 
 type ApplyResult = {
@@ -757,11 +761,8 @@ export function movedOrder(order: string[], slideId: string, position: PillarPos
   return at === -1 ? [...rest, ...moving] : [...rest.slice(0, at + 1), ...moving, ...rest.slice(at + 1)]
 }
 
-/** A countdown length in minutes as the stage timer reads it, "HH:MM:SS". */
-export const stageCountdownTime = (minutes: number) => {
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:00`
-}
+/** A countdown length as the stage timer reads it, "HH:MM:SS". */
+export const stageCountdownTime = (minutes: number, seconds = 0) => countdownTime(minutes, seconds)
 
 /** The alerts, stage countdowns and new schedule Apply asks for. */
 export const actionsOf = (result: { actions?: PillarAction[] }): PillarAction[] => result.actions ?? []

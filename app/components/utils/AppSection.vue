@@ -252,7 +252,6 @@ const canOpenStageDisplay = computed(() =>
 
 const { isTauri } = useTauri()
 const { streamOnGoLive, hasStreamKey: hasKey } = useStreamOutput()
-const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
 
 // One-off "go live and stream": opens the live window and starts the stream.
 // Without a key yet, take the operator to where they add one.
@@ -280,7 +279,7 @@ const goLiveMenuItems = computed(() => [
     onClick: () => useGlobalEmit(appWideActions.goLive),
   },
   // Desktop only, and redundant once "Open live window" already streams.
-  ...(isTauri && streamingEnabled.value && !(streamOnGoLive.value && hasKey.value)
+  ...(isTauri && !(streamOnGoLive.value && hasKey.value)
     ? [
         {
           label: "Go live and stream",

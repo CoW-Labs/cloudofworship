@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.5.11"
+version = "1.5.12"
 description = "A Tauri App"
 authors = ["Favour Felix (Cloud of Worship)"]
 license = "AGPL-3.0-only"
@@ -59,9 +59,23 @@ windows = { version = "0.62.2", features = [
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
+  # Square corners and no border on the captured live window (stream/window_capture/windows.rs).
+  "Win32_Graphics_Dwm",
+  # Measuring the live window's page area inside its frame (GetClientRect, ClientToScreen).
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
   "Win32_System_Com",
   # NDI: recording the app's own sound for YouTube/Vimeo slides (ndi/app_audio.rs).
   "Win32_Media_Audio",
+  # Finding the chosen microphone by name for the stream mixer (win_audio.rs).
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_UI_Shell_PropertiesSystem",
+  # Finding this app's WebView2 browser process, whose tree plays its sound (win_audio.rs).
+  "Win32_System_Diagnostics_ToolHelp",
+  # In-process hardware H.264/HEVC encoding of the live window (stream/window_capture/mf_encoder.rs).
+  "Win32_Media_MediaFoundation",
+  # ICodecAPI settings are VARIANTs, which need OLE.
+  "Win32_System_Ole",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
   "Win32_System_Threading",

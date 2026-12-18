@@ -178,18 +178,33 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; Installer pages, must be ordered as they appear
 ; 1. Welcome Page
 ;
-; CoW: the welcome page is our whole brand moment. SIDEBARIMAGE is a full
-; 499x314 bitmap rather than the stock 164x314 sidebar, and CoWWelcomeShow
-; stretches the image control over the entire page and hides the MUI title and
-; body text that would otherwise print on top of it.
-;
-; MUI has already loaded the bitmap squashed into its stock 164px-wide control
-; by the time our SHOW callback runs, so after widening the control we reload
-; the image at the control's real size. generate-assets.mjs renders the
-; bitmaps at 100/125/150/200% so that reload is 1:1 (or a downscale) at every
-; common Windows scale factor instead of a nearest-neighbour blow-up.
+; CoW: the stock welcome dialog supplies keyboard navigation and the
+; default Install action. The tour and preferences live on that same page.
+Var Tour
+Var TourIndex
+Var Previous
+Var Following
+Var SceneLabel
+Var LabelBitmap
+Var PrevImage
+Var NextImage
+Var CancelImage
+Var CancelStyle
+Var CancelRect
+Var ShortcutCheck
+Var LaunchCheck
+Var DesktopShortcut
+Var LaunchAfter
+Var LogoBitmap
+Var OptionFont
+Var InstallImage
+Var InstallStyle
+Var InstallRect
+
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW CoWWelcomeShow
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE CoWWelcomeLeave
+!define MUI_PAGE_CUSTOMFUNCTION_DESTROYED CoWWelcomeDestroyed
 !insertmacro MUI_PAGE_WELCOME
 
 ; The scaled bitmaps sit next to welcome.bmp in the repo; derive that folder from
@@ -236,34 +251,183 @@ Function CoWSetScaledImage
   System::Store "P6 L" ; push the handle, then restore every register
 FunctionEnd
 
-Function CoWWelcomeShow
-  ShowWindow $mui.WelcomePage.Title 0 ; SW_HIDE
-  ShowWindow $mui.WelcomePage.Text 0
+!include /CHARSET=UTF8 "${COW_ASSETS}tour.nsh"
 
-  ; Size from the page's own client rect rather than a hardcoded 499x314, so the
-  ; bitmap still covers the page when Windows is scaling above 100%.
+!macro CoWShipScene STEM
+  File "/oname=$PLUGINSDIR\label-${STEM}.bmp" "${COW_ASSETS}label-${STEM}.bmp"
+  !insertmacro CoWShipBitmap ${STEM} 100
+  !insertmacro CoWShipBitmap ${STEM} 125
+  !insertmacro CoWShipBitmap ${STEM} 150
+  !insertmacro CoWShipBitmap ${STEM} 200
+!macroend
+
+!macro CoWScene INDEX STEM DESCRIPTION
+  ${If} $TourIndex = ${INDEX}
+    StrCpy $Tour "${STEM}"
+    StrCpy $R0 "${DESCRIPTION}"
+  ${EndIf}
+!macroend
+
+Function CoWShowScene
+  !insertmacro CoWScenes
+  Push $mui.WelcomePage.Image
+  Push $Tour
+  Push 499
+  Call CoWSetScaledImage
+  Pop $0
+  ${If} $0 P<> 0
+    ${NSD_FreeImage} $mui.WelcomePage.Image.Bitmap
+    StrCpy $mui.WelcomePage.Image.Bitmap $0
+  ${EndIf}
+  SendMessage $mui.WelcomePage.Image ${WM_SETTEXT} 0 "STR:$R0"
+  ${NSD_SetStretchedImage} $SceneLabel "$PLUGINSDIR\label-$Tour.bmp" $0
+  ${NSD_FreeImage} $LabelBitmap
+  StrCpy $LabelBitmap $0
+FunctionEnd
+
+Function CoWChooseScene
+  Pop $0
+  ${If} $0 == $Previous
+    IntOp $TourIndex $TourIndex + ${TOUR_COUNT}
+    IntOp $TourIndex $TourIndex - 1
+  ${Else}
+    IntOp $TourIndex $TourIndex + 1
+  ${EndIf}
+  IntOp $TourIndex $TourIndex % ${TOUR_COUNT}
+  Call CoWShowScene
+FunctionEnd
+
+; Keep standard buttons for keyboard navigation, accessible names and focus.
+!macro CoWSkin HANDLE FILE IMAGE
+  System::Call 'user32::LoadImageW(p 0,w "$PLUGINSDIR\${FILE}.bmp",i 0,i r5,i r6,i 0x10) p .r7'
+  StrCpy ${IMAGE} $7
+  ${If} $7 P<> 0
+    System::Call "user32::GetWindowLongW(p ${HANDLE},i -16) i .r8"
+    IntOp $8 $8 | ${BS_BITMAP}
+    System::Call "user32::SetWindowLongW(p ${HANDLE},i -16,i r8)"
+    SendMessage ${HANDLE} ${BM_SETIMAGE} ${IMAGE_BITMAP} ${IMAGE}
+    System::Call "gdi32::CreateRoundRectRgn(i 2,i 2,i r5,i r6,i r6,i r6) p .r9"
+    System::Call "user32::SetWindowRgn(p ${HANDLE},p r9,i 1)"
+  ${EndIf}
+!macroend
+
+!macro CoWArrow HANDLE X FILE TEXT IMAGE
+  ${NSD_CreateButton} ${X}% 3% 7% 11% "${TEXT}"
+  Pop ${HANDLE}
+  System::Call "*(i,i,i,i) p .r0"
+  System::Call "user32::GetClientRect(p ${HANDLE},p r0)"
+  System::Call "*$0(i,i,i .r5,i .r6)"
+  System::Free $0
+  !insertmacro CoWSkin ${HANDLE} ${FILE} ${IMAGE}
+  ${NSD_OnClick} ${HANDLE} CoWChooseScene
+!macroend
+
+!macro CoWOption HANDLE X WIDTH TEXT VALUE
+  ${NSD_CreateCheckbox} ${X}% 84% ${WIDTH}% 11% "${TEXT}"
+  Pop ${HANDLE}
+  System::Call 'uxtheme::SetWindowTheme(p ${HANDLE}, w "", w "")'
+  SetCtlColors ${HANDLE} 0xE2E8F0 ${COW_BG}
+  SendMessage ${HANDLE} ${WM_SETFONT} $OptionFont 0
+  ${NSD_SetState} ${HANDLE} ${VALUE}
+!macroend
+
+Function CoWWelcomeShow
+  ShowWindow $mui.WelcomePage.Title 0
+  ShowWindow $mui.WelcomePage.Text 0
+  SetCtlColors $mui.WelcomePage ${COW_FG} ${COW_BG}
   System::Call "*(i,i,i,i) p .r1"
   System::Call "user32::GetClientRect(p $mui.WelcomePage, p r1)"
   System::Call "*$1(i, i, i .r4, i .r5)"
   System::Free $1
-  System::Call "user32::MoveWindow(p $mui.WelcomePage.Image, i 0, i 0, i r4, i r5, i 1)"
+  IntOp $2 $5 / 6
+  IntOp $3 $5 * 64
+  IntOp $3 $3 / 100
+  System::Call "user32::MoveWindow(p $mui.WelcomePage.Image, i 0, i r2, i r4, i r3, i 0)"
 
-  ; Swap the squashed bitmap MUI loaded for one rendered at this size.
-  ${NSD_FreeImage} $mui.WelcomePage.Image.Bitmap
-  Push $mui.WelcomePage.Image
-  Push "welcome"
-  Push 499
+  ${NSD_CreateBitmap} 1% 0 34% 17% ""
+  Pop $0
+  Push $0
+  Push "header"
+  Push 150
   Call CoWSetScaledImage
-  Pop $mui.WelcomePage.Image.Bitmap
+  Pop $LogoBitmap
 
-  ; Every wizard step between here and the install is skipped, so the button
-  ; really does install. NSIS only labels the page before InstFiles "Install".
+  ${NSD_CreateBitmap} 50% 4% 30% 9% ""
+  Pop $SceneLabel
+  !insertmacro CoWArrow $Previous 80 prev "Previous feature" $PrevImage
+  !insertmacro CoWArrow $Following 88 next "Next feature" $NextImage
+  Call CoWShowScene
+
+  !insertmacro CoWOption $ShortcutCheck 5 44 "Create a desktop shortcut" $DesktopShortcut
+  !insertmacro CoWOption $LaunchCheck 51 48 "Open Cloud of Worship after setup" $LaunchAfter
+  ${If} $NoShortcutMode = 1
+  ${OrIf} $UpdateMode = 1
+    ShowWindow $ShortcutCheck 0
+  ${EndIf}
+
   SendMessage $mui.Button.Next ${WM_SETTEXT} 0 "STR:$(^InstallBtn)"
+  Call CoWStyleInstall
+FunctionEnd
+
+Function CoWWelcomeLeave
+  ${NSD_GetState} $ShortcutCheck $DesktopShortcut
+  ${NSD_GetState} $LaunchCheck $LaunchAfter
+FunctionEnd
+
+; Extend both controls into the vacant Back space, preserving their gap.
+!macro CoWAction HANDLE FILE IMAGE STYLE RECT OFFSET
+  System::Call "*(i,i,i,i) p .r0"
+  StrCpy ${RECT} $0
+  System::Call "user32::GetWindowRect(p ${HANDLE}, p r0)"
+  System::Call "user32::MapWindowPoints(p 0, p $HWNDPARENT, p r0, i 2)"
+  System::Call "*$0(i .r1,i .r2,i .r3,i .r4)"
+  IntOp $5 $3 - $1
+  IntOp $6 $4 - $2
+  IntOp $7 $5 / 3
+  IntOp $5 $5 + $7
+  IntOp $7 $7 * ${OFFSET}
+  IntOp $1 $1 - $7
+  IntOp $7 $6 / 7
+  IntOp $2 $2 - $7
+  IntOp $6 $6 + $7
+  IntOp $6 $6 + $7
+  System::Call "user32::GetWindowLongW(p ${HANDLE},i -16) i .r8"
+  StrCpy ${STYLE} $8
+  System::Call "user32::MoveWindow(p ${HANDLE},i r1,i r2,i r5,i r6,i 0)"
+  !insertmacro CoWSkin ${HANDLE} ${FILE} ${IMAGE}
+!macroend
+
+!macro CoWRestore HANDLE IMAGE STYLE RECT
+  SendMessage ${HANDLE} ${BM_SETIMAGE} ${IMAGE_BITMAP} 0
+  System::Call "user32::SetWindowRgn(p ${HANDLE},p 0,i 0)"
+  System::Call "user32::SetWindowLongW(p ${HANDLE},i -16,i ${STYLE})"
+  System::Call "*${RECT}(i .r1,i .r2,i .r3,i .r4)"
+  IntOp $3 $3 - $1
+  IntOp $4 $4 - $2
+  System::Call "user32::MoveWindow(p ${HANDLE},i r1,i r2,i r3,i r4,i 1)"
+  ${NSD_FreeImage} ${IMAGE}
+  System::Free ${RECT}
+!macroend
+
+Function CoWStyleInstall
+  ShowWindow $mui.Button.Back 0
+  !insertmacro CoWAction $mui.Button.Next install $InstallImage $InstallStyle $InstallRect 2
+  !insertmacro CoWAction $mui.Button.Cancel cancel $CancelImage $CancelStyle $CancelRect 1
+FunctionEnd
+
+Function CoWWelcomeDestroyed
+  ${NSD_FreeImage} $LogoBitmap
+  ${NSD_FreeImage} $LabelBitmap
+  StrCpy $LabelBitmap 0
+  ${NSD_FreeImage} $PrevImage
+  ${NSD_FreeImage} $NextImage
+  !insertmacro CoWRestore $mui.Button.Next $InstallImage $InstallStyle $InstallRect
+  !insertmacro CoWRestore $mui.Button.Cancel $CancelImage $CancelStyle $CancelRect
+  ShowWindow $mui.Button.Back 1
 FunctionEnd
 
 ; Paint the outer wizard dialog (header strip, branding line, the area around
-; the buttons) in the app's dark palette. The Back/Next/Cancel buttons are
-; native controls that ignore SetCtlColors, so they keep the Windows theme.
+; the buttons) in the app's dark palette.
 !macro CoWDarkChrome
   SetCtlColors $HWNDPARENT ${COW_FG} ${COW_BG}
   SetCtlColors $mui.Header.Background ${COW_FG} ${COW_BG}
@@ -276,10 +440,14 @@ FunctionEnd
 
 Function CoWGUIInit
   InitPluginsDir
-  !insertmacro CoWShipBitmap welcome 100
-  !insertmacro CoWShipBitmap welcome 125
-  !insertmacro CoWShipBitmap welcome 150
-  !insertmacro CoWShipBitmap welcome 200
+  CreateFont $OptionFont "Segoe UI" 9 400
+  ${If} $PassiveMode != 1
+    File "/oname=$PLUGINSDIR\install.bmp" "${COW_ASSETS}install.bmp"
+    File "/oname=$PLUGINSDIR\cancel.bmp" "${COW_ASSETS}cancel.bmp"
+    File "/oname=$PLUGINSDIR\prev.bmp" "${COW_ASSETS}prev.bmp"
+    File "/oname=$PLUGINSDIR\next.bmp" "${COW_ASSETS}next.bmp"
+    !insertmacro CoWShipScenes
+  ${EndIf}
   !insertmacro CoWShipBitmap header 100
   !insertmacro CoWShipBitmap header 125
   !insertmacro CoWShipBitmap header 150
@@ -533,36 +701,58 @@ Var AppStartMenuFolder
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW CoWInstFilesShow
 !insertmacro MUI_PAGE_INSTFILES
 
-; Win32 COLORREF is 0x00BBGGRR, so every literal below is the brand hex byte
-; swapped. #0B1120 -> 0x20110B, #F8FAFC -> 0xFCFAF8, #94A3B8 -> 0xB8A394,
-; #A855F7 -> 0xF755A8.
-!define /ifndef CoW_BG    0x20110B
-!define /ifndef CoW_TEXT  0xFCFAF8
-!define /ifndef CoW_MUTED 0xB8A394
-!define /ifndef CoW_PURPLE 0xF755A8
-
-!define /ifndef PBM_SETBARCOLOR 0x0409
-!define /ifndef PBM_SETBKCOLOR  0x2001
-
+; CoW: use the real installer progress and keep the details log accessible.
 Function CoWInstFilesShow
-  ; The header strip is handled once in CoWGUIInit; this is just the page body.
   SetCtlColors $mui.InstFilesPage ${COW_FG} ${COW_BG}
   SetCtlColors $mui.InstFilesPage.Text ${COW_FG} ${COW_BG}
-  SetCtlColors $mui.InstFilesPage.LogWindow ${COW_MUTED} ${COW_BG}
+  GetDlgItem $0 $mui.InstFilesPage 1016 ; details list
+  SetCtlColors $0 ${COW_MUTED} ${COW_BG}
+  ; Disable only the bar's theme so it honours custom Win32 COLORREFs (BGR).
+  System::Call 'uxtheme::SetWindowTheme(p $mui.InstFilesPage.ProgressBar,w "",w "")'
+  SendMessage $mui.InstFilesPage.ProgressBar 0x0409 0 0xF755A8 ; PBM_SETBARCOLOR
+  SendMessage $mui.InstFilesPage.ProgressBar 0x2001 0 0x39291E ; PBM_SETBKCOLOR
+
+  ; Keep passive updates compact. Interactive installs retain the chosen
+  ; slide beneath Show details. When opened, the native log covers it.
+  ${If} $PassiveMode = 1
+    Return
+  ${EndIf}
+  System::Call "*(i,i,i,i) p .r0"
+  System::Call "user32::GetClientRect(p $mui.InstFilesPage,p r0)"
+  System::Call "*$0(i,i,i .r1,i .r2)"
+  System::Call "user32::GetWindowRect(p $mui.InstFilesPage.ShowLogButton,p r0)"
+  System::Call "user32::MapWindowPoints(p 0,p $mui.InstFilesPage,p r0,i 2)"
+  System::Call "*$0(i,i,i,i .r3)"
+  System::Free $0
+  IntOp $4 $2 - $3
+  IntOp $5 $4 * 499
+  IntOp $5 $5 / 202
+  ${If} $5 > $1
+    StrCpy $5 $1
+    IntOp $4 $5 * 202
+    IntOp $4 $4 / 499
+  ${EndIf}
+  ${If} $4 <= 0
+    Return
+  ${EndIf}
+  IntOp $6 $1 - $5
+  IntOp $6 $6 / 2
+  ; WS_CHILD | WS_CLIPSIBLINGS | SS_BITMAP. Put it behind all native controls.
+  System::Call 'user32::CreateWindowExW(i 0,w "STATIC",w "",i 0x4400000E,i r6,i r3,i r5,i r4,p $mui.InstFilesPage,p 0,p 0,p 0) p .r7'
+  ${If} $7 P<> 0
+    System::Call "user32::SetWindowPos(p r7,p 1,i 0,i 0,i 0,i 0,i 0x13)"
+    Push $7
+    Push $Tour
+    Push 499
+    Call CoWSetScaledImage
+    Pop $8
+    ShowWindow $7 1
+  ${EndIf}
 FunctionEnd
 
-; 8. Finish page
-;
-; Don't auto jump to finish page after installation page,
-; because the installation page has useful info that can be used debug any issues with the installer.
-; CoW: no finish page. The installer closes itself and launches the app, so the
-; desktop shortcut and the app launch move into the install section below.
+; CoW: launch from .onInstSuccess so no extra Finish click is required.
 !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !insertmacro MUI_PAGE_FINISH
-
-Function RunMainBinary
-  nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
-FunctionEnd
 
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
@@ -619,6 +809,10 @@ FunctionEnd
 {{/each}}
 
 Function .onInit
+  StrCpy $TourIndex 0
+  StrCpy $Tour "welcome"
+  StrCpy $DesktopShortcut ${BST_CHECKED}
+  StrCpy $LaunchAfter ${BST_CHECKED}
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -867,9 +1061,10 @@ Section Install
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; CoW: the finish page (and its shortcut checkbox) is skipped in every mode,
-  ; so always create the desktop shortcut.
-  Call CreateOrUpdateDesktopShortcut
+  ; CoW: keep the updater's existing shortcut migration rules.
+  ${If} $DesktopShortcut = ${BST_CHECKED}
+    Call CreateOrUpdateDesktopShortcut
+  ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
@@ -896,8 +1091,7 @@ Function .onInstSuccess
         nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "$R0"
       ${EndIf}
     ${EndIf}
-  ${Else}
-    ; CoW: interactive install has no finish page, so launch the app directly.
+  ${ElseIf} $LaunchAfter = ${BST_CHECKED}
     nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
   ${EndIf}
 FunctionEnd

@@ -114,6 +114,7 @@
     </template>
 
     <!-- Screen-wide layers, once over the whole pair rather than per member. -->
+    <LiveOverlaysLayer />
     <OverlaySlideView
       :size="fullScreen ? '' : 'sm'"
       :dynamic-background="

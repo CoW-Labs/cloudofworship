@@ -53,6 +53,9 @@ const ACTION_TIER_MAP: Record<string, 'free' | 'teams'> = {
   // Teams tier features
   'new-templates': 'teams',
   'new-alert': 'teams',
+  // Overlays: a lower third, clock, countdown, logo, text or alert over the
+  // live slide. Filling one in is the preview; showing or saving is the commit.
+  'new-overlay': 'teams',
   'remove-alert': 'teams',
   'new-countdown': 'teams',
   // A countdown sent to the stage display only — same feature, other screen.
@@ -124,6 +127,7 @@ const ACTION_TIER_MAP: Record<string, 'free' | 'teams'> = {
 export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
   'new-templates',
   'new-alert',
+  'new-overlay',
   'new-countdown',
   'new-stage-countdown',
   appWideActions.newInterlude,

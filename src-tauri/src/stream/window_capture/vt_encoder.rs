@@ -1,10 +1,7 @@
 //! In-process hardware H.264 encoding with VideoToolbox (macOS).
 //!
-//! The capture hands over ScreenCaptureKit's own surfaces, already NV12, so
-//! encoding is surface → media engine with no CPU copy and no colour
-//! conversion. What leaves this module is Annex B H.264, a few MB/s even at
-//! 4K60, and FFmpeg only muxes it with the audio. Piping the same picture to
-//! FFmpeg as raw frames would be ~2 GB/s at 4K60.
+//! Capture copies NV12 frames into its own pixel buffer pool before sending
+//! them to VideoToolbox. A separate writer delivers encoded frames to FFmpeg.
 //!
 //! The encoder is built for a fixed size and rate and fed one surface per tick
 //! of the pacer; presentation times are the frame index at the tier's rate, so
@@ -14,7 +11,9 @@ use std::ffi::{c_char, c_void};
 use std::io::Write;
 use std::process::ChildStdin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use screencapturekit::cv::CVPixelBuffer;
 use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
@@ -82,6 +81,7 @@ extern "C" {
   fn VTCompressionSessionCompleteFrames(session: Session, until: CMTime) -> OSStatus;
   fn VTCompressionSessionInvalidate(session: Session);
 
+  static kVTEncodeFrameOptionKey_ForceKeyFrame: CFStringRef;
   static kVTCompressionPropertyKey_RealTime: CFStringRef;
   static kVTCompressionPropertyKey_AverageBitRate: CFStringRef;
   static kVTCompressionPropertyKey_DataRateLimits: CFStringRef;
@@ -149,7 +149,7 @@ extern "C" {
 
 /// Where encoded frames go, and who hears about a failure.
 struct Output {
-  stdin: Arc<Mutex<Option<ChildStdin>>>,
+  frames: mpsc::SyncSender<Vec<u8>>,
   fail: FailHandler,
 }
 
@@ -176,6 +176,13 @@ pub struct VtEncoder {
   submitted: AtomicU64,
   /// Dropped frames already made up for.
   repaid: AtomicU64,
+  /// The next frame must be a keyframe (a viewer or pusher just joined).
+  keyframe_wanted: AtomicBool,
+  writer: Mutex<Option<JoinHandle<()>>>,
+  // Count completions at the pipe, not at the hardware callback. Reserving
+  // space before submission keeps the callback nonblocking even in a burst.
+  written: Arc<AtomicU64>,
+  capacity: AtomicU64,
 }
 
 // The session is documented as safe to drive from any thread, and the callback
@@ -240,6 +247,10 @@ impl VtEncoder {
       fps: quality.fps as i32,
       submitted: AtomicU64::new(0),
       repaid: AtomicU64::new(0),
+      keyframe_wanted: AtomicBool::new(false),
+      writer: Mutex::new(None),
+      written: Arc::new(AtomicU64::new(0)),
+      capacity: AtomicU64::new(0),
     };
     encoder.configure(quality)?;
     let status = unsafe { VTCompressionSessionPrepareToEncodeFrames(session) };
@@ -251,10 +262,11 @@ impl VtEncoder {
 
   fn configure(&self, quality: StreamQuality) -> Result<(), String> {
     let bits_per_second = quality.video_kbps as i64 * 1000;
-    // Peak: 1.25x the average over any one second. YouTube wants a steady
-    // stream, and the cap keeps a burst on a scene change from outrunning the
-    // upload.
-    let peak_bytes = bits_per_second * 5 / 4 / 8;
+    // Peak: 1.5x the average over any two seconds. A tighter cap made rate
+    // control drop frames on every crossfade or video cut, and each drop is a
+    // visible stutter; this still keeps a burst well inside what the uplink
+    // buffer absorbs, and YouTube accepts it.
+    let peak_bytes = bits_per_second * 3 / 2 / 8 * 2;
     unsafe {
       self.set(kVTCompressionPropertyKey_RealTime, CFBoolean::true_value().as_CFTypeRef())?;
       let profile = match quality.codec {
@@ -273,7 +285,7 @@ impl VtEncoder {
       )?;
       let limits = core_foundation::array::CFArray::from_CFTypes(&[
         CFNumber::from(peak_bytes),
-        CFNumber::from(1i64),
+        CFNumber::from(2i64),
       ]);
       self.set(kVTCompressionPropertyKey_DataRateLimits, limits.as_CFTypeRef())?;
       self.set(
@@ -315,11 +327,39 @@ impl VtEncoder {
     Ok(())
   }
 
-  /// Points encoded frames at FFmpeg's stdin. A broken pipe is reported once
-  /// through `fail`, since a stream with no one reading it is over.
-  pub fn attach(&self, stdin: Arc<Mutex<Option<ChildStdin>>>, fail: FailHandler) {
+  /// Up to one second of compressed frames, with no extra latency when the
+  /// writer is healthy. Never discard a reference frame to make room.
+  pub fn attach(&self, stdin: Arc<Mutex<Option<ChildStdin>>>, fail: FailHandler) -> Result<(), String> {
+    let capacity = self.fps as usize;
+    let (frames, pending) = mpsc::sync_channel::<Vec<u8>>(capacity);
+    let written = self.written.clone();
+    let on_failure = fail.clone();
+    let writer = std::thread::Builder::new()
+      .name("cow-stream-video-writer".into())
+      .spawn(move || {
+        for frame in pending {
+          let mut slot = stdin.lock().unwrap_or_else(|p| p.into_inner());
+          let Some(pipe) = slot.as_mut() else { return };
+          if pipe.write_all(&frame).is_err() {
+            drop(slot);
+            on_failure("The stream encoder stopped accepting video.".into());
+            return;
+          }
+          written.fetch_add(1, Ordering::Release);
+        }
+      })
+      .map_err(|error| format!("Could not start the video writer ({error})."))?;
+    *self.writer.lock().unwrap_or_else(|p| p.into_inner()) = Some(writer);
     let state = unsafe { &*self.state };
-    *state.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output { stdin, fail });
+    self.capacity.store(capacity as u64, Ordering::Release);
+    *state.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output { frames, fail });
+    Ok(())
+  }
+
+  /// Makes the next frame a keyframe, so a pusher that just reconnected can
+  /// start decoding within a frame instead of waiting up to two seconds.
+  pub fn request_keyframe(&self) {
+    self.keyframe_wanted.store(true, Ordering::Release);
   }
 
   /// Submits one picture as the next frame of the stream.
@@ -338,8 +378,9 @@ impl VtEncoder {
     let owed = dropped.saturating_sub(self.repaid.load(Ordering::Relaxed));
     let repeats = owed.min(MAX_REPEATS);
     self.repaid.store(dropped, Ordering::Relaxed);
+    let mut force = self.keyframe_wanted.swap(false, Ordering::AcqRel);
     for _ in 0..=repeats {
-      self.submit(surface)?;
+      self.submit(surface, std::mem::take(&mut force))?;
     }
     if unsafe { &*self.state }.failed.load(Ordering::Acquire) {
       return Err("The stream encoder stopped accepting video.".into());
@@ -347,18 +388,40 @@ impl VtEncoder {
     Ok(())
   }
 
-  fn submit(&self, surface: &CVPixelBuffer) -> Result<(), String> {
+  fn submit(&self, surface: &CVPixelBuffer, force_keyframe: bool) -> Result<(), String> {
+    let capacity = self.capacity.load(Ordering::Acquire);
+    if capacity > 0 {
+      // Only the pacer waits. The writer and VideoToolbox remain free to
+      // drain. A permanently wedged pipe must still report a terminal error.
+      let state = unsafe { &*self.state };
+      let started = Instant::now();
+      while self.submitted.load(Ordering::Relaxed)
+        .saturating_sub(self.written.load(Ordering::Acquire))
+        .saturating_sub(state.dropped.load(Ordering::Relaxed)) >= capacity
+      {
+        if state.failed.load(Ordering::Acquire) || started.elapsed() >= Duration::from_secs(3) {
+          return Err("The video writer stopped draining for three seconds.".into());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+      }
+    }
     let index = self.submitted.fetch_add(1, Ordering::Relaxed) as i64;
     let pts = CMTime { value: index, timescale: self.fps, flags: CM_TIME_VALID, epoch: 0 };
     let duration = CMTime { value: 1, timescale: self.fps, flags: CM_TIME_VALID, epoch: 0 };
     let mut info = 0u32;
+    let properties = force_keyframe.then(|| unsafe {
+      CFDictionary::from_CFType_pairs(&[(
+        CFString::wrap_under_get_rule(kVTEncodeFrameOptionKey_ForceKeyFrame),
+        CFBoolean::true_value(),
+      )])
+    });
     let status = unsafe {
       VTCompressionSessionEncodeFrame(
         self.session,
         surface.as_ptr(),
         pts,
         duration,
-        std::ptr::null(),
+        properties.as_ref().map_or(std::ptr::null(), |p| p.as_concrete_TypeRef()),
         std::ptr::null_mut(),
         &mut info,
       )
@@ -375,8 +438,8 @@ impl VtEncoder {
     unsafe { &*self.state }.frames_out.load(Ordering::Relaxed)
   }
 
-  #[cfg(test)]
-  fn dropped(&self) -> u64 {
+  /// Frames rate control discarded so far (each was made up for by a repeat).
+  pub fn dropped(&self) -> u64 {
     unsafe { &*self.state }.dropped.load(Ordering::Relaxed)
   }
 
@@ -397,6 +460,9 @@ impl Drop for VtEncoder {
       CFRelease(self.session as CFTypeRef);
       drop(Box::from_raw(self.state));
     }
+    if let Some(writer) = self.writer.get_mut().unwrap_or_else(|p| p.into_inner()).take() {
+      let _ = writer.join();
+    }
   }
 }
 
@@ -416,6 +482,7 @@ extern "C" fn on_encoded(
   let mut scratch = state.scratch.lock().unwrap_or_else(|p| p.into_inner());
   scratch.clear();
   if unsafe { access_unit(sample, state.codec, &mut scratch) }.is_none() {
+    state.failed.store(true, Ordering::Release);
     return;
   }
   state.frames_out.fetch_add(1, Ordering::Relaxed);
@@ -425,13 +492,11 @@ extern "C" fn on_encoded(
 
   let guard = state.output.lock().unwrap_or_else(|p| p.into_inner());
   let Some(output) = guard.as_ref() else { return };
-  let mut slot = output.stdin.lock().unwrap_or_else(|p| p.into_inner());
-  let Some(stdin) = slot.as_mut() else { return };
-  if stdin.write_all(&scratch).is_err() {
-    drop(slot);
-    if !state.failed.swap(true, Ordering::AcqRel) {
-      (output.fail)("The stream encoder stopped accepting video.".into());
-    }
+  if !state.failed.load(Ordering::Acquire)
+    && output.frames.try_send(scratch.clone()).is_err()
+    && !state.failed.swap(true, Ordering::AcqRel)
+  {
+    (output.fail)("The stream encoder could not keep up with the video output.".into());
   }
 }
 
@@ -525,7 +590,6 @@ unsafe fn access_unit(sample: SampleBuffer, codec: Codec, out: &mut Vec<u8>) -> 
 mod tests {
   use super::*;
   use screencapturekit::cm as apple_cf_surface;
-  use std::time::{Duration, Instant};
 
   /// NV12 at 3840x2160 is what ScreenCaptureKit hands over.
   const NV12: u32 = u32::from_be_bytes(*b"420v");
@@ -583,6 +647,38 @@ mod tests {
       }
     }
     buffer
+  }
+
+  /// Simulate a muxer that stops reading across a scene cut. The old 16-frame
+  /// queue ended the session. Exercise the real callback and OS pipe here.
+  #[test]
+  #[ignore = "requires a Mac hardware encoder"]
+  fn writer_recovers_after_a_stalled_reader() {
+    use std::process::{Command, Stdio};
+    let quality = StreamQuality::by_id(Some("1080p30"));
+    let encoder = VtEncoder::new(1920, 1080, quality).unwrap();
+    let frames = [synthetic_surface(1920, 1080, 0), synthetic_surface(1920, 1080, 77)];
+    let mut child = Command::new("sh")
+      .args(["-c", "sleep 1.5; cat"])
+      .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let input = Arc::new(Mutex::new(child.stdin.take()));
+    let reader = std::thread::spawn(move || child.wait_with_output().unwrap());
+    let failed = Arc::new(AtomicBool::new(false));
+    let failure = failed.clone();
+    encoder.attach(input.clone(), Arc::new(move |_| failure.store(true, Ordering::Release))).unwrap();
+    for index in 0..90 {
+      encoder.encode(&frames[index % 2]).unwrap();
+    }
+    drop_flush(&encoder);
+    let expected = encoder.take_output();
+    assert!(encoder.frames_out() >= 85);
+    drop(encoder);
+    input.lock().unwrap().take();
+    let actual = reader.join().unwrap();
+    assert!(actual.status.success());
+    assert!(!failed.load(Ordering::Acquire));
+    assert_eq!(actual.stdout.len(), expected.len());
+    assert!(actual.stdout == expected);
   }
 
   /// Encodes ten seconds of 4K60 and reports whether the Mac kept up. Needs a
@@ -664,6 +760,28 @@ mod tests {
     // delimiter, SPS, PPS, then (after VideoToolbox's SEI) the IDR slice
     assert_eq!(types[..3], [9, 7, 8]);
     assert!(bytes.windows(5).any(|w| w[..4] == [0, 0, 0, 1] && w[4] & 0x1F == 5));
+  }
+
+  #[test]
+  #[ignore]
+  fn a_requested_keyframe_arrives_with_the_next_frame() {
+    let encoder = VtEncoder::new(1280, 720, StreamQuality::by_id(None)).expect("encoder");
+    let surface = synthetic_surface(1280, 720, 10);
+    let idr_count = |bytes: &[u8]| {
+      bytes.windows(5).filter(|w| w[..4] == [0, 0, 0, 1] && w[4] & 0x1F == 5).count()
+    };
+    for _ in 0..20 {
+      encoder.encode(&surface).expect("encode");
+    }
+    drop_flush(&encoder);
+    // The default keyframe interval is two seconds, so 20 frames hold only the first.
+    assert_eq!(idr_count(&encoder.take_output()), 1);
+    encoder.request_keyframe();
+    for _ in 0..5 {
+      encoder.encode(&surface).expect("encode");
+    }
+    drop_flush(&encoder);
+    assert_eq!(idr_count(&encoder.take_output()), 1, "a keyframe within the next frames");
   }
 
   extern "C" {

@@ -51,6 +51,11 @@ pub struct Counters {
   pub upload_stalls: AtomicU64,
   /// Times the connection to YouTube dropped and was re-established.
   pub reconnects: AtomicU64,
+  /// Frames the hardware encoder's rate control discarded (each repeated).
+  pub encoder_drops: AtomicU64,
+  /// Set when the stream needs a fresh keyframe (the pusher reconnected or the
+  /// upload backlog was dropped); the pacer asks the encoder for one.
+  pub keyframe_wanted: AtomicBool,
   audio_level: Mutex<Option<(f32, Instant)>>,
 }
 
@@ -74,6 +79,9 @@ pub struct StreamStats {
   /// What the encoder is set to produce, for comparison.
   pub target_kbps: u32,
   pub fps: f32,
+  pub target_fps: u32,
+  pub encoder_drops: u64,
+  pub upload_stalls: u64,
   pub frames_delayed: u64,
   pub delayed_percent: f32,
   /// New pictures per second from the live window (low while a slide is still).
@@ -90,6 +98,7 @@ pub fn spawn_reporter(
   counters: Arc<Counters>,
   stopping: Arc<AtomicBool>,
   target_kbps: u32,
+  target_fps: u32,
 ) -> Option<JoinHandle<()>> {
   std::thread::Builder::new()
     .name("cow-stream-stats".into())
@@ -113,6 +122,9 @@ pub fn spawn_reporter(
           uptime_secs: started.elapsed().as_secs(),
           bitrate_kbps: ((now_bytes - bytes) as f64 * 8.0 / 1000.0 / seconds) as u32,
           target_kbps,
+          target_fps,
+          encoder_drops: counters.encoder_drops.load(Ordering::Relaxed),
+          upload_stalls: counters.upload_stalls.load(Ordering::Relaxed),
           fps: ((now_frames - frames) as f64 / seconds) as f32,
           frames_delayed: delayed,
           delayed_percent: if now_frames == 0 {

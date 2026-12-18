@@ -40,7 +40,7 @@
       />
       <UpgradePlanModal />
       <SlideConflictModal />
-      <StreamPreflightModal v-if="isTauriApp && streamingEnabled" />
+      <StreamPreflightModal v-if="isTauriApp" />
       <OnboardingTour />
       <SatisfactionPromptModal ref="satisfactionPrompt" />
       <LazyPillarPanel
@@ -83,6 +83,7 @@
 </template>
 
 <script setup lang="ts">
+import { desktopLiveWindowBounds } from "~/utils/desktopLiveWindowBounds"
 import { publicStylesheet } from "~/utils/publicStylesheet"
 import posthog from "posthog-js"
 import { useAppStore } from "~/store/app"
@@ -100,6 +101,7 @@ import type {
   AppSettings,
   Countdown,
 } from "~/types"
+import type { BackgroundThrottlingPolicy } from "@tauri-apps/api/window"
 import { useOnline } from "@vueuse/core"
 import { appWideActions, backgroundTypes, WEBVIEW2_WINDOW_OPTIONS } from "~/utils/constants"
 import { isRetryableMediaDownloadError } from "~/utils/mediaDownloadErrors"
@@ -198,13 +200,12 @@ let pendingStreamGoLive = false
 // Set when the operator chose "Live window only" in the pre-flight check.
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
-const { isEnabled: streamingEnabled } = useFeatureFlags("live-streaming")
 // The panel's code only downloads for churches the flag is on for.
 const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 // Set by the mobile route while Quick Actions is open, so it can have the whole
 // screen. Nothing else sets it.
 const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
-let tauriLiveWindowCloseListenerBound = false
+let liveGeneration = 0
 
 const { currentState } = storeToRefs(appStore)
 
@@ -591,7 +592,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
     await openSlidesOutput()
   }
 
-  // One flow: once the live window is up, also start the YouTube stream if the
+  // One flow: once the live window is up, also start the online stream if the
   // operator asked for it and entered a key.
   await startYoutubeForLiveWindow()
   pendingStreamGoLive = false
@@ -601,10 +602,6 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
 })
 
 emitter.on("close-live-window", async () => {
-  await streamOutput.stop()
-  if (ndiOnly.value) {
-    await Promise.all([ndiBroadcast.stop(),ndiStageBroadcast.stop(),ndiSlidesBroadcast.stop()])
-  }
   await closeAllWindows()
   usePosthogCapture("CLOSE_LIVE_WINDOW_BUTTON_CLICKED")
 })
@@ -1277,7 +1274,6 @@ async function startConfiguredNdiOutputs() {
 function willStreamOnGoLive() {
   return (
     useTauri().isTauri &&
-    streamingEnabled.value &&
     !skipStreamThisGoLive &&
     (pendingStreamGoLive || streamOutput.streamOnGoLive.value) &&
     streamOutput.hasStreamKey.value
@@ -1286,16 +1282,17 @@ function willStreamOnGoLive() {
 
 async function startYoutubeForLiveWindow() {
   // "Live window only" with the recording box ticked: save a copy of the live
-  // window without sending anything to YouTube.
+  // window without sending anything online.
   const recordOnly =
     skipStreamThisGoLive &&
     streamOutput.recordLocally.value &&
-    useTauri().isTauri &&
-    streamingEnabled.value
+    useTauri().isTauri
   if (!willStreamOnGoLive() && !recordOnly) return
+  const generation = liveGeneration
   // Let the freshly opened live window finish its full-screen transition
   // before capturing it, so the capture picks up its final shape.
   await new Promise((resolve) => setTimeout(resolve, 2000))
+  if (generation !== liveGeneration || !windowRefs.value.length) return
   const status = await streamOutput.start({ recordOnly })
   if (status.phase === "error" && streamOutput.needsPicker.value) {
     offerStreamWindowPicker(status.error)
@@ -1307,6 +1304,7 @@ async function startYoutubeForLiveWindow() {
 // The window picker needs its own click (and a retry after a wrong pick); this
 // toast's button provides it.
 function offerStreamWindowPicker(reason: string | null) {
+  const generation = liveGeneration
   useToast().add({
     title: "Start the stream",
     description:
@@ -1318,6 +1316,7 @@ function offerStreamWindowPicker(reason: string | null) {
       {
         label: "Choose live window",
         click: () => {
+          if (generation !== liveGeneration || !windowRefs.value.length) return
           void streamOutput.start().then((retry) => {
             if (retry.phase !== "error") return
             // Wrong pick again (e.g. a whole screen): offer the picker again.
@@ -1345,31 +1344,20 @@ function showYoutubeStartError(error: string | null) {
  * is recreated empty in the new JavaScript context.
  */
 async function trackTauriLiveWindow(liveWindow: any) {
+  if (windowRefs.value.length) return
+  const generation = ++liveGeneration
   windowRefs.value = [liveWindow]
-  if (tauriLiveWindowCloseListenerBound) return
-
-  tauriLiveWindowCloseListenerBound = true
   try {
-    // A JS listener on close-requested makes Tauri hold the close and wait for
-    // JS to finish it, so the window has to be destroyed here or it stays open.
-    await liveWindow.once("tauri://close-requested", async () => {
-      console.log("Live window closed")
-      try {
-        await streamOutput.stop()
-        // Window-capture NDI has nothing left to capture once the window goes.
-        if (!ndiOffscreen.check()) await ndiBroadcast.stop()
-      } catch (error) {
-        console.warn("Stream or NDI cleanup after live window close failed:", error)
-      } finally {
-        windowRefs.value = []
-        tauriLiveWindowCloseListenerBound = false
-        await liveWindow.destroy().catch((error: unknown) => {
-          console.warn("Failed to destroy the live window:", error)
-        })
-      }
+    // /live owns close-requested so it can silence its own players first.
+    // Also handle a native close or a forced destruction outside the app.
+    await liveWindow.once("tauri://destroyed", () => {
+      if (generation !== liveGeneration) return
+      ++liveGeneration
+      windowRefs.value = []
+      void stopLiveOutputs()
     })
   } catch (error) {
-    tauriLiveWindowCloseListenerBound = false
+    windowRefs.value = []
     throw error
   }
 }
@@ -1486,9 +1474,6 @@ async function openTauriLiveWindow() {
       await trackTauriLiveWindow(existingLiveWindow)
       await existingLiveWindow.setFocus()
       await startConfiguredNdiOutputs()
-      if (willStreamOnGoLive()) {
-        await existingLiveWindow.setFullscreen(true).catch(console.error)
-      }
       return
     }
 
@@ -1563,49 +1548,37 @@ async function openTauriLiveWindow() {
       }
     }
 
-    // Get fullscreen setting from store. Streaming always opens it
-    // full screen (on its own desktop), so the broadcast fills the frame.
-    // The stream's picture size comes from the chosen quality, not from this
-    // window (see the capture's output size).
-    const isFullscreen =
-      (appStore.currentState.settings.liveWindowFullscreen ?? true) ||
-      willStreamOnGoLive()
+    if (!targetMonitor) throw new Error("No displays detected")
 
-    // Window options are in logical units while monitors report physical
-    // pixels, so a Retina/scaled projector needs the scale factor divided out —
-    // otherwise the live window lands half-size and offset from the display.
-    const scale = targetMonitor.scaleFactor || 1
+    const isFullscreen = appStore.currentState.settings.liveWindowFullscreen ?? false
+    const bounds = desktopLiveWindowBounds(targetMonitor, isFullscreen)
 
     // Create new window on the target monitor
     const liveWindow = new WebviewWindow("live-output", {
       url: "/live",
+      backgroundThrottling: "disabled" as BackgroundThrottlingPolicy,
       ...WEBVIEW2_WINDOW_OPTIONS,
       title: "Cloud of Worship - Live Output",
       alwaysOnTop: false,
-      decorations: !isFullscreen, // Show decorations only when not fullscreen
+      // No title bar, even windowed: the projector and the stream show only
+      // the slide. Drag anywhere on it to move it (see /live).
+      decorations: false,
       resizable: true,
       closable: true,
       // Full screen is applied once the window is on its screen (see
       // fullscreenOnScreen); asked for at creation, macOS ignores x/y.
       fullscreen: false,
-      x: targetMonitor.position.x / scale,
-      y: targetMonitor.position.y / scale,
-      width: targetMonitor.size.width / scale,
-      height: targetMonitor.size.height / scale,
+      ...bounds,
     })
 
     // Capture can only resolve the native window after Tauri confirms creation.
-    await liveWindow.once("tauri://created", async () => {
-      if (isFullscreen) {
-        await fullscreenOnScreen(
-          liveWindow,
-          targetMonitor.position.x / scale,
-          targetMonitor.position.y / scale
-        )
-      }
-      await trackTauriLiveWindow(liveWindow)
-      await startConfiguredNdiOutputs()
+    await new Promise<void>((resolve, reject) => {
+      void liveWindow.once("tauri://error", (event) => reject(event.payload)).catch(reject)
+      void liveWindow.once("tauri://created", () => resolve()).catch(reject)
     })
+    await trackTauriLiveWindow(liveWindow)
+    if (isFullscreen) await fullscreenOnScreen(liveWindow, bounds.x, bounds.y)
+    await startConfiguredNdiOutputs()
   } catch (error) {
     console.error("Error opening Tauri window:", error)
     useToast().add({
@@ -1645,26 +1618,35 @@ function openWindow(
   }
 }
 
+async function stopLiveOutputs() {
+  const tasks: Promise<unknown>[] = [streamOutput.stop(), closeSlidesOutput()]
+  if (ndiOnly.value) {
+    tasks.push(ndiBroadcast.stop(), ndiStageBroadcast.stop(), ndiSlidesBroadcast.stop())
+  } else if (!ndiOffscreen.check()) {
+    tasks.push(ndiBroadcast.stop())
+  }
+  for (const result of await Promise.allSettled(tasks)) {
+    if (result.status === "rejected") console.warn("Live output cleanup failed:", result.reason)
+  }
+}
+
 async function closeAllWindows() {
   const { isTauri } = useTauri()
 
   if (isTauri) {
-    const { getAllWebviewWindows } = await import(
-      "@tauri-apps/api/webviewWindow"
-    )
-    const existingWindows = await getAllWebviewWindows()
-    const existingLiveWindow = existingWindows.find(
-      (w: any) => w.label === "live-output"
-    )
-    if (existingLiveWindow) {
-      try {
-        if (!ndiOffscreen.check()) await ndiBroadcast.stop()
-        await existingLiveWindow.close()
-      } catch (error) {
-        console.log("Window already closed or error closing:", error)
-      }
+    ++liveGeneration
+    const tracked = windowRefs.value[0]
+    windowRefs.value = []
+    const cleanup = stopLiveOutputs()
+    try {
+      const live = tracked ?? await useTauriWindows().getLiveWindow()
+      await live?.close()
+    } catch (error) {
+      console.warn("Failed to close live output:", error)
+      await tracked?.destroy().catch(console.warn)
     }
-    tauriLiveWindowCloseListenerBound = false
+    await cleanup
+    return
   } else {
     windowRefs.value.forEach((windowRef: any) => {
       try {
@@ -2115,17 +2097,19 @@ async function closeSlidesOutput() {
   slidesWindowRef = null
 }
 
-// The web build ties the live popup's lifetime to the operator tab via
-// `beforeunload` inside openWindows(). Desktop windows never fire that, so the
-// projection window would outlive the control center it belongs to.
+// On desktop the live window and the stage display always close with the
+// control center: nothing can change either screen once the operator is gone,
+// the live window has no title bar of its own, and the stream stops with the
+// operator anyway. The Rust side closes them too (see lib.rs), in case this
+// handler never gets to run.
 async function bindTauriLiveWindowLifecycle() {
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window")
 
     await getCurrentWindow().onCloseRequested(async () => {
-      if (appStore.currentState.settings.closeLiveWindowWithOperator) {
-        await closeAllWindows()
-      }
+      const { getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow")
+      const stage = (await getAllWebviewWindows()).find((w) => w.label === "stage-display")
+      await Promise.allSettled([closeAllWindows(), stage?.close()])
     })
   } catch (error) {
     console.error("Failed to bind live window lifecycle:", error)

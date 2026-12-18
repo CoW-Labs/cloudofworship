@@ -1,13 +1,15 @@
-//! Audio mixer for the live window stream (macOS).
+//! Audio mixer for the live window stream (macOS and Windows).
 //!
 //! The stream used to take one audio input device straight into FFmpeg, so
 //! anything the app itself played (a video slide, a song track) never reached
 //! the broadcast. The mixer fixes that by owning the audio instead:
 //!
-//! * the **microphone** (the chosen input device) is read by a small FFmpeg
-//!   process that writes raw 48 kHz stereo floats;
-//! * the **app audio** is captured with ScreenCaptureKit, filtered to this app
-//!   only, so nothing else on the computer (notifications, music) leaks in;
+//! * the **microphone** (the chosen input device) is read as raw 48 kHz
+//!   stereo floats: by a small FFmpeg process on macOS, and in-process with
+//!   WASAPI on Windows (see `win.rs`);
+//! * the **app audio** is captured for this app only, so nothing else on the
+//!   computer (notifications, music) leaks in: ScreenCaptureKit on macOS
+//!   (`mac.rs`), process loopback on Windows (`win.rs`);
 //! * a mixer thread adds the two with their own gain and mute, ten
 //!   milliseconds at a time, and writes the result to the encoder over a
 //!   loopback socket as one steady stream.
@@ -29,12 +31,19 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use screencapturekit::cm::CMSampleBufferExt;
-use screencapturekit::prelude::*;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::MixerSettings;
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac as platform;
+#[cfg(target_os = "windows")]
+mod win;
+#[cfg(target_os = "windows")]
+use win as platform;
 
 pub const MIC: usize = 0;
 pub const APP: usize = 1;
@@ -119,8 +128,10 @@ pub struct Mixer {
   /// arriving" check a few seconds in.
   app_packets: AtomicU64,
   threads: Mutex<Vec<JoinHandle<()>>>,
+  /// The FFmpeg microphone reader, when one runs (always on macOS; on
+  /// Windows only if WASAPI can't find the device).
   mic_child: Mutex<Option<Child>>,
-  app_capture: Mutex<Option<SCStream>>,
+  app_capture: Mutex<Option<platform::AppCapture>>,
 }
 
 /// What the panel shows for one source.
@@ -191,14 +202,14 @@ impl Mixer {
       let mixer = mixer.clone();
       if let Ok(handle) = std::thread::Builder::new()
         .name("cow-audio-mic".into())
-        .spawn(move || run_mic(mixer, device))
+        .spawn(move || platform::run_mic(mixer, device))
       {
         threads.push(handle);
       }
     }
     *mixer.threads.lock().unwrap_or_else(|p| p.into_inner()) = threads;
 
-    match start_app_capture(&mixer) {
+    match platform::start_app_capture(&mixer) {
       Ok(stream) => {
         *mixer.app_capture.lock().unwrap_or_else(|p| p.into_inner()) = Some(stream);
         mixer.sources[APP].present.store(true, Ordering::Relaxed);
@@ -272,8 +283,8 @@ impl Mixer {
       let _ = child.kill();
       let _ = child.wait();
     }
-    if let Some(stream) = self.app_capture.lock().unwrap_or_else(|p| p.into_inner()).take() {
-      let _ = stream.stop_capture();
+    if let Some(capture) = self.app_capture.lock().unwrap_or_else(|p| p.into_inner()).take() {
+      capture.stop();
     }
     let threads = std::mem::take(&mut *self.threads.lock().unwrap_or_else(|p| p.into_inner()));
     for thread in threads {
@@ -297,11 +308,9 @@ fn soft_limit(x: f32) -> f32 {
   }
 }
 
-/// Writes one slice. `Ok(false)` means nothing was written because the encoder
-/// is backed up, so the slice can be skipped cleanly. Once a slice has started
-/// it is finished (or the connection is dropped), because a torn slice would
-/// shift every sample after it and turn the audio into noise.
-fn write_slice(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<bool> {
+/// FFmpeg timestamps PCM by sample count. Even skipping a complete slice
+/// shifts every subsequent sample by 10 ms, so retry short stalls in place.
+fn write_slice(stream: &mut impl Write, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
   use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
   let mut written = 0;
   let started = Instant::now();
@@ -311,17 +320,14 @@ fn write_slice(stream: &mut TcpStream, bytes: &[u8], stop: &AtomicBool) -> std::
       Ok(n) => written += n,
       Err(e) if e.kind() == Interrupted => {}
       Err(e) if matches!(e.kind(), TimedOut | WouldBlock) => {
-        if written == 0 {
-          return Ok(false);
-        }
-        if stop.load(Ordering::Acquire) || started.elapsed() > Duration::from_secs(5) {
+        if stop.load(Ordering::Acquire) || started.elapsed() > MAX_CATCH_UP {
           return Err(e);
         }
       }
       Err(e) => return Err(e),
     }
   }
-  Ok(true)
+  Ok(())
 }
 
 fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
@@ -341,6 +347,7 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
     }
   };
   let _ = stream.set_nonblocking(false);
+  super::window_capture::prioritise_current_thread();
   let _ = stream.set_nodelay(true);
   let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
   log::info!("audio mixer: encoder connected, {SAMPLE_RATE} Hz stereo");
@@ -354,7 +361,6 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
   let mut ticks: u64 = 0;
   let mut master_peak: f32 = 0.0;
   let mut warned_silent_app = false;
-  let mut skipped_writes: u64 = 0;
 
   while !mixer.stop.load(Ordering::Acquire) {
     next += TICK;
@@ -422,23 +428,11 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
       master_peak = master_peak.max(limited.abs());
       bytes.extend_from_slice(&limited.to_le_bytes());
     }
-    match write_slice(&mut stream, &bytes, &mixer.stop) {
-      Ok(true) => {}
-      Ok(false) => {
-        // The encoder is backed up (a slow upload holds it for a moment). The
-        // slice never started, so skipping it keeps the stream aligned. Giving
-        // up here would silence the rest of the stream even after the upload
-        // recovers.
-        skipped_writes += 1;
-        if skipped_writes == 1 || skipped_writes % 100 == 0 {
-          log::warn!("audio mixer: the encoder is behind; dropped {skipped_writes} slices so far");
-        }
-        continue;
-      }
-      Err(error) => {
+    if let Err(error) = write_slice(&mut stream, &bytes, &mixer.stop) {
+      if !mixer.stop.load(Ordering::Acquire) {
         log::warn!("audio mixer: the encoder closed the audio connection ({error})");
-        break;
       }
+      break;
     }
 
     ticks += 1;
@@ -474,7 +468,7 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
 
 /// Reads the microphone through its own FFmpeg process and feeds the mixer,
 /// restarting it if the device drops out.
-fn run_mic(mixer: Arc<Mixer>, device: String) {
+fn run_mic_ffmpeg(mixer: Arc<Mixer>, device: String) {
   let mut failures = 0;
   while !mixer.stop.load(Ordering::Acquire) {
     let started = Instant::now();
@@ -495,9 +489,16 @@ fn run_mic(mixer: Arc<Mixer>, device: String) {
       }
     };
     let Some(mut stdout) = child.stdout.take() else { break };
-    *mixer.mic_child.lock().unwrap_or_else(|p| p.into_inner()) = Some(child);
-    if mixer.stop.load(Ordering::Acquire) {
-      break;
+    {
+      // Stop may have inspected an empty slot while FFmpeg was spawning.
+      // Check and publish under the same lock so someone always reaps it.
+      let mut slot = mixer.mic_child.lock().unwrap_or_else(|p| p.into_inner());
+      if mixer.stop.load(Ordering::Acquire) {
+        let _ = child.kill();
+        let _ = child.wait();
+        break;
+      }
+      *slot = Some(child);
     }
 
     let mut buffer = vec![0u8; 8192];
@@ -535,87 +536,46 @@ fn run_mic(mixer: Arc<Mixer>, device: String) {
   }
 }
 
-/// ScreenCaptureKit audio for this app only. The picture side is the smallest
-/// the API allows at one frame a second: it is only here to carry the audio.
-fn start_app_capture(mixer: &Arc<Mixer>) -> Result<SCStream, String> {
-  let content = SCShareableContent::create()
-    .with_on_screen_windows_only(false)
-    .get()
-    .map_err(|e| {
-      format!(
-        "macOS refused to list the apps ({e}). Allow Cloud of Worship in System Settings, \
-         Privacy & Security, Screen & System Audio Recording."
-      )
-    })?;
-  let display = content.displays().into_iter().next().ok_or("No display was found.")?;
-  let pid = std::process::id() as i32;
-  let apps = content.applications();
-  let this_app = apps
-    .iter()
-    .find(|a| a.process_id() == pid)
-    .ok_or("macOS did not list Cloud of Worship as a running app.")?;
-  let filter = SCContentFilter::create()
-    .with_display(&display)
-    .with_including_applications(&[this_app], &[])
-    .try_build()
-    .map_err(|e| format!("Could not set up app audio capture ({e})."))?;
-  let configuration = SCStreamConfiguration::new()
-    .with_width(2)
-    .with_height(2)
-    .with_minimum_frame_interval(&CMTime::new(1, 1))
-    .with_captures_audio(true)
-    .with_sample_rate(SAMPLE_RATE as i32)
-    .with_channel_count(2);
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::io::{ErrorKind, Result};
 
-  let mut stream = SCStream::new(&filter, &configuration);
-  let target = mixer.clone();
-  let audio_handler = stream.add_output_handler(
-    move |sample: CMSampleBuffer, kind: SCStreamOutputType| {
-      if kind != SCStreamOutputType::Audio {
-        return;
-      }
-      target.app_packets.fetch_add(1, Ordering::Relaxed);
-      let Some(list) = sample.audio_buffer_list() else { return };
-      let float = |data: &[u8]| -> Vec<f32> {
-        data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
-      };
-      let mut interleaved: Vec<f32>;
-      if list.num_buffers() >= 2 {
-        // One buffer per channel (the usual shape): weave left and right.
-        let (Some(left), Some(right)) = (list.buffer(0), list.buffer(1)) else { return };
-        let (left, right) = (float(left.data()), float(right.data()));
-        let frames = left.len().min(right.len());
-        interleaved = Vec::with_capacity(frames * 2);
-        for i in 0..frames {
-          interleaved.push(left[i]);
-          interleaved.push(right[i]);
-        }
-      } else if let Some(buffer) = list.get(0) {
-        let data = float(buffer.data());
-        if buffer.number_channels >= 2 {
-          interleaved = data;
-        } else {
-          interleaved = Vec::with_capacity(data.len() * 2);
-          for sample in data {
-            interleaved.push(sample);
-            interleaved.push(sample);
-          }
-        }
-      } else {
-        return;
-      }
-      target.push(APP, &interleaved);
-    },
-    SCStreamOutputType::Audio,
-  );
-  if audio_handler.is_none() {
-    return Err("macOS rejected the app audio capture.".into());
+  #[derive(Default)]
+  struct StalledWriter {
+    calls: usize,
+    bytes: Vec<u8>,
   }
-  // The stream also produces tiny pictures; give them somewhere to go so the
-  // system doesn't log a dropped frame for each one.
-  let _ = stream.add_output_handler(|_: CMSampleBuffer, _: SCStreamOutputType| {}, SCStreamOutputType::Screen);
-  stream
-    .start_capture()
-    .map_err(|e| format!("Could not start app audio capture ({e})."))?;
-  Ok(stream)
+
+  impl Write for StalledWriter {
+    fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+      self.calls += 1;
+      match self.calls {
+        1 => Err(ErrorKind::WouldBlock.into()),
+        3 => Err(ErrorKind::TimedOut.into()),
+        _ => {
+          let count = bytes.len().min(3);
+          self.bytes.extend_from_slice(&bytes[..count]);
+          Ok(count)
+        }
+      }
+    }
+
+    fn flush(&mut self) -> Result<()> { Ok(()) }
+  }
+
+  #[test]
+  fn retries_stalls_before_and_during_a_stereo_sample() {
+    let mut writer = StalledWriter::default();
+    let sample = [1, 2, 3, 4, 5, 6, 7, 8];
+    write_slice(&mut writer, &sample, &AtomicBool::new(false)).unwrap();
+    assert_eq!(writer.bytes, sample);
+  }
+
+  #[test]
+  fn stop_interrupts_a_blocked_mixer() {
+    let mut writer = StalledWriter::default();
+    assert!(write_slice(&mut writer, &[0; 8], &AtomicBool::new(true)).is_err());
+    assert_eq!(writer.calls, 1);
+  }
 }

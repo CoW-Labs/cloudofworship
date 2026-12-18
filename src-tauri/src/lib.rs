@@ -8,6 +8,8 @@ mod ndi;
 mod desktop_update;
 mod easyworship;
 mod stream;
+#[cfg(target_os = "windows")]
+mod win_audio;
 
 /// WebView2 flags for every window of the app. They must be the same on all
 /// of them: windows with different flags get separate browser processes, and
@@ -76,6 +78,20 @@ fn media_storage_stats_for(app_local_data: &Path) -> Result<MediaStorageStats, S
     total_bytes: fs2::total_space(&media_dir).map_err(|error| error.to_string())?,
     media_bytes: directory_size(&media_dir),
   })
+}
+
+/// Writes a webview's errors and warnings into the app log, so a window that
+/// fails at a church (a blank live output, say) can be diagnosed afterwards.
+/// Messages are capped so one noisy page can't flood the 5 MB log.
+#[tauri::command]
+fn frontend_log(window: tauri::WebviewWindow, level: String, message: String) {
+  let message: String = message.chars().take(2000).collect();
+  let label = window.label();
+  match level.as_str() {
+    "error" => log::error!(target: "webview", "[{label}] {message}"),
+    "warn" => log::warn!(target: "webview", "[{label}] {message}"),
+    _ => log::info!(target: "webview", "[{label}] {message}"),
+  }
 }
 
 /// Report capacity only for the volume containing Cloud of Worship's managed
@@ -210,13 +226,17 @@ pub fn run() {
       app.manage(ndi::NdiBridge::new(app.handle().clone()));
       app.manage(stream::StreamBridge::new(app.handle().clone()));
       app.manage(desktop_update::DesktopUpdateState::default());
-      if cfg!(debug_assertions) {
-        app.handle().plugin(
-          tauri_plugin_log::Builder::default()
-            .level(log::LevelFilter::Info)
-            .build(),
-        )?;
-      }
+      // Release builds log to a file too (Library/Logs on macOS), so a stream
+      // that misbehaves at a church can be diagnosed afterwards. FFmpeg's output
+      // has the stream key replaced before it is logged. The file is capped:
+      // when it reaches 5 MB the previous one is replaced.
+      app.handle().plugin(
+        tauri_plugin_log::Builder::default()
+          .level(log::LevelFilter::Info)
+          .max_file_size(5_000_000)
+          .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
+          .build(),
+      )?;
       Ok(())
     })
     .on_window_event(|window, event| {
@@ -230,6 +250,14 @@ pub fn run() {
       // Never let an FFmpeg stream outlive the app: stop it when the main
       // window closes.
       if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+        // The projection windows and the stage display belong to the control
+        // center: close them with it. Each one silences its own players on
+        // close-requested.
+        for label in ["live-output", "slides-output", "stage-display"] {
+          if let Some(projection) = window.app_handle().get_webview_window(label) {
+            let _ = projection.close();
+          }
+        }
         let bridge = window.state::<stream::StreamBridge>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || {
           bridge.stop_blocking();
@@ -243,6 +271,7 @@ pub fn run() {
       }
     })
     .invoke_handler(tauri::generate_handler![
+      frontend_log,
       media_storage_stats,
       media_storage_capacity,
       easyworship::import_easyworship_songs,
@@ -273,7 +302,7 @@ pub fn run() {
       stream::stream_audio_meter_start,
       stream::stream_audio_meter_stop,
       stream::stream_plan,
-      stream::stream_check_youtube
+      stream::stream_check_ingest
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

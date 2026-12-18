@@ -91,7 +91,12 @@ export const releaseMedia = (
 ) => {
   if (mounted.get(key) !== el) return
   mounted.delete(key)
-  if (keepPosition && el.currentTime > 0) {
-    saved.set(key, { time: el.currentTime, at: Date.now(), playing: !el.paused })
+  if (keepPosition) {
+    if (el.currentTime > 0) {
+      saved.set(key, { time: el.currentTime, at: Date.now(), playing: !el.paused })
+    }
+    // DOM removal alone does not stop a detached HTMLMediaElement.
+    el.muted = true
+    el.pause()
   }
 }

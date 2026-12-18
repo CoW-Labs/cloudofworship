@@ -150,7 +150,7 @@
         <CowToggle
           bare
           label="Open in fullscreen mode"
-          :model-value="currentState.settings.liveWindowFullscreen"
+          :model-value="currentState.settings.liveWindowFullscreen ?? false"
           @update:model-value="
             (value: boolean) => {
               appStore.setLiveWindowFullscreen(value)
@@ -165,7 +165,9 @@
         />
       </SettingsRow>
 
+      <!-- Desktop always closes the live window with the control center. -->
       <SettingsRow
+        v-if="!isTauri"
         :label="`Close live window when this ${operatorSurface} is closed`"
         :description="`When enabled, the live output window closes automatically if you close the control center ${operatorSurface}.`"
       >

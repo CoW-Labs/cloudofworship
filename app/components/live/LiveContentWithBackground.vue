@@ -1,6 +1,6 @@
 <template>
   <div
-    class="live-output w-[100%] rounded-md absolute inset-0 overflow-hidden border dark:border-primary-900 bg-cover bg-no-repeat transition-all backdrop-blur-0 bg-black"
+    class="live-output w-[100%] rounded-md absolute inset-0 overflow-hidden border dark:border-primary-900 bg-cover bg-no-repeat transition-all bg-black isolate"
     :class="{ 'template-canvas-frame': usesTemplateCanvas(slide) }"
     :style="backgroundStyle"
   >
@@ -100,20 +100,35 @@ const currentPresentationPageUrl = computed(() => {
 
 const backgroundStyle = computed(() => useSlideBackground(props.slide))
 
-// Blur and dim the background behind the words. With "Reduce visual effects"
-// the blur is dropped and the dim becomes a flat colour, which costs nothing
-// per frame (a backdrop filter re-reads everything behind it).
+// Blur and dim the background behind the words. A backdrop filter re-reads
+// and re-filters everything behind it whenever the window redraws, and the
+// schedule shows dozens of these thumbnails, so it is kept for what only it
+// can draw:
+// * Dimming is a flat black layer instead. Over any background, black at
+//   (1 - b) opacity gives exactly what brightness(b) does for b <= 100%.
+// * A blur of 1px or less (the default is 0.5px) can't be seen at thumbnail
+//   size, so it is left out; a stronger one still blurs.
+// "Reduce visual effects" drops the blur altogether.
+const THUMBNAIL_MIN_BLUR = 1
 const { settings: performanceSettings } = usePerformanceSettings()
-const foregroundDimStyle = computed(() =>
-  showsDesignedBackground(props.slide)
-    ? ""
-    : performanceSettings.value.reduceEffects
-    ? `background-color: rgba(0, 0, 0, ${Math.min(
-        1,
-        Math.max(0, 1 - (props.slideStyles.brightness ?? 100) / 100)
-      )});`
-    : `backdrop-filter: blur(${props.slideStyles.blur}px) brightness(${props.slideStyles.brightness}%);`
-)
+const foregroundDimStyle = computed(() => {
+  if (showsDesignedBackground(props.slide)) return ""
+  const brightness = props.slideStyles.brightness ?? 100
+  const blur = performanceSettings.value.reduceEffects
+    ? 0
+    : props.slideStyles.blur ?? 0
+  const backdrop = [
+    blur > THUMBNAIL_MIN_BLUR ? `blur(${blur}px)` : "",
+    brightness > 100 ? `brightness(${brightness}%)` : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+  const dim = Math.min(1, Math.max(0, 1 - brightness / 100))
+  return [
+    dim > 0 ? `background-color: rgba(0, 0, 0, ${dim});` : "",
+    backdrop ? `backdrop-filter: ${backdrop};` : "",
+  ].join(" ")
+})
 
 watch(
   () => props.slide,
