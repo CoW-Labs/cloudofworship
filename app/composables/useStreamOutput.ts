@@ -165,6 +165,7 @@ const SETTINGS_KEY = "cow-stream-settings"
 const LEGACY_SETTINGS_KEY = "cow-youtube-stream-settings"
 interface SavedSettings {
   streamKey?: string
+  streamKeys?: Record<string, string>
   destination?: StreamDestination
   customServer?: string
   streamOnGoLive?: boolean
@@ -174,6 +175,20 @@ interface SavedSettings {
   quality?: string
   recordLocally?: boolean
 }
+// A custom path can select a different account on the same host.
+// Keep the complete URL (including case-sensitive path and query) as the scope.
+export const streamKeyScope = (destination: StreamDestination, server: string) =>
+  destination === "custom" ? `custom:${server.trim()}` : destination
+
+export const savedStreamKeys = (saved: SavedSettings): Record<string, string> => {
+  if (saved.streamKeys && typeof saved.streamKeys === "object") {
+    return Object.fromEntries(Object.entries(saved.streamKeys).filter(([, key]) => typeof key === "string"))
+  }
+  // Only pre-destination settings have unambiguous provenance. An old shared
+  // key may belong to a different server, so require one fresh entry there.
+  return !saved.destination && typeof saved.streamKey === "string" ? { youtube: saved.streamKey } : {}
+}
+
 let settingsHydrated = false
 
 export const readSavedStreamSettings = (): SavedSettings => {
@@ -248,10 +263,20 @@ export const useStreamOutput = () => {
 
   const status = useState<StreamStatus>("stream-status", idleStatus)
   const isInvoking = useState<boolean>("stream-pending", () => false)
-  const streamKey = useState<string>("stream-key", () => "")
+  const streamKeys = useState<Record<string, string>>("stream-keys", () => ({}))
   const destination = useState<StreamDestination>("stream-destination", () => "youtube")
   // The operator's own server, used when the destination is Custom.
   const customServer = useState<string>("stream-custom-server", () => "")
+  const keyScope = computed(() => streamKeyScope(destination.value, customServer.value))
+  const streamKey = computed({
+    get: () => streamKeys.value[keyScope.value] ?? "",
+    set: (key: string) => {
+      const next = { ...streamKeys.value }
+      if (key.trim()) next[keyScope.value] = key
+      else delete next[keyScope.value]
+      streamKeys.value = next
+    },
+  })
   const source = useState<StreamSource>("stream-source", () => "live-window")
   // When true, going live (opening the projection window) also starts the
   // stream automatically — one action, no separate trip to the panel.
@@ -285,7 +310,7 @@ export const useStreamOutput = () => {
   if (isDesktop && !settingsHydrated) {
     settingsHydrated = true
     const saved = readSavedStreamSettings()
-    if (typeof saved.streamKey === "string") streamKey.value = saved.streamKey
+    streamKeys.value = savedStreamKeys(saved)
     if (STREAM_DESTINATIONS.some((d) => d.id === saved.destination)) {
       destination.value = saved.destination!
     }
@@ -298,12 +323,12 @@ export const useStreamOutput = () => {
     }
     if (typeof saved.quality === "string") quality.value = saved.quality
     if (typeof saved.recordLocally === "boolean") recordLocally.value = saved.recordLocally
-    watch([streamKey, destination, customServer, streamOnGoLive, audioDevice, source, checkBeforeStreaming, quality, recordLocally], () => {
+    watch([streamKeys, destination, customServer, streamOnGoLive, audioDevice, source, checkBeforeStreaming, quality, recordLocally], () => {
       try {
         localStorage.setItem(
           SETTINGS_KEY,
           JSON.stringify({
-            streamKey: streamKey.value,
+            streamKeys: streamKeys.value,
             destination: destination.value,
             customServer: customServer.value,
             streamOnGoLive: streamOnGoLive.value,
@@ -560,6 +585,7 @@ export const useStreamOutput = () => {
 
   // Captures the live window in-page and streams the recording to the backend.
   const startLiveWindowCapture = async (generation: number) => {
+    const requestedScope = keyScope.value
     const recordingType = typeof MediaRecorder !== "undefined" && pickRecordingType()
     if (!recordingType || !navigator.mediaDevices?.getDisplayMedia) {
       throw new Error("This app version can't record the live window.")
@@ -613,6 +639,10 @@ export const useStreamOutput = () => {
     if (generation !== captureGeneration) {
       tracks.forEach((track) => track.stop())
       return idleStatus()
+    }
+    if (requestedScope !== keyScope.value || !hasStreamKey.value) {
+      tracks.forEach((track) => track.stop())
+      throw new Error("Streaming settings changed. Confirm the destination and start again.")
     }
     const started = await invokeTauri<StreamStatus>("stream_start", {
       streamKey: streamKey.value,
@@ -731,6 +761,7 @@ export const useStreamOutput = () => {
     isInvoking.value = true
     const recordOnly = options.recordOnly === true
     try {
+      if (!recordOnly && !hasStreamKey.value) throw new Error("Enter a server and stream key for this destination.")
       stopCapture()
       let started: StreamStatus
       if (recordOnly) {

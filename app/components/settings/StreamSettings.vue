@@ -93,7 +93,7 @@
           label="Paste your key"
           type="password"
           :placeholder="streamDestinationDetails.keyPlaceholder"
-          :disabled="isStreaming"
+          :disabled="isStreaming || !serverIsValid"
         />
       </SettingsRow>
 
