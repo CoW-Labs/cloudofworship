@@ -1,5 +1,6 @@
 import { defineStore } from "pinia"
 import type {
+  LiveOverlay,
   VerseTransitionStyle,
   Alert,
   AppSettings,
@@ -160,6 +161,7 @@ export const useAppStore = defineStore("app", {
         liveSlideId: null,
         slidePairs: [],
         livePairId: null,
+        outputBlanked: false,
         emitter: null,
         settings: {
           appVersion: "0.1.0",
@@ -224,6 +226,7 @@ export const useAppStore = defineStore("app", {
         activeAlert: null,
         activeOverlay: "none",
         activeOverlaySlide: null,
+        liveOverlays: [],
         recentBibleSearches: [],
         slidesLoading: false,
         lastSynced: new Date().toISOString(),
@@ -499,6 +502,10 @@ export const useAppStore = defineStore("app", {
     },
     setLiveSlide(slide: string) {
       this.currentState.liveSlideId = slide
+      // Only write on a real change, so ordinary slide changes don't sync it.
+      if (slide && this.currentState.outputBlanked) {
+        this.currentState.outputBlanked = false
+      }
       // Blank, or a slide outside the live pair, ends the pair on screen.
       if (!slide || (this.livePair && !this.livePair.slideIds.includes(slide))) {
         this.currentState.livePairId = null
@@ -710,6 +717,9 @@ export const useAppStore = defineStore("app", {
     },
     setActiveOverlaySlide(slide: Slide | null) {
       this.currentState.activeOverlaySlide = slide
+    },
+    setLiveOverlays(overlays: LiveOverlay[]) {
+      this.currentState.liveOverlays = overlays
     },
     setBackgroundVideos(bgVideos: BackgroundVideo[]) {
       this.currentState.backgroundVideos = bgVideos
@@ -1079,6 +1089,7 @@ export const useAppStore = defineStore("app", {
       this.setAlerts([])
       this.setActiveAlert(null)
       this.setActiveOverlaySlide(null)
+      this.setLiveOverlays([])
       this.setRecentBibleSearches("")
       this.setSlidesLoading(false)
       this.setLastSynced(new Date().toISOString())

@@ -54,6 +54,7 @@ export const useNdiSceneBridge = () => {
         const state = JSON.parse(JSON.stringify({
           settings:current.settings,liveSlideId:current.liveSlideId,livePairId:current.livePairId,slidePairs:current.slidePairs,
           activeAlert:current.activeAlert,activeOverlay:current.activeOverlay,activeOverlaySlide:current.activeOverlaySlide,
+          liveOverlays:current.liveOverlays ?? [],
           stageTimer:current.stageTimer,defaultCameraId:current.defaultCameraId,defaultMicrophoneId:current.defaultMicrophoneId,
         }))
         const raw = live.value
@@ -111,7 +112,7 @@ export const useNdiSceneBridge = () => {
     stopSceneWatch = watch([
       () => [app.currentState.settings,app.currentState.liveSlideId,app.currentState.livePairId,
         app.currentState.slidePairs,app.currentState.activeAlert,app.currentState.activeOverlay,
-        app.currentState.activeOverlaySlide,app.currentState.stageTimer,
+        app.currentState.activeOverlaySlide,app.currentState.liveOverlays,app.currentState.stageTimer,
         app.currentState.defaultCameraId,app.currentState.defaultMicrophoneId],
       live,nextContent,
     ],schedule,{deep:true})

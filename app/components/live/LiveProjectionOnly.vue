@@ -368,6 +368,7 @@
         />
       </div>
 
+      <LiveOverlaysLayer v-if="!hideGlobalLayers" />
       <OverlaySlideView
         v-if="!hideGlobalLayers"
         :size="fullScreen ? '' : 'sm'"

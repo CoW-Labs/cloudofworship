@@ -97,6 +97,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LIVE_SESSION_STARTED` | `scheduleId`, `slideCount` | First slide goes live in a session | ⚠️ Missing |
 | `LIVE_SESSION_ENDED` | `scheduleId`, `sessionDuration`, `totalSlides` | Live window closed after session | ⚠️ Missing |
 | `LIVE_PRESENTATION_PAUSED` | `slideId` | Presentation paused (blank screen) | ⚠️ Missing |
+| `LIVE_OUTPUT_BLANKED` | `on` (`true` blanked, `false` brought the last slide back) | Blank button or B pressed with a slide live, or pressed again to undo | ✅ Added |
 
 ---
 
@@ -239,9 +240,18 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 🔔 Alerts & Overlays
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `NEW_ALERT_SENT` | - | Alert message sent to live output | ✅ Exists |
-| `ALERT_REMOVED` | - | Alert cleared from screen | ⚠️ Missing |
-| `OVERLAY_APPLIED` | `overlayType` | Overlay (lower third, etc.) added | ⚠️ Missing |
+| `NEW_ALERT_SENT` | - | Alert sent from the old alert panel. Stops once `overlays-v2` is on for everyone (alerts become an overlay type) | ✅ Exists (legacy) |
+| `SLIDE_OVERLAY_SHOWN` | `slideId`, `slideType` | Old overlay slide shown. Stops with `overlays-v2` | ✅ Exists (legacy) |
+| `SLIDE_OVERLAY_CLEARED` | - | Old overlay slide taken down. Since Dec 2026 it fires only when one was showing and the operator cleared it; before that it also fired on every schedule switch | ✅ Exists (legacy) |
+| `OVERLAY_PANEL_OPENED` | `source` (`quick_action`, `alert_action`, `tray`, `duplicate`) | The Add overlay panel opened | ✅ Exists |
+| `OVERLAY_CREATED` | `type`, `style`, `source?`, `removeBg?` (logos: `off`, `auto`, `black`, `white`, `green`) | A new overlay saved to the church's library | ✅ Exists |
+| `OVERLAY_CHANGED` | `type`, `setting` (`position`, `size`, `style`, `outputs`, `auto_hide`, `remove_bg`, `content`) | One setting of a saved overlay changed; one event per setting | ✅ Exists |
+| `OVERLAY_SHOWN` | `type`, `style`, `zone`, `outputs`, `autoHide`, `source`, `activeCount` | An overlay went on screen | ✅ Exists |
+| `OVERLAY_HIDDEN` | `type`, `reason` (`manual`, `auto`, `deleted`) | One overlay came off screen | ✅ Exists |
+| `OVERLAYS_CLEARED` | `count`, `reason` (`clear_all`, `blank`) | Every overlay came off at once | ✅ Exists |
+| `OVERLAY_SHOW_FAILED` | `type`, `reason` (`limit`) | An overlay could not go up (4 already on screen) | ✅ Exists |
+| `OVERLAY_DELETED` | `type` | An overlay deleted from the library | ✅ Exists |
+| `OVERLAY_LOGO_UPLOADED` | `media` (`image`, `gif`, `video`) | A logo uploaded for a logo overlay | ✅ Exists |
 
 ---
 
@@ -305,6 +315,11 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 |------------|-----------|-------------|---------|
 | `PILLAR_PANEL_OPENED` | `resumedChat` | User opens the Pillar panel. `resumedChat` is true when a conversation was already there | ✅ Added |
 | `PILLAR_NEW_CHAT_STARTED` | - | User starts a new chat with the New chat button | ✅ Added |
+| `PILLAR_CHAT_RESUMED` | `messages`, `askWaiting` | Pillar opens on the latest earlier chat for the schedule (after a reload or a closed panel) instead of an empty one. `askWaiting` is true when a question was still unanswered | ✅ Added |
+| `PILLAR_MEDIA_SHEET_OPENED` | - | On a touch device, user taps Media and the camera or gallery sheet opens | ✅ Added |
+| `PILLAR_MEDIA_SOURCE_SELECTED` | `source` (`camera`, `gallery`) | User picks where to add media from in that sheet | ✅ Added |
+| `PILLAR_HISTORY_OPENED` | - | User opens the Earlier chats list | ✅ Added |
+| `PILLAR_CHAT_OPENED` | `messages` | User picks an earlier chat from the list | ✅ Added |
 | `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
 | `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
 | `PILLAR_QUESTION_SHOWN` | `questions`, `kind` (the first question's kind, such as `choice` or `duplicate`) | Pillar shows a question card. Compare with `_ANSWERED` and `_SKIPPED` to see cards left unanswered | ✅ Added |

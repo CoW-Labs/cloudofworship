@@ -19,6 +19,8 @@ import { ref, getCurrentScope, onScopeDispose } from "vue"
 export type FeatureFlagKey = "livestream-link" | "view-slide-templates" | "transcripts-feature" | "transcripts-free" | "ppt-conversion" | "allow-online-scripture-search-for-only-teams" | "force-sw-unregister" | "hide-free-trial-promotion" | "upgrade-modal-billing-default" | "discord-community" | "signup-video-layout" | "camera-slide" | "live-streaming" | "ndi-offscreen-outputs"
   | "christmas-splash"
   | "pillar"
+  // The overlay revamp: several overlays at once, library, styles, outputs.
+  | "overlays-v2"
   // Kill switch: on means Windows streams encode in FFmpeg, not on the GPU.
   | "disable-gpu-encoder"
 

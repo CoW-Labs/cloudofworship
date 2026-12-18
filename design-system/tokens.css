@@ -42,6 +42,9 @@
   --ds-chip-grey: #efeff1;
   --ds-coral: #ff8980;
   --ds-coral-wash: #ffe9e8;
+  --ds-voice-pink: #ec5fc0;
+  --ds-voice-blue: #4f8df7;
+  --ds-voice-ground: #f7f4ff;
   --ds-sky: #e2f0ff;
   --ds-butter: #fdefd4;
   --ds-mint: #e3f5e9;
@@ -110,6 +113,7 @@
 
 .dark,
 [data-theme="dark"] {
+  --ds-voice-ground: #14112a;
   --ds-surface: var(--ds-night);
   --ds-surface-wash: var(--ds-night-raised);
   --ds-surface-raised: var(--ds-ink-900);

@@ -312,7 +312,16 @@
       @close="page = ''"
     />
 
-    <!-- LIBRARY SECTION-->
+    <!-- OVERLAYS SECTION-->
+    <AddOverlay
+      v-else-if="page === 'overlays'"
+      :initial-type="overlayInitialType"
+      :source="overlaySource"
+      class="fade-in-right h-full min-h-0 overflow-auto"
+      @close="page = ''"
+    />
+
+    <!-- ALERTS SECTION (until overlays-v2 is on for everyone)-->
     <AddAlert
       v-else-if="page === 'alert'"
       class="fade-in-right h-full min-h-0 overflow-auto"
@@ -383,7 +392,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Hymn, QuickAction, Song } from "~/types"
+import type { Hymn, OverlayType, QuickAction, Song } from "~/types"
 import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"
 import {
@@ -414,6 +423,7 @@ import { useDebounceFn, useOnline } from "@vueuse/core"
 import fuzzysort from "fuzzysort"
 const db = useIndexedDB()
 const { openFeatureOrUpgrade, requireFeatureAccess } = useSubscription()
+const liveOverlays = useLiveOverlays()
 const { isTauri } = useTauri()
 
 // New actions (ActionCard clicks and Enter here) wait on their intro, which
@@ -443,6 +453,8 @@ const online = useOnline()
 // Rollout switch: the camera action is only offered while the flag is on.
 const { isEnabled: cameraSlideEnabled } = useFeatureFlags("camera-slide")
 const { isEnabled: templatesEnabled } = useFeatureFlags("view-slide-templates")
+// The overlay revamp. While it is off, alerts keep their own panel.
+const { isEnabled: overlaysV2Enabled } = useFeatureFlags("overlays-v2")
 const { savedSongs } = useLibrary()
 const { searchSongs } = useSongs()
 
@@ -1023,6 +1035,8 @@ const validActions = computed(() => {
       return false
     if (action.featureFlag === "view-slide-templates" && !templatesEnabled.value)
       return false
+    if (action.featureFlag === "overlays-v2" && !overlaysV2Enabled.value)
+      return false
     // EasyWorship's backup is decoded by a Tauri Rust command — there's no
     // browser-side way to read a Paradox database, so this only shows up
     // in the desktop app.
@@ -1267,11 +1281,33 @@ onEmitter(appWideActions.newSchedulesList, () => {
   page.value = "schedules-list"
 })
 
+// Which type the overlay panel opens on, and from where (for analytics).
+const overlayInitialType = ref<OverlayType | undefined>(undefined)
+const overlaySource = ref("quick_action")
+
+onEmitter(appWideActions.newOverlay, (payload?: { type?: OverlayType; source?: string }) => {
+  overlayInitialType.value = payload?.type
+  overlaySource.value = payload?.source || "quick_action"
+  page.value = "overlays"
+})
+
 onEmitter("new-alert", () => {
+  // Alerts are an overlay type now: the quick action opens the overlay panel
+  // with Alert chosen.
+  if (overlaysV2Enabled.value) {
+    overlayInitialType.value = "alert"
+    overlaySource.value = "alert_action"
+    page.value = "overlays"
+    return
+  }
   page.value = "alert"
 })
 
 onEmitter("remove-alert", () => {
+  // "Remove Alert" takes alert overlays down too.
+  liveOverlays.liveOverlays.value
+    .filter((overlay) => overlay.type === "alert")
+    .forEach((overlay) => liveOverlays.hide(overlay.id, "manual"))
   appStore.setActiveAlert(null)
   useToast().add({
     icon: "i-bx-trash",
