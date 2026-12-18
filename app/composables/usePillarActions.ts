@@ -1,7 +1,8 @@
 import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
-import type { Alert, Countdown, Schedule } from "~/types"
+import type { Alert, Countdown, Overlay, Schedule } from "~/types"
+import { newOverlay } from "~/utils/overlays"
 import { PillarApplyError, stageCountdownTime, type PillarAction } from "~/utils/pillar"
 
 // Actions this session has already done, by the id reserved when they were
@@ -23,11 +24,31 @@ export const usePillarActions = () => {
   const nuxtApp = useNuxtApp()
   // Read here, in setup, like the schedule menu does: they read Nuxt state.
   const { requireFeatureAccess, isFreePlan, isPaywallEnabled } = useSubscription()
+  const { checkFlag } = useFeatureFlags()
+  const overlayLibrary = useOverlayLibrary()
+  const liveOverlays = useLiveOverlays()
+
+  // With the overlay revamp on, Pillar's alert is an alert overlay: saved to
+  // the church's overlays and, when asked, put on screen like any other.
+  const showAlertOverlay = (action: Extract<PillarAction, { kind: "alert" }>) => {
+    const id = `pillar-${action.id}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)
+    if (liveOverlays.isLive(id)) return
+    const overlay: Overlay = {
+      ...newOverlay("alert", id),
+      zone: action.position === "top" ? "top-middle" : "bottom-middle",
+      content: { text: action.text.slice(0, 280), background: action.color || "#a855f7", speed: action.speed || 1 },
+    }
+    void overlayLibrary.save(overlay, { shown: !!action.live })
+    if (action.live && !liveOverlays.show(overlay, "pillar")) {
+      throw new PillarApplyError("4 overlays are on screen already. Hide one, then try again.", "overlay_limit")
+    }
+  }
 
   const showAlert = (action: Extract<PillarAction, { kind: "alert" }>) => {
     if (!requireFeatureAccess("new-alert")) {
       throw new PillarApplyError("Alerts are part of Teams, so Pillar couldn't make this one.", "teams_required")
     }
+    if (checkFlag("overlays-v2")) return showAlertOverlay(action)
     const alerts = appStore.currentState.alerts ?? []
     if (alerts.some((alert) => alert.id === action.id)) return
     if (alerts.length >= 30) {
@@ -51,7 +72,7 @@ export const usePillarActions = () => {
     if (!requireFeatureAccess("new-stage-countdown")) {
       throw new PillarApplyError("The stage countdown is part of Teams, so Pillar couldn't start it.", "teams_required")
     }
-    const time = stageCountdownTime(action.minutes ?? 0)
+    const time = stageCountdownTime(action.minutes ?? 0, action.seconds ?? 0)
     const countdown: Countdown = { id: action.id, content: action.text ?? "", time, timeLeft: time }
     emitter.emit(appWideActions.newStageCountdown, countdown)
   }

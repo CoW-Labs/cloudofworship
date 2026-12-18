@@ -30,6 +30,17 @@
             >
               <UIcon :name="readAloud ? 'i-ph-speaker-high' : 'i-ph-speaker-slash'" class="size-[18px]" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              class="pillar-quiet size-10"
+              aria-label="Earlier chats"
+              title="Earlier chats"
+              :aria-pressed="showHistory"
+              :disabled="starting"
+              @click="toggleHistory"
+            >
+              <UIcon name="i-ph-clock-counter-clockwise" class="size-[18px]" aria-hidden="true" />
+            </button>
             <CowButton variant="secondary" size="xs" class="max-sm:size-10 max-sm:justify-center max-sm:!p-0" aria-label="New chat" :disabled="busy || starting || !entries.length" @click="newChat">
               <UIcon name="i-ph-plus" class="size-4" aria-hidden="true" />
               <span class="max-sm:hidden">New chat</span>
@@ -40,7 +51,28 @@
           </div>
         </header>
 
-        <div class="relative min-h-0 flex-1">
+        <div v-if="showHistory" class="pillar-history min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-label="Earlier chats">
+          <div v-if="loadingChats && !chats.length" class="px-3 py-2" aria-busy="true" aria-label="Loading your chats">
+            <CowSkeleton variant="row" :count="5" />
+          </div>
+          <p v-else-if="!chats.length" class="px-5 py-6 text-sm text-[var(--ds-ink-muted)]">No earlier chats on this schedule yet.</p>
+          <ul v-else class="px-3 py-2">
+            <li v-for="item in chats" :key="item.id">
+              <button
+                type="button"
+                class="pillar-history-item flex w-full flex-col gap-0.5 rounded-xl px-3 py-2.5 text-left"
+                :class="{ 'is-current': item.id === chatId }"
+                :disabled="busy || starting"
+                @click="openEarlierChat(item.id)"
+              >
+                <span class="truncate text-sm font-medium">{{ item.title }}</span>
+                <span class="text-xs text-[var(--ds-ink-muted)]">{{ item.id === chatId ? "This chat" : whenUsed(item.updatedAt) }}</span>
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <div v-show="!showHistory" class="relative min-h-0 flex-1">
           <div ref="scroller" class="pillar-scroller h-full overflow-y-auto overscroll-contain" @scroll.passive="updateScrollPosition">
             <div v-if="!entries.length && !applyProgress" class="pillar-welcome mx-auto flex min-h-full w-full max-w-[30rem] flex-col justify-center">
               <div class="mx-auto text-center">
@@ -263,41 +295,56 @@
               </span>
             </Transition>
             </div>
-            <div class="flex min-h-10 items-center justify-between px-2 pb-2">
-              <input ref="photoInput" type="file" accept="image/*" multiple class="hidden" @change="onPhotosPicked" />
-              <button
-                type="button"
-                class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
-                :disabled="!chatId || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
-                aria-label="Add photos of notes"
-                title="Add photos of notes to turn into slides"
-                @click="photoInput?.click()"
-              >
-                <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-camera'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
-                <span class="max-sm:sr-only">Notes</span>
-              </button>
-              <div v-if="dictation.supported" class="mr-auto flex items-center">
-              <button
-                type="button"
-                class="pillar-quiet grid size-10 shrink-0 place-items-center rounded-full"
-                :class="{ 'text-[var(--ds-coral)]': dictation.listening.value }"
-                :disabled="!chatId || busy || dictation.transcribing.value"
-                :aria-label="dictation.listening.value ? 'Stop speaking' : 'Speak to Pillar'"
-                :aria-pressed="dictation.listening.value"
-                @click="toggleDictation"
-              >
-                <UIcon
-                  :name="dictation.transcribing.value ? 'i-ph-spinner-gap' : dictation.listening.value ? 'i-ph-microphone-fill' : 'i-ph-microphone'"
-                  class="size-5"
-                  :class="{ 'animate-spin': dictation.transcribing.value }"
-                  aria-hidden="true"
-                />
-              </button>
-              <Transition name="pillar-waveform-fade">
-                <PillarWaveform v-if="dictation.analyser.value" :analyser="dictation.analyser.value" class="text-[var(--ds-coral)]" />
-              </Transition>
+            <div class="flex min-h-10 items-center gap-2 px-2 pb-2">
+              <input ref="photoInput" type="file" accept="image/*,application/pdf" multiple class="hidden" @change="onPhotosPicked" />
+              <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" @change="onPhotosPicked" />
+              <div class="relative flex h-10 min-w-0 flex-1 items-center">
+                <div class="pillar-tools flex min-w-0 flex-1 items-center" :class="{ 'is-hidden': voiceActive }" :inert="voiceActive">
+                  <button
+                    type="button"
+                    class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
+                    :disabled="!chatId || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
+                    aria-label="Add media"
+                    title="Add photos or PDFs to turn into slides"
+                    @click="onMediaClick"
+                  >
+                    <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-image'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
+                    <span class="max-sm:sr-only">Media</span>
+                  </button>
+                  <button
+                    v-if="dictation.supported"
+                    ref="micButton"
+                    type="button"
+                    class="pillar-quiet grid size-10 shrink-0 place-items-center rounded-full"
+                    :disabled="!chatId || busy"
+                    aria-label="Speak to Pillar"
+                    :aria-pressed="false"
+                    @click="toggleDictation"
+                  >
+                    <UIcon name="i-ph-microphone" class="size-5" aria-hidden="true" />
+                  </button>
+                </div>
+                <!-- Speaking: the bar grows out of the mic until it is the whole row,
+                     beside a send button of the same curve, and folds back into it. -->
+                <Transition :css="false" @enter="openVoiceBar" @leave="closeVoiceBar">
+                  <PillarVoiceBar
+                    v-if="voiceActive"
+                    class="absolute inset-0"
+                    :analyser="dictation.analyser.value"
+                    :listening="dictation.listening.value"
+                    @stop="toggleDictation"
+                  />
+                </Transition>
               </div>
-              <CowButton type="submit" size="sm" flat class="pillar-send !size-10 !min-w-0 shrink-0 !p-0" aria-label="Send message" :disabled="!canSend">
+              <CowButton
+                type="submit"
+                size="sm"
+                flat
+                class="pillar-send !size-10 !min-w-0 shrink-0 !p-0"
+                :style="{ clipPath: voiceActive ? SEND_SQUIRCLE : SEND_CIRCLE }"
+                aria-label="Send message"
+                :disabled="!canSend"
+              >
                 <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
               </CowButton>
             </div>
@@ -306,6 +353,25 @@
       </div>
     </USlideover>
   </div>
+  <Teleport to="body">
+    <Transition name="media-sheet">
+      <div v-if="mediaSheetOpen" class="media-sheet-backdrop" @click.self="mediaSheetOpen = false" @keydown.esc="mediaSheetOpen = false">
+        <div class="media-sheet" role="dialog" aria-modal="true" aria-label="Add media">
+          <span class="media-sheet-grip" aria-hidden="true" />
+          <p class="media-sheet-title">Add media</p>
+          <button type="button" class="media-sheet-option" style="--i: 0" @click="pickMedia('camera')">
+            <UIcon name="i-ph-camera" class="size-6" aria-hidden="true" />
+            <span><strong>Take a photo</strong><small>Snap your notes</small></span>
+          </button>
+          <button type="button" class="media-sheet-option" style="--i: 1" @click="pickMedia('gallery')">
+            <UIcon name="i-ph-images" class="size-6" aria-hidden="true" />
+            <span><strong>Choose from gallery</strong><small>Photos or PDFs</small></span>
+          </button>
+          <button type="button" class="media-sheet-cancel" @click="mediaSheetOpen = false">Cancel</button>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -314,7 +380,8 @@ import type { Emitter } from "mitt"
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
-import PillarWaveform from "./PillarWaveform.vue"
+import PillarVoiceBar from "./PillarVoiceBar.vue"
+import { squirclePath } from "~/utils/squircle"
 import { useAppStore } from "~/store/app"
 import imageCompression from "browser-image-compression"
 import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
@@ -395,7 +462,7 @@ const toggleReadAloud = () => {
   usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
 }
 
-const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate } =
+const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, reset, start, send, answer, apply, resume, dictate } =
   usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
@@ -425,7 +492,7 @@ const openPanel = (source: string) => {
   open.value = true
   usePosthogCapture("PILLAR_OPENED", { source })
 }
-const greeting = ref(greetings[0])
+const greeting = ref(greetings[0] ?? "")
 const chooseGreeting = () => {
   greeting.value = greetings[Math.floor(Math.random() * greetings.length)]!
 }
@@ -462,6 +529,21 @@ const draft = ref("")
 const attachments = ref<string[]>([])
 const photos = ref<(PillarPhoto & { preview: string })[]>([])
 const photoInput = ref<HTMLInputElement>()
+const cameraInput = ref<HTMLInputElement>()
+const mediaSheetOpen = ref(false)
+// Touch devices choose camera or gallery first; a mouse goes straight to the file picker.
+const coarsePointer = useMediaQuery("(pointer: coarse)")
+function onMediaClick() {
+  if (coarsePointer.value) {
+    mediaSheetOpen.value = true
+    usePosthogCapture("PILLAR_MEDIA_SHEET_OPENED")
+  } else photoInput.value?.click()
+}
+function pickMedia(source: "camera" | "gallery") {
+  mediaSheetOpen.value = false
+  usePosthogCapture("PILLAR_MEDIA_SOURCE_SELECTED", { source })
+  ;(source === "camera" ? cameraInput : photoInput).value?.click()
+}
 const preparingPhotos = ref(false)
 const attachNextPaste = ref(false)
 const choices = ref<Record<string, string>>({})
@@ -608,8 +690,35 @@ const clearComposer = () => {
   attachNextPaste.value = false
 }
 
+const showHistory = ref(false)
+const toggleHistory = async () => {
+  showHistory.value = !showHistory.value
+  if (!showHistory.value) return
+  usePosthogCapture("PILLAR_HISTORY_OPENED")
+  await loadChats()
+}
+
+const openEarlierChat = async (id: string) => {
+  if (!await switchChat(id)) return
+  showHistory.value = false
+  clearComposer()
+  await jumpToLatest()
+}
+
+/** "Today, 9:41 AM", "Yesterday", "Dec 14": how long ago a chat was last used, in the words a person would use. */
+const whenUsed = (iso: string) => {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86_400_000)
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+  if (days <= 0) return `Today, ${time}`
+  if (days === 1) return `Yesterday, ${time}`
+  return date.toLocaleDateString([], { month: "short", day: "numeric" })
+}
+
 const newChat = async () => {
-  if (!await start()) return
+  if (!await start({ fresh: true })) return
+  showHistory.value = false
   usePosthogCapture("PILLAR_NEW_CHAT_STARTED")
   chooseGreeting()
   clearComposer()
@@ -643,6 +752,7 @@ watch(busy, (working) => {
 
 watch(scheduleId, () => {
   open.value = false
+  showHistory.value = false
   clearComposer()
   reset()
 })
@@ -699,11 +809,16 @@ const onPhotosPicked = async (event: Event) => {
   input.value = ""
   if (!files.length) return
   const room = MAX_PHOTOS - photos.value.length
-  if (files.length > room) notice.value = `You can send up to ${MAX_PHOTOS} pages of notes at a time.`
+  // A message from an earlier pick shouldn't stay up over a pick that works.
+  notice.value = files.length > room ? `You can send up to ${MAX_PHOTOS} pages of notes at a time.` : null
   preparingPhotos.value = true
   try {
     for (const file of files.slice(0, room)) {
       try {
+        if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+          notice.value = `“${file.name}” is a PDF, and Pillar reads photos only. Take a screenshot of the page, or snap a photo, and add that.`
+          continue
+        }
         const shrunk = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1600, fileType: "image/jpeg", useWebWorker: true })
         const dataUrl = await readAsDataUrl(shrunk)
         const photo = photoFromDataUrl(dataUrl)
@@ -738,6 +853,41 @@ const dictation = usePillarDictation(
 watch(dictation.error, (message) => {
   if (message) notice.value = message
 })
+/** The voice bar shows while listening and while the words come back. */
+const voiceActive = computed(() => dictation.listening.value || dictation.transcribing.value)
+// The send button is a circle, and becomes a squircle of the voice bar's exact
+// curve while it shows. Both paths share a command count, so it morphs.
+const SEND_CIRCLE = `path('${squirclePath(40, 40, 20, 2, 12)}')`
+const SEND_SQUIRCLE = `path('${squirclePath(40, 40, 20, 4, 12)}')`
+
+const micButton = ref<HTMLButtonElement>()
+/** The mic's 40px circle inside the voice bar's box, as a clip that can open to the full bar. */
+const micClip = (bar: HTMLElement) => {
+  const mic = micButton.value
+  const left = mic ? mic.offsetLeft : 0
+  const right = Math.max(0, bar.clientWidth - left - 40)
+  return `inset(0 ${right}px 0 ${left}px round 20px)`
+}
+const voiceBarMotion = (el: Element, open: boolean, done: () => void) => {
+  const bar = el as HTMLElement
+  if (reducedMotion.value === "reduce") {
+    const fade = bar.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: 150, easing: "ease-out" })
+    fade.onfinish = done
+    return
+  }
+  const shut = micClip(bar)
+  const full = "inset(0 0px 0 0px round 20px)"
+  const grow = bar.animate(
+    [{ clipPath: open ? shut : full }, { clipPath: open ? full : shut }],
+    open
+      ? { duration: 560, easing: "cubic-bezier(.22, 1, .36, 1)" }
+      : { duration: 340, easing: "cubic-bezier(.55, 0, .7, .2)" }
+  )
+  grow.onfinish = done
+}
+const openVoiceBar = (el: Element, done: () => void) => voiceBarMotion(el, true, done)
+const closeVoiceBar = (el: Element, done: () => void) => voiceBarMotion(el, false, done)
+
 const toggleDictation = () => {
   if (!dictation.listening.value) {
     typedBeforeDictation = draft.value
@@ -852,6 +1002,7 @@ const flyToBubble = (from: FlightStart, index: number) => {
 const sendMessage = async () => {
   if (!canSend.value) return
   dictation.stop()
+  showHistory.value = false
   const text = draft.value.trim()
   const pasted = [...attachments.value]
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
@@ -931,6 +1082,12 @@ const applyChanges = () => {
 
 .pillar-quiet:hover:enabled { background: var(--ds-brand-soft); color: var(--ds-ink); }
 .pillar-quiet:disabled { opacity: 0.5; }
+.pillar-quiet[aria-pressed="true"] { background: var(--ds-brand-soft); color: var(--ds-ink); }
+
+.pillar-history-item { color: var(--ds-ink); }
+.pillar-history-item:hover:enabled { background: var(--ds-brand-soft); }
+.pillar-history-item:disabled { opacity: 0.5; }
+.pillar-history-item.is-current { background: var(--ds-brand-soft); }
 
 .pillar-welcome,
 .pillar-transcript {
@@ -1068,16 +1225,16 @@ const applyChanges = () => {
   .pillar-placeholder-fade-leave-active { transition: opacity 150ms ease, transform 150ms ease; }
   .pillar-placeholder-fade-enter-from { opacity: 0; transform: translateY(3px); }
   .pillar-placeholder-fade-leave-to { opacity: 0; transform: translateY(-3px); }
-  .pillar-waveform-fade-enter-active,
-  .pillar-waveform-fade-leave-active { transition: opacity 150ms ease, transform 150ms ease; }
-  .pillar-waveform-fade-enter-from,
-  .pillar-waveform-fade-leave-to { opacity: 0; transform: translateX(-4px); }
+  .pillar-send { transition: clip-path 380ms cubic-bezier(.2, .7, .2, 1); }
 }
 
 @keyframes pillar-placeholder-shimmer {
   from { background-position: 180% 50%; }
   to { background-position: -80% 50%; }
 }
+/* Notes and the mic step back while the voice bar covers them. */
+.pillar-tools { transition: opacity 160ms ease-out; }
+.pillar-tools.is-hidden { opacity: 0; pointer-events: none; transition-delay: 80ms; }
 .pillar-attachment { background: var(--ds-surface-wash); color: var(--ds-ink-muted); }
 .pillar-notice { background: var(--ds-coral-wash); color: var(--ds-ink-on-pastel); }
 
@@ -1086,6 +1243,8 @@ const applyChanges = () => {
   outline: 2px solid var(--ds-focus-ring);
   outline-offset: 3px;
 }
+/* The send button is clipped to its shape, so its focus ring sits inside. */
+.pillar-panel :deep(.pillar-send:focus-visible) { outline-color: #fff; outline-offset: -4px; }
 
 .pillar-word { display: inline-block; margin-right: 0.22em; }
 .pillar-word:last-child { margin-right: 0; }
@@ -1196,5 +1355,27 @@ const applyChanges = () => {
 @media (max-height: 620px) {
   .pillar-portrait { width: 110px; height: 100px; }
   .pillar-portrait img { width: 94px; }
+}
+.media-sheet-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; background: rgb(0 0 0 / 0.45); }
+.media-sheet { width: 100%; max-width: 28rem; padding: 0.5rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-radius: 1.5rem 1.5rem 0 0; background: var(--ds-surface-raised); color: inherit; display: flex; flex-direction: column; gap: 0.5rem; will-change: transform; }
+.media-sheet-grip { align-self: center; width: 2.5rem; height: 0.25rem; border-radius: 999px; background: currentColor; opacity: 0.2; margin-bottom: 0.25rem; }
+.media-sheet-title { font-size: 0.8rem; opacity: 0.6; text-align: center; margin-bottom: 0.25rem; }
+.media-sheet-option { display: flex; align-items: center; gap: 0.875rem; padding: 0.875rem 1rem; border-radius: 1rem; text-align: left; background: rgb(128 128 128 / 0.1); transition: transform 0.15s ease, background-color 0.15s ease; }
+.media-sheet-option:active { transform: scale(0.97); background: rgb(128 128 128 / 0.2); }
+.media-sheet-option > :first-child { color: rgb(168 85 247); }
+.media-sheet-option span { display: flex; flex-direction: column; }
+.media-sheet-option strong { font-size: 0.95rem; font-weight: 600; }
+.media-sheet-option small { font-size: 0.75rem; opacity: 0.6; }
+.media-sheet-cancel { padding: 0.75rem; border-radius: 1rem; font-weight: 500; opacity: 0.75; }
+.media-sheet-enter-active, .media-sheet-leave-active { transition: opacity 0.22s ease; }
+.media-sheet-enter-active .media-sheet { transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+.media-sheet-leave-active .media-sheet { transition: transform 0.2s ease-in; }
+.media-sheet-enter-from, .media-sheet-leave-to { opacity: 0; }
+.media-sheet-enter-from .media-sheet, .media-sheet-leave-to .media-sheet { transform: translateY(100%); }
+.media-sheet-enter-active .media-sheet-option { animation: media-option-in 0.3s cubic-bezier(0.32, 0.72, 0, 1) both; animation-delay: calc(0.08s + var(--i) * 0.05s); }
+@keyframes media-option-in { from { opacity: 0; transform: translateY(0.75rem); } }
+@media (prefers-reduced-motion: reduce) {
+  .media-sheet-enter-active .media-sheet, .media-sheet-leave-active .media-sheet { transition: none; }
+  .media-sheet-enter-active .media-sheet-option { animation: none; }
 }
 </style>
