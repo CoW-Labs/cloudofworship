@@ -383,8 +383,9 @@ import { usePillarDictation } from "~/composables/usePillarDictation"
 import PillarVoiceBar from "./PillarVoiceBar.vue"
 import { squirclePath } from "~/utils/squircle"
 import { useAppStore } from "~/store/app"
-import imageCompression from "browser-image-compression"
-import { joinDictation, MAX_PHOTOS, photoFromDataUrl, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import type { PostHog } from "posthog-js"
+import { preparePillarPhoto } from "~/utils/pillarPhoto"
+import { joinDictation, MAX_PHOTOS, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarAvatar from "./PillarAvatar.vue"
@@ -528,6 +529,8 @@ const greetingMascot = computed(() => reducedMotion.value === "reduce"
 const draft = ref("")
 const attachments = ref<string[]>([])
 const photos = ref<(PillarPhoto & { preview: string })[]>([])
+// Capture the client here since worker callbacks run outside Vue setup.
+const photoAnalytics = useNuxtApp().$posthog as PostHog | undefined
 const photoInput = ref<HTMLInputElement>()
 const cameraInput = ref<HTMLInputElement>()
 const mediaSheetOpen = ref(false)
@@ -541,10 +544,12 @@ function onMediaClick() {
 }
 function pickMedia(source: "camera" | "gallery") {
   mediaSheetOpen.value = false
-  usePosthogCapture("PILLAR_MEDIA_SOURCE_SELECTED", { source })
+  photoAnalytics?.capture("PILLAR_MEDIA_SOURCE_SELECTED", { source }, { send_instantly: true })
   ;(source === "camera" ? cameraInput : photoInput).value?.click()
 }
 const preparingPhotos = ref(false)
+let photoBatch: AbortController | undefined
+onScopeDispose(() => photoBatch?.abort())
 const attachNextPaste = ref(false)
 const choices = ref<Record<string, string>>({})
 const composer = ref<HTMLTextAreaElement>()
@@ -684,6 +689,7 @@ const connect = async () => {
 }
 
 const clearComposer = () => {
+  photoBatch?.abort()
   draft.value = ""
   attachments.value = []
   photos.value = []
@@ -791,23 +797,14 @@ const onPaste = (event: ClipboardEvent) => {
   attachNextPaste.value = false
 }
 
-const readAsDataUrl = (file: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(file)
-  })
-
-/**
- * Shrinks each picked photo to a JPEG the model reads well (long edge 1600px,
- * about half a megabyte), so ten pages fit in one request.
- */
 const onPhotosPicked = async (event: Event) => {
   const input = event.target as HTMLInputElement
   const files = [...(input.files ?? [])]
   input.value = ""
-  if (!files.length) return
+  if (!files.length || preparingPhotos.value) return
+  const source = input === cameraInput.value ? "camera" : "gallery"
+  const batch = new AbortController()
+  photoBatch = batch
   const room = MAX_PHOTOS - photos.value.length
   // A message from an earlier pick shouldn't stay up over a pick that works.
   notice.value = files.length > room ? `You can send up to ${MAX_PHOTOS} pages of notes at a time.` : null
@@ -819,17 +816,28 @@ const onPhotosPicked = async (event: Event) => {
           notice.value = `“${file.name}” is a PDF, and Pillar reads photos only. Take a screenshot of the page, or snap a photo, and add that.`
           continue
         }
-        const shrunk = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1600, fileType: "image/jpeg", useWebWorker: true })
-        const dataUrl = await readAsDataUrl(shrunk)
-        const photo = photoFromDataUrl(dataUrl)
-        if (!photo) throw new Error("unreadable")
-        photos.value.push({ ...photo, preview: dataUrl })
-      } catch {
+        const started = performance.now()
+        const photo = await preparePillarPhoto(file, batch.signal, (stage, outcome) => {
+          photoAnalytics?.capture("PILLAR_PHOTO_PROCESSING", {
+            source, stage, outcome: outcome ?? "in_progress",
+            size_kb: Math.ceil(file.size / 1024),
+            elapsed_ms: Math.round(performance.now() - started),
+          }, { send_instantly: stage === "started" || stage === "decode" || outcome === "timeout" })
+        })
+        if (batch.signal.aborted) return
+        photos.value.push(photo)
+      } catch (error) {
+        if (batch.signal.aborted) return
+        if (error instanceof DOMException && error.name === "TimeoutError") {
+          notice.value = "Preparing this photo took too long. Try a smaller photo or a screenshot. Any pages already added are still here."
+          break
+        }
         notice.value = `“${file.name}” couldn't be read. Try a JPEG or PNG photo.`
       }
     }
-    usePosthogCapture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
+    photoAnalytics?.capture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
   } finally {
+    photoBatch = undefined
     preparingPhotos.value = false
   }
 }
