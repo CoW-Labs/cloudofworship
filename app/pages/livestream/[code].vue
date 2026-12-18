@@ -71,6 +71,8 @@
             "
         />
       </Transition>
+      <!-- Overlays stay up between slides, when neither view above is drawn. -->
+      <LiveOverlaysLayer v-if="!livePairSlides && !liveSlide" />
       <AlertView />
     </div>
   </template>
@@ -117,6 +119,10 @@ const isFullScreen = ref(false)
 // 0–100 across every background video still to download.
 const downloadProgress = ref(0)
 const route = useRoute()
+// The public livestream page is the "Online viewers" output for overlays.
+// The livestream page shows what the projector shows, overlays included,
+// like the YouTube stream (a capture of the projector window).
+provide("overlayOutput", "projector")
 // `/livestream/:code`; the schedule-code middleware has already resolved it.
 const scheduleId = useScheduleCodeLookup().resolvedId(route.params.code)
 const loadingResources = ref<boolean>(true)
@@ -419,6 +425,9 @@ const handleWebSocketMessage = async (parsedData: any) => {
       break
     case "remove-slide-overlay":
       await showOverlaySlide(null)
+      break
+    case "live-overlays":
+      appStore.setLiveOverlays(Array.isArray(data?.overlays) ? data.overlays : [])
       break
     case "updated-slides":
       break

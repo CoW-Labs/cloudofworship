@@ -816,6 +816,85 @@ export interface OverlaySettings {
   scale: number
 }
 
+/** What an overlay is: each type has its own fields in `content`. */
+export type OverlayType =
+  | "clock"
+  | "countdown"
+  | "logo"
+  | "text"
+  | "alert"
+
+/** How an overlay looks. Alerts always draw as a scrolling banner. */
+export type OverlayStyle = "bar" | "card" | "pill" | "plain"
+
+/** Where on the screen an overlay sits: three rows of left, middle, right. */
+export type OverlayZone =
+  | "top-left"
+  | "top-middle"
+  | "top-right"
+  | "middle-left"
+  | "middle"
+  | "middle-right"
+  | "bottom-left"
+  | "bottom-middle"
+  | "bottom-right"
+
+/**
+ * Where an overlay can go. The app's own YouTube stream is a capture of the
+ * projector window, so `projector` covers it too.
+ */
+/** A logo's background colour to remove: read from its edges, or named. */
+export type OverlayKeyColor = "auto" | "black" | "white" | "green"
+
+export type OverlayOutput = "projector" | "slides" | "ndi"
+
+export interface OverlayContent {
+  /** Clock and countdown. */
+  label?: string
+  /** Countdown length. */
+  durationSec?: number
+  /** Logo: a picture, GIF or short video the church uploaded. */
+  imageUrl?: string
+  /** Logo: "video" for a video, which loops muted. Absent for a picture or GIF. */
+  mediaType?: "video"
+  /** Logo: the background colour to make see-through. Absent keeps it. */
+  removeBg?: OverlayKeyColor
+  /** Text and alert. In a text overlay the first line is the headline and
+   *  any further lines sit smaller under it (a name and a role, say). */
+  text?: string
+  /** Alert banner colour and scroll speed (0.5 slow to 5 fast). */
+  background?: string
+  speed?: number
+}
+
+/**
+ * A church's saved overlay. Overlays live in the church library, not in a
+ * schedule, so the logo or the clock is ready every week.
+ */
+export interface Overlay {
+  /** The app's own id; the API keys the record by it. */
+  id: string
+  _id?: string
+  type: OverlayType
+  name: string
+  content: OverlayContent
+  style: OverlayStyle
+  zone: OverlayZone
+  /** Size, 50 to 200 percent. */
+  scale: number
+  outputs: OverlayOutput[]
+  /** Hide after this many seconds; 0 keeps it up until cleared. */
+  autoHideSec: number
+  font?: string
+  lastShownAt?: string
+  updatedAt?: string
+}
+
+/** An overlay on screen: a snapshot of it, and when it went up. */
+export interface LiveOverlay extends Overlay {
+  shownAt: number
+}
+
 export interface Advert {
   _id: string
   title: string
@@ -925,6 +1004,8 @@ export interface AppState {
    * (Up/Down navigation, remote control, the stage feed) keeps working.
    */
   livePairId: string | null
+  /** True after a deliberate Blank, until something goes live again. */
+  outputBlanked?: boolean
   emitter: Emitter<Record<EventType, any>> | null
   settings: AppSettings
   backgroundVideos: Array<BackgroundVideo>
@@ -932,6 +1013,11 @@ export interface AppState {
   activeAlert: Alert | null
   activeOverlay: string
   activeOverlaySlide: Slide | null
+  /**
+   * The overlays on screen, oldest first, up to four. Shared with the live
+   * window through shared state, and with teammates, NDI and online viewers.
+   */
+  liveOverlays: Array<LiveOverlay>
   recentBibleSearches: Array<string>
   slidesLoading: boolean
   lastSynced: string

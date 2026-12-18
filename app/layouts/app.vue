@@ -592,7 +592,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
     await openSlidesOutput()
   }
 
-  // One flow: once the live window is up, also start the YouTube stream if the
+  // One flow: once the live window is up, also start the online stream if the
   // operator asked for it and entered a key.
   await startYoutubeForLiveWindow()
   pendingStreamGoLive = false
@@ -1282,7 +1282,7 @@ function willStreamOnGoLive() {
 
 async function startYoutubeForLiveWindow() {
   // "Live window only" with the recording box ticked: save a copy of the live
-  // window without sending anything to YouTube.
+  // window without sending anything online.
   const recordOnly =
     skipStreamThisGoLive &&
     streamOutput.recordLocally.value &&

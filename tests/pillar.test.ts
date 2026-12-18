@@ -246,6 +246,8 @@ describe("building slides from Pillar's specs", () => {
   it("turns minutes into the countdown's HH:MM:SS time", () => {
     expect(countdownTime(5)).toBe("00:05:00")
     expect(countdownTime(60)).toBe("01:00:00")
+    expect(countdownTime(1, 30)).toBe("00:01:30")
+    expect(countdownTime(0, 45)).toBe("00:00:45")
   })
 })
 
@@ -347,6 +349,7 @@ describe("alerts, the stage countdown and a new schedule", () => {
     expect(stageCountdownTime(5)).toBe("00:05:00")
     expect(stageCountdownTime(90)).toBe("01:30:00")
     expect(stageCountdownTime(180)).toBe("03:00:00")
+    expect(stageCountdownTime(1, 30)).toBe("00:01:30")
   })
 
   it("hands back the actions, or none", () => {

@@ -45,6 +45,7 @@
 
     <template v-if="uploadLayout">
       <CloudUploadIcon
+        v-if="!hideIcon"
         class="h-8 w-8 shrink-0 text-gray-400 dark:text-[#9BA3B2]"
       />
       <div :class="uploadLayout === 'row' ? 'min-w-0' : ''">
@@ -141,6 +142,11 @@ const props = defineProps({
   },
   // When set, renders the "Upload a File" design: a dashed box with the cloud
   // icon beside ("row") or above ("column") the title and caption.
+  // Drop the cloud icon in the row/column layouts, for tight spots.
+  hideIcon: {
+    type: Boolean,
+    default: false,
+  },
   uploadLayout: {
     type: String as PropType<"row" | "column" | undefined>,
     default: undefined,

@@ -37,6 +37,9 @@ import {
 
 type PillarAsk = { askId: string; questions: PillarQuestion[] }
 
+/** One of the person's earlier chats on a schedule, as the history list shows it. */
+export type PillarChatSummary = { id: string; title: string; updatedAt: string }
+
 export type PillarChatEntry =
   | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean }
   | { type: "activity"; steps: string[] }
@@ -116,6 +119,12 @@ export const usePillar = (
   })
   const url = (path: string) => `${config.public.BASE_URL}/pillar${path}`
 
+  const get = async (path: string, signal?: AbortSignal) => {
+    const response = await fetch(url(path), { method: "GET", headers: headers(), signal })
+    const json = await response.json().catch(() => ({}))
+    return { status: response.status, body: json }
+  }
+
   const post = async (path: string, body: unknown, signal?: AbortSignal) => {
     const response = await fetch(url(path), { method: "POST", headers: headers(), body: JSON.stringify(body), signal })
     const json = await response.json().catch(() => ({}))
@@ -174,7 +183,80 @@ export const usePillar = (
     }
   }
 
+  /** The person's earlier chats on this schedule, newest first, for the history list. */
+  const chats = ref<PillarChatSummary[]>([])
+  const loadingChats = ref(false)
+
+  let historyRequest = 0
+  const loadChats = async (signal?: AbortSignal): Promise<PillarChatSummary[]> => {
+    const activeSchedule = scheduleId.value
+    if (!activeSchedule) return []
+    const request = ++historyRequest
+    loadingChats.value = true
+    try {
+      const { status, body } = await get(`/chats?scheduleId=${encodeURIComponent(activeSchedule)}`, signal)
+      if (request !== historyRequest || activeSchedule !== scheduleId.value) return []
+      chats.value = status === 200 && Array.isArray(body?.chats) ? body.chats : []
+    } catch {
+      // History is a convenience: a failed load leaves the list empty rather than blocking the chat.
+      if (request === historyRequest) chats.value = []
+    } finally {
+      if (request === historyRequest) loadingChats.value = false
+    }
+    return chats.value
+  }
+
+  /** The most recent earlier chat on this schedule, to pick up where the person was. Leaves the history list alone. */
+  const latestChat = async (signal?: AbortSignal): Promise<PillarChatSummary | undefined> => {
+    try {
+      const { status, body } = await get(`/chats?scheduleId=${encodeURIComponent(scheduleId.value ?? "")}&limit=1`, signal)
+      return status === 200 && Array.isArray(body?.chats) ? body.chats[0] : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Opens a chat that already has messages: its messages come back, and a question still waiting is asked again. */
+  const openChat = async (id: string, { skipFull = false }: { skipFull?: boolean } = {}, signal?: AbortSignal) => {
+    try {
+      const { status, body } = await get(`/chats/${encodeURIComponent(id)}`, signal)
+      if (signal?.aborted || status !== 200 || !Array.isArray(body?.entries)) return false
+      // A chat at its length limit can be read, but a new message would only be refused: start a fresh one instead.
+      if (skipFull && body.full) return false
+      chatId.value = id
+      entries.value = body.entries
+      ask.value = body.ask ?? null
+      preview.value = null
+      needsUpgrade.value = false
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Switches to one of the earlier chats from the history list. */
+  const switchChat = async (id: string) => {
+    if (busy.value || starting.value || id === chatId.value) return false
+    const request = (startRequest = new AbortController())
+    starting.value = true
+    notice.value = null
+    try {
+      const opened = await openChat(id, {}, request.signal)
+      if (opened) usePosthogCapture("PILLAR_CHAT_OPENED", { messages: entries.value.length })
+      else if (!request.signal.aborted) notice.value = "That chat couldn't be opened. Try again."
+      return opened
+    } finally {
+      if (startRequest === request) {
+        starting.value = false
+        startRequest = undefined
+      }
+    }
+  }
+
   const reset = () => {
+    ++historyRequest
+    loadingChats.value = false
+    chats.value = []
     startRequest?.abort()
     streamRequest?.abort()
     starting.value = false
@@ -188,14 +270,55 @@ export const usePillar = (
   }
   onScopeDispose(reset)
 
-  /** Starts a chat on the schedule that's open. */
-  const start = async () => {
+  let restoring: Promise<boolean> | undefined
+
+  /**
+   * Loads the latest earlier chat in the background, as soon as the schedule is known, so it's already there when the
+   * panel opens. Starts nothing new: with no earlier chat the panel just waits to be opened.
+   */
+  const restore = () => {
+    if (chatId.value || starting.value || busy.value || restoring || !scheduleId.value) return restoring ?? Promise.resolve(!!chatId.value)
+    const request = (startRequest = new AbortController())
+    const forSchedule = scheduleId.value
+    const attempt = (async () => {
+      const latest = await latestChat(request.signal)
+      if (!latest || request.signal.aborted || scheduleId.value !== forSchedule || chatId.value) return false
+      const opened = await openChat(latest.id, { skipFull: true }, request.signal)
+      if (opened) usePosthogCapture("PILLAR_CHAT_RESUMED", { messages: entries.value.length, askWaiting: !!ask.value })
+      return opened
+    })()
+    restoring = attempt.finally(() => {
+      restoring = undefined
+      if (startRequest === request) startRequest = undefined
+    })
+    return restoring
+  }
+
+  /**
+   * Gets a chat on the schedule that's open: the latest earlier one with room left, so a reload or a closed panel
+   * picks up where the person was, or a new one. `fresh` skips the earlier chats, for the New chat button.
+   */
+  const start = async ({ fresh = false }: { fresh?: boolean } = {}) => {
     const activeSchedule = scheduleId.value
+    if (!fresh && chatId.value) return true
+    const pending = !fresh && restoring
+    if (pending && (await pending)) return true
+    if (scheduleId.value !== activeSchedule) return false
     if (!activeSchedule || starting.value || busy.value) return false
     const request = (startRequest = new AbortController())
     starting.value = true
     notice.value = null
     try {
+      if (!fresh && !pending) {
+        // Quietly: the list of chats is only loaded when the person opens it, and the home view shows no loader.
+        const latest = await latestChat(request.signal)
+        if (request.signal.aborted) return false
+        if (latest && (await openChat(latest.id, { skipFull: true }, request.signal))) {
+          usePosthogCapture("PILLAR_CHAT_RESUMED", { messages: entries.value.length, askWaiting: !!ask.value })
+          return true
+        }
+        if (request.signal.aborted) return false
+      }
       const { status, body } = await post("/chats", { scheduleId: activeSchedule }, request.signal)
       if (request.signal.aborted) return false
       if (status !== 201 || typeof body?.chatId !== "string") {
@@ -451,5 +574,5 @@ export const usePillar = (
     return String(json.text ?? "")
   }
 
-  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, reset, start, send, answer, apply, resume, dictate }
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, restore, reset, start, send, answer, apply, resume, dictate }
 }

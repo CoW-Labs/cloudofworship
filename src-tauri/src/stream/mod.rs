@@ -45,8 +45,9 @@ pub use quality::StreamQuality;
 use quality::{Codec, AUDIO_KBPS};
 pub use stats::Counters;
 
-/// YouTube's primary RTMP ingest. The stream key is appended as the last path
-/// segment, e.g. rtmp://a.rtmp.youtube.com/live2/xxxx-xxxx-xxxx-xxxx.
+/// YouTube's primary RTMP ingest, used when the operator gives no server. The
+/// stream key is appended as the last path segment, e.g.
+/// rtmp://a.rtmp.youtube.com/live2/xxxx-xxxx-xxxx-xxxx.
 const YOUTUBE_INGEST_BASE: &str = "rtmp://a.rtmp.youtube.com/live2";
 
 /// How many seconds of stream the uplink queue holds before dropping its
@@ -61,7 +62,6 @@ const RECORDING_EVENT: &str = "stream://recording";
 const RECORDING_ERROR_EVENT: &str = "stream://recording-error";
 
 /// YouTube's RTMP ingest host and port, for the pre-flight reachability check.
-const YOUTUBE_INGEST_HOST: &str = "a.rtmp.youtube.com:1935";
 
 /// How often the supervisor polls the FFmpeg child for exit / a stop request.
 const MONITOR_POLL: Duration = Duration::from_millis(500);
@@ -258,6 +258,7 @@ impl StreamBridge {
   pub fn start_blocking(
     &self,
     stream_key: String,
+    server_url: Option<String>,
     source: String,
     audio_device: Option<String>,
     quality: Option<String>,
@@ -276,14 +277,18 @@ impl StreamBridge {
 
     let key = stream_key.trim();
     // No key but a local copy asked for: record the live window without sending
-    // anything to YouTube. Same capture, encoder and mixer; the pusher just
+    // anything online. Same capture, encoder and mixer; the pusher just
     // discards what it is given.
     let record_only = key.is_empty() && source == "native-window" && recording_name.is_some();
     if key.is_empty() && !record_only {
-      return Err("A YouTube stream key is required.".into());
+      return Err("A stream key is required.".into());
     }
 
-    let url = if record_only { RECORD_ONLY.to_string() } else { ingest_url(key) };
+    let url = if record_only {
+      RECORD_ONLY.to_string()
+    } else {
+      ingest_url(server_url.as_deref(), key)?
+    };
 
     // Only the native window feed can deliver more than the default; the other
     // sources are capped by what they capture.
@@ -633,7 +638,7 @@ impl StreamBridge {
           stop_source: None,
           counters,
           reporter,
-          _awake: keep_awake::KeepAwake::begin("Streaming the live output to YouTube"),
+          _awake: keep_awake::KeepAwake::begin("Streaming the live output online"),
           mixer: None,
           recording,
           restart: None,
@@ -934,16 +939,56 @@ impl StreamBridge {
 
 /// Where the stream goes: YouTube's ingest with the key.
 ///
+/// The full ingest address: the operator's RTMP(S) server, or YouTube's when
+/// none is given, with the stream key as the last path segment.
+///
 /// Debug builds only: `COW_STREAM_INGEST` replaces the whole URL (key and all),
 /// so a developer can point the real pipeline at a local RTMP receiver and
-/// inspect exactly what YouTube would get. Release builds never read it.
-fn ingest_url(key: &str) -> String {
+/// inspect exactly what the platform would get. Release builds never read it.
+fn ingest_url(server: Option<&str>, key: &str) -> Result<String, String> {
   #[cfg(debug_assertions)]
   if let Some(url) = std::env::var("COW_STREAM_INGEST").ok().filter(|url| !url.trim().is_empty()) {
-    log::warn!("stream: COW_STREAM_INGEST is set; streaming to {url} instead of YouTube");
-    return url;
+    log::warn!("stream: COW_STREAM_INGEST is set; streaming to {url} instead of the chosen server");
+    return Ok(url);
   }
-  format!("{YOUTUBE_INGEST_BASE}/{key}")
+  let base = ingest_base(server)?;
+  Ok(format!("{}/{}", base.trim_end_matches('/'), key.trim_start_matches('/')))
+}
+
+/// The server part of the ingest address, checked: blank means YouTube, and
+/// anything else must be an rtmp:// or rtmps:// URL with a host.
+fn ingest_base(server: Option<&str>) -> Result<String, String> {
+  let server = server.map(str::trim).unwrap_or_default();
+  if server.is_empty() {
+    return Ok(YOUTUBE_INGEST_BASE.to_string());
+  }
+  ingest_host(server)?;
+  // A lower-case scheme, so the key is still found and hidden in the logs.
+  let (scheme, rest) = server.split_once("://").unwrap_or(("", server));
+  Ok(format!("{}://{rest}", scheme.to_ascii_lowercase()))
+}
+
+/// "host:port" for an rtmp(s):// server URL, for the reachability check. RTMP
+/// defaults to port 1935 and RTMPS to 443, as FFmpeg does.
+fn ingest_host(server: &str) -> Result<String, String> {
+  let invalid = || "The server URL must start with rtmp:// or rtmps://.".to_string();
+  let lower = server.to_ascii_lowercase();
+  let (rest, port) = if lower.starts_with("rtmps://") {
+    (&server["rtmps://".len()..], 443)
+  } else if lower.starts_with("rtmp://") {
+    (&server["rtmp://".len()..], 1935)
+  } else {
+    return Err(invalid());
+  };
+  let authority = rest.split('/').next().unwrap_or_default();
+  if authority.is_empty() || authority.contains(char::is_whitespace) {
+    return Err("The server URL is missing its address.".to_string());
+  }
+  if authority.contains(':') {
+    Ok(authority.to_string())
+  } else {
+    Ok(format!("{authority}:{port}"))
+  }
 }
 
 /// Locates the FFmpeg binary. The app bundles an LGPL FFmpeg as a sidecar
@@ -1539,7 +1584,7 @@ fn window_encoder_args(
   args
 }
 
-/// Pusher: copies the encoder's MPEG-TS to YouTube without re-encoding. This is
+/// Pusher: copies the encoder's MPEG-TS to the platform without re-encoding. This is
 /// the only process that touches the network, so it's the one the supervisor
 /// restarts on a connection drop.
 /// Stands in for the ingest address when the session only records. The pusher
@@ -1728,6 +1773,7 @@ pub async fn stream_feed(
 pub async fn stream_start(
   state: State<'_, StreamBridge>,
   stream_key: String,
+  server_url: Option<String>,
   source: String,
   audio_device: Option<String>,
   quality: Option<String>,
@@ -1743,7 +1789,7 @@ pub async fn stream_start(
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   let _ = gpu_encoder;
   tauri::async_runtime::spawn_blocking(move || {
-    bridge.start_blocking(stream_key, source, audio_device, quality, mixer_settings, recording_name)
+    bridge.start_blocking(stream_key, server_url, source, audio_device, quality, mixer_settings, recording_name)
   })
   .await
   .map_err(|e| format!("The stream start task failed: {e}"))?
@@ -1939,16 +1985,16 @@ pub async fn stream_plan(
   .map_err(|e| format!("Checking the encoder failed: {e}"))
 }
 
-/// Opens (and closes) a connection to YouTube's ingest server and returns how
-/// long it took in milliseconds. It doesn't send the stream key, so nothing
-/// starts on YouTube.
+/// Opens (and closes) a connection to the chosen ingest server (YouTube's when
+/// none is given) and returns how long it took in milliseconds. It doesn't
+/// send the stream key, so nothing starts on the platform.
 #[tauri::command]
-pub async fn stream_check_youtube() -> Result<u32, String> {
-  tauri::async_runtime::spawn_blocking(|| {
+pub async fn stream_check_ingest(server_url: Option<String>) -> Result<u32, String> {
+  tauri::async_runtime::spawn_blocking(move || {
     use std::net::{TcpStream, ToSocketAddrs};
-    let unreachable =
-      |detail: String| format!("Couldn't reach YouTube's streaming server ({detail}).");
-    let address = YOUTUBE_INGEST_HOST
+    let host = ingest_host(&ingest_base(server_url.as_deref())?)?;
+    let unreachable = |detail: String| format!("Couldn't reach the streaming server ({detail}).");
+    let address = host
       .to_socket_addrs()
       .map_err(|e| unreachable(e.to_string()))?
       .next()
@@ -1959,12 +2005,29 @@ pub async fn stream_check_youtube() -> Result<u32, String> {
     Ok(started.elapsed().as_millis() as u32)
   })
   .await
-  .map_err(|e| format!("The YouTube check failed: {e}"))?
+  .map_err(|e| format!("The server check failed: {e}"))?
 }
 
 #[cfg(test)]
 mod tests {
   use super::{parse_dshow_audio, pick_audio, AudioDevice};
+
+  #[test]
+  fn ingest_urls_default_to_youtube_and_join_custom_servers() {
+    use super::{ingest_base, ingest_host};
+    assert_eq!(ingest_base(None).unwrap(), "rtmp://a.rtmp.youtube.com/live2");
+    assert_eq!(ingest_base(Some("  ")).unwrap(), "rtmp://a.rtmp.youtube.com/live2");
+    assert_eq!(ingest_host("rtmp://a.rtmp.youtube.com/live2").unwrap(), "a.rtmp.youtube.com:1935");
+    assert_eq!(ingest_host("rtmps://live-api-s.facebook.com:443/rtmp/").unwrap(), "live-api-s.facebook.com:443");
+    assert_eq!(ingest_host("RTMPS://ingest.example.com/app").unwrap(), "ingest.example.com:443");
+    assert!(ingest_base(Some("https://example.com/live")).is_err());
+    assert!(ingest_base(Some("rtmp://")).is_err());
+    assert_eq!(ingest_base(Some("RTMPS://ingest.example.com/app")).unwrap(), "rtmps://ingest.example.com/app");
+    assert_eq!(
+      super::ingest_url(Some("rtmps://live-api-s.facebook.com:443/rtmp/"), "FB-1-0-abc").unwrap(),
+      "rtmps://live-api-s.facebook.com:443/rtmp/FB-1-0-abc"
+    );
+  }
 
   #[test]
   fn recording_writer_drains_and_refuses_to_overwrite() {

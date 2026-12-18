@@ -594,6 +594,12 @@ export const useSocketIO = (options: SocketIOOptions) => {
         onMessage?.('remove-slide-overlay', { action: 'remove-slide-overlay', data })
       })
 
+      // The overlays on screen, always the whole list.
+      socket.on('live-overlays', (data) => {
+        if (socket !== activeSocket || (data?.scheduleId && data.scheduleId !== scheduleId)) return
+        onMessage?.('live-overlays', { action: 'live-overlays', data: { ...data, scheduleId } })
+      })
+
       // Ping/pong
       socket.on('pong', () => {
         // Heartbeat received

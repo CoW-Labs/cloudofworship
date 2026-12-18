@@ -5,7 +5,7 @@ import { isPairPayload, isCameraSlide, pairRoles } from "~/utils/slidePairs"
 export interface NdiRenderScene {
   revision: number
   live: LivePayload
-  state: Pick<AppState, "settings" | "liveSlideId" | "livePairId" | "slidePairs" | "activeAlert" | "activeOverlay" | "activeOverlaySlide" | "stageTimer" | "defaultCameraId" | "defaultMicrophoneId">
+  state: Pick<AppState, "settings" | "liveSlideId" | "livePairId" | "slidePairs" | "activeAlert" | "activeOverlay" | "activeOverlaySlide" | "liveOverlays" | "stageTimer" | "defaultCameraId" | "defaultMicrophoneId">
   stage: StageStreamState
   stageNow: Slide | null
   stageNext: Slide | null

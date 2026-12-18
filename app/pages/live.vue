@@ -84,7 +84,10 @@
 
     <!-- How to go live, only on the operator's own window. Full screen means a
          projector or capture: a cleared screen there must stay black. -->
-    <LiveIdleHint v-if="!livePayload && !isFullScreen" />
+    <!-- After a deliberate Blank the screen stays black, as on a projector. -->
+    <LiveIdleHint
+      v-if="!livePayload && !isFullScreen && !currentState.outputBlanked"
+    />
 
     <AlertView />
   </div>
@@ -146,6 +149,9 @@ const livePayload = ref<LivePayload>(null)
 // and the analytics to the live window, which already does both.
 const route = useRoute()
 const isSlidesOutput = route.query.output === "slides"
+// Overlays choose their outputs; this window is the projector (which the
+// YouTube stream captures) or the slides-only display.
+provide("overlayOutput", isSlidesOutput ? "slides" : "projector")
 
 const shownPayload = computed<LivePayload>(() => {
   const payload = livePayload.value

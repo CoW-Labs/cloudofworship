@@ -302,7 +302,7 @@ pub fn run() {
       stream::stream_audio_meter_start,
       stream::stream_audio_meter_stop,
       stream::stream_plan,
-      stream::stream_check_youtube
+      stream::stream_check_ingest
     ])
     .build(tauri::generate_context!())
     .expect("error while building tauri application")

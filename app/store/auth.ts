@@ -5,6 +5,7 @@ import type { SubscriptionDetails } from '~/types'
 import { identifyPosthogUser } from '~/utils/posthogIdentity'
 import { normalizeSubscriptionDetails } from '~/utils/billing'
 import { useTemplateStore } from './template'
+import { useOverlayStore } from './overlay'
 
 
 export interface User {
@@ -84,6 +85,7 @@ export const useAuthStore = defineStore('auth', {
 
       if (isDifferentUser || isDifferentChurch) {
         useTemplateStore().clear()
+        useOverlayStore().clear()
         this.church = null
         this.planVerifiedAt = null
         this.subscriptionDetails = null
@@ -127,6 +129,7 @@ export const useAuthStore = defineStore('auth', {
     signOut() {
       const appStore = useAppStore()
       useTemplateStore().clear()
+      useOverlayStore().clear()
       const { isTauri } = useTauri()
 
       this.token = null

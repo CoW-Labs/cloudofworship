@@ -2,7 +2,8 @@ import { useAudioMixer } from "~/composables/useAudioMixer"
 import type { PostHog } from "posthog-js"
 import type { FeatureFlagKey } from "~/composables/useFeatureFlags"
 
-// Frontend control for the desktop (Tauri) YouTube streaming feature. Talks to
+// Frontend control for the desktop (Tauri) streaming feature (YouTube,
+// Facebook or any RTMP server). Talks to
 // the Rust `stream` module's stream_start/stream_stop/stream_status commands and
 // listens on the `stream://status` event. Mirrors useNdiBroadcast's shape:
 // module-shared reactive state (so the panel and any indicator stay in sync),
@@ -12,7 +13,7 @@ import type { FeatureFlagKey } from "~/composables/useFeatureFlags"
 // On macOS and Windows Rust captures it natively by window ID (no picker). Where that isn't
 // available yet, the page captures it instead (getDisplayMedia — the OS window
 // picker), records it with the chosen audio input (MediaRecorder) and streams
-// the recording to Rust. Either way FFmpeg encodes and pushes it to YouTube,
+// the recording to Rust. Either way FFmpeg encodes and pushes it to the platform,
 // and the capture follows the window, not a spot on the screen.
 
 export type StreamPhase = "idle" | "live" | "reconnecting" | "error"
@@ -73,6 +74,60 @@ export interface StreamPlan {
 
 export const DEFAULT_STREAM_QUALITY = "720p30"
 
+// Where the stream goes. YouTube and Facebook fill in their own server; Custom
+// takes any RTMP or RTMPS server (Vimeo, Restream, Boxcast, Twitch, ...).
+export type StreamDestination = "youtube" | "facebook" | "custom"
+
+interface DestinationInfo {
+  id: StreamDestination
+  label: string
+  // The platform's name in copy ("your connection to YouTube").
+  platform: string
+  // null: the backend's default (YouTube). Custom uses the operator's server.
+  server: string | null
+  keyPlaceholder: string
+  keyHelp: string
+  keyHelpUrl: string | null
+}
+
+export const STREAM_DESTINATIONS: DestinationInfo[] = [
+  {
+    id: "youtube",
+    label: "YouTube",
+    platform: "YouTube",
+    server: null,
+    keyPlaceholder: "xxxx-xxxx-xxxx-xxxx",
+    keyHelp: "Find it in YouTube Studio under Go Live, then Stream settings.",
+    keyHelpUrl: "https://cloudofworship.com/blog/what-is-a-youtube-stream-key-and-how-to-find-it",
+  },
+  {
+    id: "facebook",
+    label: "Facebook",
+    platform: "Facebook",
+    // Meta's ingest. It only takes RTMPS.
+    server: "rtmps://live-api-s.facebook.com:443/rtmp/",
+    keyPlaceholder: "FB-xxxxxxxxxxxx-x-xxxxxxxx",
+    keyHelp: "Find it in Facebook's Live Producer: pick Streaming software, then copy the stream key.",
+    keyHelpUrl: null,
+  },
+  {
+    id: "custom",
+    label: "Other (RTMP)",
+    platform: "your server",
+    server: null,
+    keyPlaceholder: "Your stream key",
+    keyHelp: "Copy the server URL and stream key from your streaming platform's settings.",
+    keyHelpUrl: null,
+  },
+]
+
+const destinationInfo = (id: StreamDestination) =>
+  STREAM_DESTINATIONS.find((destination) => destination.id === id) ?? STREAM_DESTINATIONS[0]!
+
+// Same rule the backend checks: an rtmp:// or rtmps:// URL with an address.
+export const isValidStreamServer = (url: string) =>
+  /^rtmps?:\/\/[^\s/]+/i.test(url.trim())
+
 // "720p 30 fps"; 2160 reads as 4K. The bitrate lives in the pre-flight hint,
 // not in the label.
 export const tierLabel = (tier: StreamTier) =>
@@ -110,6 +165,9 @@ const SETTINGS_KEY = "cow-stream-settings"
 const LEGACY_SETTINGS_KEY = "cow-youtube-stream-settings"
 interface SavedSettings {
   streamKey?: string
+  streamKeys?: Record<string, string>
+  destination?: StreamDestination
+  customServer?: string
   streamOnGoLive?: boolean
   audioDevice?: string | null
   source?: StreamSource
@@ -117,6 +175,20 @@ interface SavedSettings {
   quality?: string
   recordLocally?: boolean
 }
+// A custom path can select a different account on the same host.
+// Keep the complete URL (including case-sensitive path and query) as the scope.
+export const streamKeyScope = (destination: StreamDestination, server: string) =>
+  destination === "custom" ? `custom:${server.trim()}` : destination
+
+export const savedStreamKeys = (saved: SavedSettings): Record<string, string> => {
+  if (saved.streamKeys && typeof saved.streamKeys === "object") {
+    return Object.fromEntries(Object.entries(saved.streamKeys).filter(([, key]) => typeof key === "string"))
+  }
+  // Only pre-destination settings have unambiguous provenance. An old shared
+  // key may belong to a different server, so require one fresh entry there.
+  return !saved.destination && typeof saved.streamKey === "string" ? { youtube: saved.streamKey } : {}
+}
+
 let settingsHydrated = false
 
 export const readSavedStreamSettings = (): SavedSettings => {
@@ -191,10 +263,23 @@ export const useStreamOutput = () => {
 
   const status = useState<StreamStatus>("stream-status", idleStatus)
   const isInvoking = useState<boolean>("stream-pending", () => false)
-  const streamKey = useState<string>("stream-key", () => "")
+  const streamKeys = useState<Record<string, string>>("stream-keys", () => ({}))
+  const destination = useState<StreamDestination>("stream-destination", () => "youtube")
+  // The operator's own server, used when the destination is Custom.
+  const customServer = useState<string>("stream-custom-server", () => "")
+  const keyScope = computed(() => streamKeyScope(destination.value, customServer.value))
+  const streamKey = computed({
+    get: () => streamKeys.value[keyScope.value] ?? "",
+    set: (key: string) => {
+      const next = { ...streamKeys.value }
+      if (key.trim()) next[keyScope.value] = key
+      else delete next[keyScope.value]
+      streamKeys.value = next
+    },
+  })
   const source = useState<StreamSource>("stream-source", () => "live-window")
   // When true, going live (opening the projection window) also starts the
-  // YouTube stream automatically — one action, no separate trip to the panel.
+  // stream automatically — one action, no separate trip to the panel.
   const streamOnGoLive = useState<boolean>("stream-on-go-live", () => false)
   const audioDevices = useState<AudioDevice[]>("stream-audio-devices", () => [])
   // The chosen audio input's index; "" means "no audio", null means "default".
@@ -205,14 +290,14 @@ export const useStreamOutput = () => {
   const stats = useState<StreamStats | null>("stream-stats", () => null)
   // The pre-flight meter's latest reading (dB), null when nothing's arriving.
   const meterDb = useState<number | null>("stream-meter-db", () => null)
-  // Show the pre-flight check before each YouTube stream.
+  // Show the pre-flight check before each stream.
   const checkBeforeStreaming = useState<boolean>("stream-check-first", () => true)
   // Keep a copy of the broadcast on this computer (Movies/Cloud of Worship).
   const recordLocally = useState<boolean>("stream-record-locally", () => false)
   // True while the running session is also saving a copy on this computer.
   const isRecording = useState<boolean>("stream-recording-active", () => false)
   // True when the session only records: the live window is captured and saved,
-  // and nothing is sent to YouTube.
+  // and nothing is sent online.
   const isRecordOnly = useState<boolean>("stream-record-only", () => false)
   const preflightOpen = useState<boolean>("stream-preflight-open", () => false)
   // The chosen quality tier, an id the backend knows (e.g. "1080p60").
@@ -225,7 +310,11 @@ export const useStreamOutput = () => {
   if (isDesktop && !settingsHydrated) {
     settingsHydrated = true
     const saved = readSavedStreamSettings()
-    if (typeof saved.streamKey === "string") streamKey.value = saved.streamKey
+    streamKeys.value = savedStreamKeys(saved)
+    if (STREAM_DESTINATIONS.some((d) => d.id === saved.destination)) {
+      destination.value = saved.destination!
+    }
+    if (typeof saved.customServer === "string") customServer.value = saved.customServer
     if (typeof saved.streamOnGoLive === "boolean") streamOnGoLive.value = saved.streamOnGoLive
     if (saved.audioDevice !== undefined) audioDevice.value = saved.audioDevice
     if (saved.source === "live-window" || saved.source === "test") source.value = saved.source
@@ -234,12 +323,14 @@ export const useStreamOutput = () => {
     }
     if (typeof saved.quality === "string") quality.value = saved.quality
     if (typeof saved.recordLocally === "boolean") recordLocally.value = saved.recordLocally
-    watch([streamKey, streamOnGoLive, audioDevice, source, checkBeforeStreaming, quality, recordLocally], () => {
+    watch([streamKeys, destination, customServer, streamOnGoLive, audioDevice, source, checkBeforeStreaming, quality, recordLocally], () => {
       try {
         localStorage.setItem(
           SETTINGS_KEY,
           JSON.stringify({
-            streamKey: streamKey.value,
+            streamKeys: streamKeys.value,
+            destination: destination.value,
+            customServer: customServer.value,
             streamOnGoLive: streamOnGoLive.value,
             audioDevice: audioDevice.value,
             source: source.value,
@@ -254,7 +345,36 @@ export const useStreamOutput = () => {
     })
   }
 
-  const hasStreamKey = computed(() => !!streamKey.value.trim())
+  const destinationDetails = computed(() => destinationInfo(destination.value))
+  // The platform's name for copy: "YouTube", "Facebook" or "your server".
+  const platformName = computed(() => destinationDetails.value.platform)
+  // The server sent to the backend; null means YouTube's.
+  const serverUrl = computed(() =>
+    destination.value === "custom" ? customServer.value.trim() : destinationDetails.value.server
+  )
+  const serverIsValid = computed(
+    () => destination.value !== "custom" || isValidStreamServer(customServer.value)
+  )
+  // Ready to stream: a key, and for Custom a server that looks right.
+  const hasStreamKey = computed(() => !!streamKey.value.trim() && serverIsValid.value)
+
+  // HEVC over RTMP is a YouTube extension; Facebook and most other servers
+  // refuse it, so its tiers are YouTube only.
+  const tierFitsDestination = (tier: StreamTier) =>
+    tier.codec !== "hevc" || destination.value === "youtube"
+  const tierUsable = (tier: StreamTier) => tier.available && tierFitsDestination(tier)
+  // The best tier this destination takes, for when the saved one doesn't fit.
+  const fallbackTier = () =>
+    [...tiers.value].reverse().find((tier) => tier.codec === "h264" && tier.available && tier.height <= 1080)
+      ?.id ?? DEFAULT_STREAM_QUALITY
+
+  const setDestination = (id: StreamDestination) => {
+    if (id === destination.value) return
+    destination.value = id
+    const tier = tiers.value.find((candidate) => candidate.id === quality.value)
+    if (tier && !tierFitsDestination(tier)) quality.value = fallbackTier()
+    track("STREAM_DESTINATION_CHANGED", { destination: id })
+  }
 
   // The audio dropdown shows device *names* but stores the tri-state
   // audioDevice: null = default (first), "" = no audio, else a device index.
@@ -293,8 +413,13 @@ export const useStreamOutput = () => {
   // The quality dropdown shows labels; a tier this computer can't produce is
   // listed but marked, and picking it is refused.
   const UNAVAILABLE_NOTE = " (not available on this computer)"
+  const YOUTUBE_ONLY_NOTE = " (YouTube only)"
   const qualityLabelFor = (tier: StreamTier) =>
-    tier.available ? tierLabel(tier) : `${tierLabel(tier)}${UNAVAILABLE_NOTE}`
+    !tier.available
+      ? `${tierLabel(tier)}${UNAVAILABLE_NOTE}`
+      : tierFitsDestination(tier)
+        ? tierLabel(tier)
+        : `${tierLabel(tier)}${YOUTUBE_ONLY_NOTE}`
 
   const qualityChoices = computed(() => tiers.value.map(qualityLabelFor))
 
@@ -316,7 +441,7 @@ export const useStreamOutput = () => {
 
   const setQualityChoice = (label: string) => {
     const tier = tiers.value.find((candidate) => qualityLabelFor(candidate) === label)
-    if (!tier || !tier.available || tier.id === quality.value) return
+    if (!tier || !tierUsable(tier) || tier.id === quality.value) return
     quality.value = tier.id
     track("STREAM_QUALITY_CHANGED", {
       quality: tier.id,
@@ -427,7 +552,7 @@ export const useStreamOutput = () => {
       await listAudioDevices()
       await getPlan().catch((error) => console.warn("Couldn't read the stream plan:", error))
     } catch (error) {
-      console.error("Failed to initialize YouTube stream status:", error)
+      console.error("Failed to initialize stream status:", error)
     }
   }
 
@@ -460,6 +585,7 @@ export const useStreamOutput = () => {
 
   // Captures the live window in-page and streams the recording to the backend.
   const startLiveWindowCapture = async (generation: number) => {
+    const requestedScope = keyScope.value
     const recordingType = typeof MediaRecorder !== "undefined" && pickRecordingType()
     if (!recordingType || !navigator.mediaDevices?.getDisplayMedia) {
       throw new Error("This app version can't record the live window.")
@@ -514,8 +640,13 @@ export const useStreamOutput = () => {
       tracks.forEach((track) => track.stop())
       return idleStatus()
     }
+    if (requestedScope !== keyScope.value || !hasStreamKey.value) {
+      tracks.forEach((track) => track.stop())
+      throw new Error("Streaming settings changed. Confirm the destination and start again.")
+    }
     const started = await invokeTauri<StreamStatus>("stream_start", {
       streamKey: streamKey.value,
+      serverUrl: serverUrl.value,
       source: "browser",
       audioDevice: null,
       quality: DEFAULT_STREAM_QUALITY,
@@ -562,7 +693,7 @@ export const useStreamOutput = () => {
           if (capture?.recorder === recorder) await invokeTauri("stream_feed", bytes)
         })
         .catch((error) => {
-          console.warn("YouTube feed chunk failed:", error)
+          console.warn("Stream feed chunk failed:", error)
           if (capture?.recorder === recorder) end()
         })
         .finally(() => { pendingBytes -= event.data.size })
@@ -601,6 +732,7 @@ export const useStreamOutput = () => {
       const name = recordLocally.value || recordOnly ? recordingName() : null
       const started = await invokeTauri<StreamStatus>("stream_start", {
         streamKey: recordOnly ? "" : streamKey.value,
+        serverUrl: serverUrl.value,
         source: "native-window",
         audioDevice: audioDevice.value,
         quality: quality.value,
@@ -629,6 +761,7 @@ export const useStreamOutput = () => {
     isInvoking.value = true
     const recordOnly = options.recordOnly === true
     try {
+      if (!recordOnly && !hasStreamKey.value) throw new Error("Enter a server and stream key for this destination.")
       stopCapture()
       let started: StreamStatus
       if (recordOnly) {
@@ -641,6 +774,7 @@ export const useStreamOutput = () => {
         }
         started = await invokeTauri<StreamStatus>("stream_start", {
           streamKey: streamKey.value,
+          serverUrl: serverUrl.value,
           source: source.value,
           audioDevice: audioDevice.value,
           quality: quality.value,
@@ -651,6 +785,7 @@ export const useStreamOutput = () => {
       isRecordOnly.value = recordOnly
       track("STREAM_STARTED", {
         recordOnly,
+        destination: destination.value,
         source: source.value,
         quality: source.value === "live-window" ? quality.value : DEFAULT_STREAM_QUALITY,
       })
@@ -662,6 +797,7 @@ export const useStreamOutput = () => {
       status.value = { phase: "error", error: messageOf(error) }
       track("STREAM_FAILED", {
         source: source.value,
+        destination: destination.value,
         quality: quality.value,
         error: messageOf(error).slice(0, 120),
       })
@@ -715,11 +851,13 @@ export const useStreamOutput = () => {
     // A saved tier this computer can't produce falls back to the default.
     const saved = plan.tiers.find((tier) => tier.id === quality.value)
     if (saved && !saved.available) quality.value = DEFAULT_STREAM_QUALITY
+    else if (saved && !tierFitsDestination(saved)) quality.value = fallbackTier()
     return plan
   }
 
-  // Milliseconds to open a connection to YouTube's ingest server.
-  const checkYoutube = () => invokeTauri<number>("stream_check_youtube")
+  // Milliseconds to open a connection to the chosen platform's ingest server.
+  const checkServer = () =>
+    invokeTauri<number>("stream_check_ingest", { serverUrl: serverUrl.value })
 
   // Upload speed in Mbps: posts growing chunks for ~3 seconds and divides
   // what was sent by the time it took. The first (small) post only warms up
@@ -777,6 +915,12 @@ export const useStreamOutput = () => {
     isStreaming,
     streamKey,
     hasStreamKey,
+    destination: readonly(destination),
+    setDestination,
+    destinationDetails,
+    platformName,
+    customServer,
+    serverIsValid,
     source,
     streamOnGoLive,
     audioDevices,
@@ -802,7 +946,7 @@ export const useStreamOutput = () => {
     requestPreflight,
     answerPreflight,
     getPlan,
-    checkYoutube,
+    checkServer,
     measureUploadMbps,
     startAudioMeter,
     stopAudioMeter,

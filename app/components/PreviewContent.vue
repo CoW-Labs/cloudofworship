@@ -952,7 +952,22 @@ const insertSlideAt = (newSlide: Slide, at: number) => {
   if (renumbered.length && online.value) batchUpdateSlides(renumbered)
 }
 
+// The overlay revamp: overlays live in the church's library, not in the
+// schedule, so "Duplicate as overlay" saves one there and opens the panel on it.
+const { isEnabled: overlaysV2Enabled } = useFeatureFlags("overlays-v2")
+const overlayLibrary = useOverlayLibrary()
+const liveOverlays = useLiveOverlays()
+
 const duplicatePreviewSlideAsOverlay = (slide: Slide) => {
+  if (overlaysV2Enabled.value) {
+    const overlay = overlayFromLegacySlide(slide)
+    if (!overlay) return
+    const fresh = { ...overlay, id: useID() }
+    void overlayLibrary.save(fresh)
+    usePosthogCapture("OVERLAY_CREATED", { type: fresh.type, style: fresh.style, source: "duplicate" })
+    useGlobalEmit(appWideActions.newOverlay, { source: "duplicate" })
+    return
+  }
   const newSlide = duplicateSlideAsOverlay(slide)
   if (!newSlide) return
 
@@ -977,11 +992,14 @@ const showSlideOverlay = (
   }
 }
 
-const clearSlideOverlay = () => {
+const clearSlideOverlay = (options: { capture?: boolean } = { capture: true }) => {
+  // Counted only when the operator took an overlay down. A schedule switch or a
+  // deleted slide also lands here, and used to count as a clear every time.
+  const wasShowing = !!appStore.currentState.activeOverlaySlide
   appStore.setActiveOverlaySlide(null)
   useBroadcastOverlayPost(appWideActions.removeSlideOverlay)
   broadcastSlideUpdate(appWideActions.removeSlideOverlay, {})
-  usePosthogCapture("SLIDE_OVERLAY_CLEARED")
+  if (wasShowing && options.capture !== false) usePosthogCapture("SLIDE_OVERLAY_CLEARED")
 }
 
 const { transferFor } = useMediaDownloadProgress()
@@ -1309,6 +1327,13 @@ const handleTakeLiveAction = async (slide: Slide) => {
   }
 
   if (slide.slideMode === "overlay") {
+    // An overlay slide not yet moved to the library still works, through the
+    // new overlay layer when the revamp is on.
+    if (overlaysV2Enabled.value) {
+      const overlay = overlayFromLegacySlide(slide)
+      if (overlay && liveOverlays.toggle(overlay, "schedule")) void overlayLibrary.save(overlay, { shown: true })
+      return
+    }
     if (appStore.currentState.activeOverlaySlide?.id === slide.id) {
       clearSlideOverlay()
     } else {
@@ -2073,7 +2098,7 @@ const buildPillarSpecSlide = async (spec: PillarSlideSpec): Promise<Slide> => {
       return createHymnSlide(hymn)
     }
     case "countdown": {
-      const time = countdownTime(spec.minutes)
+      const time = countdownTime(spec.minutes, spec.seconds)
       // A countdown's label goes into the slide's HTML as it is, so escape it.
       return createCountdownSlide({ id: useObjectID(), time, timeLeft: time, content: escapeHtml(spec.label) } as Countdown)
     }
@@ -2224,12 +2249,14 @@ const pillarContentEdit = async (slide: Slide, content: PillarContentEdit): Prom
   }
   if (content.kind === "countdown" && slide.type === slideTypes.countdown) {
     const current = (slide.data ?? {}) as Countdown
-    const time = content.minutes ? countdownTime(content.minutes) : current.time
+    // A new length can be minutes, seconds or both; with neither, the slide keeps the one it has.
+    const newLength = content.minutes !== undefined || content.seconds !== undefined
+    const time = newLength ? countdownTime(content.minutes ?? 0, content.seconds ?? 0) : current.time
     const data = {
       ...current,
       time,
-      timeLeft: content.minutes ? time : current.timeLeft,
-      remainingMs: content.minutes ? undefined : current.remainingMs,
+      timeLeft: newLength ? time : current.timeLeft,
+      remainingMs: newLength ? undefined : current.remainingMs,
       content: content.label !== undefined ? escapeHtml(content.label) : current.content,
     }
     const next = { ...slide, data }
@@ -3045,7 +3072,7 @@ emitter.on("selected-schedule", (data: Schedule | string | null) => {
   // Clear live projection
   appStore.setLiveSlide("")
   useBroadcastPost(null)
-  clearSlideOverlay()
+  clearSlideOverlay({ capture: false })
 })
 
 // Utility functions for offline sync
@@ -3845,7 +3872,7 @@ const deleteSlide = async (
       (appStore.currentState.activeOverlaySlide.id === slideId ||
         appStore.currentState.activeOverlaySlide._id === slideId)
     ) {
-      clearSlideOverlay()
+      clearSlideOverlay({ capture: false })
     }
 
     if (activeStoreSlide || wasLive) {
@@ -3898,7 +3925,7 @@ const deleteSlide = async (
     appStore.currentState.activeOverlaySlide?.id === clientSlideId ||
     appStore.currentState.activeOverlaySlide?._id === tempSlide._id
   ) {
-    clearSlideOverlay()
+    clearSlideOverlay({ capture: false })
   }
 
   appStore.removeActiveSlide(tempSlide)

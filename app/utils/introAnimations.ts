@@ -1,6 +1,7 @@
 import type { Component } from "vue"
 import CameraIntroAnimation from "~/components/intros/CameraIntroAnimation.vue"
 import InterludeIntroAnimation from "~/components/intros/InterludeIntroAnimation.vue"
+import OverlaysIntroAnimation from "~/components/intros/OverlaysIntroAnimation.vue"
 import SlidePairIntroAnimation from "~/components/intros/SlidePairIntroAnimation.vue"
 import TemplatesIntroAnimation from "~/components/intros/TemplatesIntroAnimation.vue"
 
@@ -14,4 +15,5 @@ export const INTRO_ANIMATIONS: Record<string, Component> = {
   camera: CameraIntroAnimation,
   "slide-pair": SlidePairIntroAnimation,
   templates: TemplatesIntroAnimation,
+  overlays: OverlaysIntroAnimation,
 }

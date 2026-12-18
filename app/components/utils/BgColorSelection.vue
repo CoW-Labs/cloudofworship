@@ -86,6 +86,11 @@ const props = withDefaults(
      * columns of swatches as fit, instead of the fixed six.
      */
     fill?: boolean
+    /**
+     * With `fill`: which rows to show, 0 pale tint, 1 mid, 2 deep, 3 accent.
+     * All four when left out.
+     */
+    rows?: number[]
   }>(),
   {
     colorPurpose: "background",
@@ -163,9 +168,8 @@ useResizeObserver(panelGrid, ([entry]) => {
 const fillColors = computed(() => {
   const columns = props.colors?.length ? null : allColumns.slice(0, fillColumns.value)
   if (!columns) return props.colors!
-  return Array.from({ length: ROWS }, (_, row) =>
-    columns.map((column) => column[row]!)
-  ).flat()
+  const rows = props.rows?.length ? props.rows : Array.from({ length: ROWS }, (_, row) => row)
+  return rows.map((row) => columns.map((column) => column[row]!)).flat()
 })
 
 const backgroundColors = [

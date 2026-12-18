@@ -72,7 +72,7 @@ const buildSpecSlide = (item: PillarPreviewItem): Slide | null => {
     return slide
   }
   if (spec.kind === "countdown") {
-    const time = countdownTime(spec.minutes)
+    const time = countdownTime(spec.minutes, spec.seconds)
     return createCountdownSlide({ id: "preview", time, timeLeft: time, content: escapeHtml(spec.label) } as any, { silent: true })
   }
   if (spec.kind === "interlude") {
