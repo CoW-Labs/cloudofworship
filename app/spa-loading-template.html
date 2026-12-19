@@ -234,12 +234,15 @@
       // from the right frame once Nuxt takes over.
       window.__cowBootAt = Date.now()
       var mode
-      var christmasSplash = false
       try {
         mode = localStorage.getItem("nuxt-color-mode")
-        christmasSplash = Number(localStorage.getItem("cow:christmas-splash")) > Date.now()
       } catch (e) {}
 
+      // Shown through 31 December, the church's local time. Keep the end date in
+      // step with CHRISTMAS_SPLASH_ENDS in app/layouts/app.vue.
+      var christmasSplash =
+        document.documentElement.getAttribute("data-splash-theme") === "christmas" &&
+        Date.now() < new Date(2027, 0, 1).getTime()
       var path = location.pathname.replace(/\/$/, "") || "/"
       if (christmasSplash && ["/", "/mobile", "/live", "/stage"].includes(path)) {
         document.currentScript.parentElement.classList.add("christmas-splash-active")

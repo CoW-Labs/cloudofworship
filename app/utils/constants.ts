@@ -108,6 +108,7 @@ export const appWideActions = {
   openInviteModal: 'open-invite-modal',
   liveActiveSlidesTransfer: 'live-active-slides-transfer',
   liveSettingsTransfer: 'live-settings-transfer',
+  openQuickActionPanel: 'open-quick-action-panel',
   quickActionsFocus: 'quick-actions-focus',
   uploadOfflineSlides: 'upload-offline-slides',
   batchUpdateSlides: 'batch-update-slides',
@@ -123,6 +124,24 @@ export const appWideActions = {
   upgradeModalClosed: 'upgrade-modal-closed',
   signOut: 'sign-out',
 }
+
+/**
+ * Quick actions a promo button may open. Each opens a panel and takes no
+ * payload from the server. The API keeps the same list in
+ * src/modules/promo/controller.js (`quickActions`); change both together. An
+ * id the app does not list here is ignored, so the button does nothing.
+ */
+export const PROMO_QUICK_ACTIONS = [
+  appWideActions.newBible,
+  appWideActions.newSearchBible,
+  appWideActions.newHymn,
+  appWideActions.addSong,
+  appWideActions.newLibrary,
+  appWideActions.newSongSearch,
+  appWideActions.newMedia,
+  appWideActions.newCountdown,
+  appWideActions.newInterlude,
+] as const
 
 export const quickActionsArr: QuickAction[] = [
   {
