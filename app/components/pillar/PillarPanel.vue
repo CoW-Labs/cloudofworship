@@ -376,7 +376,12 @@
                 aria-label="Send message"
                 :disabled="!canSend"
               >
-                <UIcon name="i-ph-arrow-up" class="size-5" aria-hidden="true" />
+                <!-- Arrow turns into a paper plane once there's something to send. Two
+                     stacked SVGs that only move and fade, so it stays on the compositor. -->
+                <span class="pillar-send-icon" :class="{ 'is-ready': hasMessage }" aria-hidden="true">
+                  <svg class="pillar-send-arrow" viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+                  <svg class="pillar-send-plane" viewBox="0 0 24 24"><path d="M20.5 3.5 10.6 13.4M20.5 3.5l-6.4 17.2-3.5-7.3-7.3-3.5z" /></svg>
+                </span>
               </CowButton>
             </div>
           </form>
@@ -913,6 +918,9 @@ const onPhotosPicked = async (event: Event) => {
   }
 }
 
+/** Something typed or attached: the send arrow becomes a paper plane. */
+const hasMessage = computed(() => !!draft.value.trim() || attachments.value.length > 0 || photos.value.length > 0)
+
 const removePhoto = (index: number) => {
   const [removed] = photos.value.splice(index, 1)
   if (removed) revokePhotoPreview(removed)
@@ -1330,6 +1338,21 @@ const applyChanges = () => {
 .pillar-tools.is-hidden { opacity: 0; pointer-events: none; transition-delay: 80ms; }
 .pillar-attachment { background: var(--ds-surface-wash); color: var(--ds-ink-muted); }
 
+.pillar-send-icon { display: grid; width: 1.25rem; height: 1.25rem; }
+.pillar-send-icon > svg {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pillar-send-plane { opacity: 0; }
+.pillar-send-icon.is-ready .pillar-send-arrow { opacity: 0; }
+.pillar-send-icon.is-ready .pillar-send-plane { opacity: 1; transform: none; }
+
 /* Photo thumbnails: in the composer, in sent messages, and the doorway to the lightbox. */
 .pillar-photo-tile {
   position: relative;
@@ -1451,10 +1474,14 @@ const applyChanges = () => {
   .pillar-press:active:enabled { transform: translateY(1px); }
   .pillar-quiet:active:enabled { transform: scale(0.94); }
 
-  .pillar-send :deep(svg),
-  .pillar-send :deep(span[class*="i-ph"]) { transition: transform 120ms cubic-bezier(.2, .7, .2, 1); }
-  .pillar-send:hover:enabled :deep(svg),
-  .pillar-send:hover:enabled :deep(span[class*="i-ph"]) { transform: translateY(-2px); }
+  .pillar-send-icon { transition: transform 120ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-send:hover:enabled .pillar-send-icon { transform: translateY(-2px); }
+  .pillar-send:hover:enabled .pillar-send-icon.is-ready { transform: translate(2px, -2px); }
+  .pillar-send-arrow,
+  .pillar-send-plane { transition: transform 300ms cubic-bezier(.2, .7, .2, 1), opacity 180ms ease; }
+  .pillar-send-plane { transform: translate(-4px, 4px) rotate(-45deg) scale(0.6); }
+  .pillar-send-icon.is-ready .pillar-send-arrow { transform: rotate(45deg) scale(0.6); transition-duration: 240ms, 120ms; }
+  .pillar-send-icon.is-ready .pillar-send-plane { transition-delay: 60ms; }
 
   .pillar-pop-in { animation: pillar-pop 220ms cubic-bezier(.2, .7, .2, 1) both; }
 
