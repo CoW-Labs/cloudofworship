@@ -515,6 +515,16 @@ export const usePayment = () => {
       return
     }
 
+    // A build without the key can't open Paystack at all (its SDK throws
+    // "Invalid transaction parameters"), so say where payment does work.
+    if (!PAYSTACK_PUBLIC_KEY) {
+      const error = 'Card payment isn\'t available in this version. Upgrade at app.cloudofworship.com instead.'
+      console.error('PAYSTACK_PUBLIC_KEY is missing from this build')
+      onError?.(error)
+      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Payment unavailable', description: error, color: 'orange' })
+      return
+    }
+
     // Spinner shows from the first click — covers SDK load + plan fetch + iframe render.
     loading.value = true
 

@@ -38,10 +38,14 @@
             <div class="flex items-center justify-between mb-3">
               <p class="text-sm text-gray-400">Start with a template</p>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-              <div class="flex flex-col gap-2.5">
+            <div
+              ref="startersRow"
+              :class="{ 'fade-left': canScrollLeft, 'fade-right': canScrollRight }"
+              class="starters-row -mx-3 flex snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0"
+            >
+              <div class="flex w-[124px] shrink-0 snap-start flex-col gap-1.5 sm:w-auto sm:gap-2.5">
                 <button
-                  class="relative h-[80px] rounded-xl border-2 border-dashed border-gray-200 dark:border-[#2a3244] flex items-center justify-center transition-colors hover:border-primary-500 disabled:cursor-not-allowed"
+                  class="relative h-[68px] sm:h-[80px] rounded-xl border-2 border-dashed border-gray-200 dark:border-[#2a3244] flex items-center justify-center transition-colors hover:border-primary-500 disabled:cursor-not-allowed"
                   :disabled="!!creatingKey"
                   @click="createBlankSchedule"
                 >
@@ -53,7 +57,7 @@
                   />
                 </button>
                 <span
-                  class="text-sm text-center text-gray-500 dark:text-gray-400"
+                  class="truncate text-center text-xs text-gray-500 sm:text-sm dark:text-gray-400"
                 >
                   Start from blank
                 </span>
@@ -61,10 +65,10 @@
               <div
                 v-for="preset in starterPresets"
                 :key="preset.key"
-                class="flex flex-col gap-2.5"
+                class="flex w-[124px] shrink-0 snap-start flex-col gap-1.5 sm:w-auto sm:gap-2.5"
               >
                 <button
-                  class="starter-preset relative h-[80px] rounded-xl bg-cover bg-center ring-2 ring-transparent hover:ring-primary-500 transition-all disabled:cursor-not-allowed"
+                  class="starter-preset relative h-[68px] sm:h-[80px] rounded-xl bg-cover bg-center ring-2 ring-transparent hover:ring-primary-500 transition-all disabled:cursor-not-allowed"
                   :style="{ backgroundImage: `url(${preset.image})` }"
                   :disabled="!!creatingKey"
                   @click="createFromTemplate(preset)"
@@ -74,8 +78,8 @@
                     :title="`${preset.slides.length} slides`"
                   >
                     <template v-if="preset.mood">
-                      <span class="truncate">{{ preset.mood }}</span>
-                      <span aria-hidden="true">·</span>
+                      <span class="hidden truncate sm:inline">{{ preset.mood }}</span>
+                      <span class="hidden sm:inline" aria-hidden="true">·</span>
                     </template>
                     <UIcon
                       name="i-lucide-layers"
@@ -91,7 +95,7 @@
                   />
                 </button>
                 <span
-                  class="text-sm text-center text-gray-500 dark:text-gray-400 truncate"
+                  class="truncate text-center text-xs text-gray-500 sm:text-sm dark:text-gray-400"
                 >
                   {{ preset.label }}
                 </span>
@@ -101,7 +105,7 @@
 
           <div
             v-if="recentSchedules.length > 0"
-            class="recent-schedules-ctn mt-6"
+            class="recent-schedules-ctn mt-4 sm:mt-6"
           >
             <div class="flex items-center justify-between mb-1">
               <p class="text-sm text-gray-400">Recent Schedules</p>
@@ -166,6 +170,30 @@ const { copyScheduleLink } = useScheduleLink()
 // Key of the template currently being created ('blank' or a preset key), used to
 // show a per-tile loading state and block concurrent creations.
 const creatingKey = ref<string>("")
+
+// On mobile the templates scroll sideways. Fade an edge only while there is
+// more to scroll that way, so people know the row keeps going.
+const startersRow = ref<HTMLElement | null>(null)
+const canScrollLeft = ref(false)
+const canScrollRight = ref(false)
+const updateStartersFade = () => {
+  const el = startersRow.value
+  if (!el) return
+  const max = el.scrollWidth - el.clientWidth
+  canScrollLeft.value = el.scrollLeft > 2
+  canScrollRight.value = el.scrollLeft < max - 2
+}
+watch(startersRow, (el, _, onCleanup) => {
+  if (!el) return
+  updateStartersFade()
+  el.addEventListener("scroll", updateStartersFade, { passive: true })
+  const observer = new ResizeObserver(updateStartersFade)
+  observer.observe(el)
+  onCleanup(() => {
+    el.removeEventListener("scroll", updateStartersFade)
+    observer.disconnect()
+  })
+})
 const starterPresets = scheduleTemplates
 
 // Full-card skeleton overlay shown on the tile being created (matches CowSkeleton).
@@ -408,6 +436,39 @@ const deleteSchedule = (scheduleId: string) => {
 </script>
 
 <style scoped>
+/* Mobile: templates sit in one swipeable row, so recent schedules stay in view. */
+.starters-row {
+  scrollbar-width: none;
+}
+.starters-row::-webkit-scrollbar {
+  display: none;
+}
+.starters-row.fade-left,
+.starters-row.fade-right {
+  --fade-l: 0px;
+  --fade-r: 0px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-l),
+    #000 calc(100% - var(--fade-r)),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-l),
+    #000 calc(100% - var(--fade-r)),
+    transparent
+  );
+}
+.starters-row.fade-left {
+  --fade-l: 40px;
+}
+.starters-row.fade-right {
+  --fade-r: 40px;
+}
+
 .schedule-skeleton::after {
   content: "";
   position: absolute;

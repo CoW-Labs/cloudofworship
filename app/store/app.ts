@@ -39,7 +39,8 @@ import {
 // *proportions* as a 1600x900 one instead of the same absolute pixels.
 export const PANEL_SIZE_LIMITS = {
   quickActionsWidth: { min: 240, max: 550, default: 340 },
-  liveOutputWidth: { min: 320, max: 1200, default: 450 },
+  // 380 keeps "Slide Schedule" whole beside the Blank and End Live Session buttons.
+  liveOutputWidth: { min: 380, max: 1200, default: 450 },
   previewHeight: { min: 170, max: 900, default: 290 },
   livePreviewHeight: { min: 140, max: 700, default: 280 },
   transcriptPanelHeight: { min: 160, max: 520, default: 280 },

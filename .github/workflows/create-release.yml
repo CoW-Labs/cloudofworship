@@ -260,6 +260,12 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
 
+    # Baked into the bundle by `nuxt generate` (runtimeConfig.public). Without it
+    # Paystack's SDK rejects every desktop checkout with "Invalid transaction
+    # parameters". It's a public key, so a repo variable works as well as a secret.
+    env:
+      PAYSTACK_PUBLIC_KEY: ${{ secrets.PAYSTACK_PUBLIC_KEY || vars.PAYSTACK_PUBLIC_KEY }}
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -267,6 +273,22 @@ jobs:
           # The branch, not the tag — this picks up the version bump the
           # release job just pushed to the PR head.
           ref: ${{ github.event.pull_request.head.ref }}
+
+      # Fail in seconds rather than ship a desktop app that can't take payment.
+      - name: Verify Paystack public key
+        shell: bash
+        run: |
+          if [ -z "$PAYSTACK_PUBLIC_KEY" ]; then
+            echo "::error::PAYSTACK_PUBLIC_KEY is not set. Add the live public key (pk_live_...) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          case "$PAYSTACK_PUBLIC_KEY" in
+            pk_live_*) echo "Paystack live public key present." ;;
+            *)
+              echo "::error::PAYSTACK_PUBLIC_KEY is not a live key (expected pk_live_...). A test key would put desktop checkouts in test mode."
+              exit 1
+              ;;
+          esac
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
