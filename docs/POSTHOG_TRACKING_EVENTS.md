@@ -322,6 +322,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_CHAT_OPENED` | `messages` | User picks an earlier chat from the list | ✅ Added |
 | `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
 | `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
+| `PILLAR_PHOTO_VIEWED` | `where` (`composer`, `message`), `photos` | User taps a photo thumbnail in the text box or in a sent message and it opens full size. `photos` is how many photos are in that set | ✅ Added |
 | `PILLAR_QUESTION_SHOWN` | `questions`, `kind` (the first question's kind, such as `choice` or `duplicate`) | Pillar shows a question card. Compare with `_ANSWERED` and `_SKIPPED` to see cards left unanswered | ✅ Added |
 | `PILLAR_QUESTION_ANSWERED` | `questions`, `method` (`tap` when a one-question card sent on the tap, `button` for Send answer) | User answers Pillar's follow-up question | ✅ Added |
 | `PILLAR_QUESTION_SKIPPED` | `questions` | User typed a message while a question card was open, so the card closed unanswered | ✅ Added |

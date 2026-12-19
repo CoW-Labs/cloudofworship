@@ -116,6 +116,14 @@ export function joinDictation(typed: string, spoken: string): string {
 export const MAX_PHOTOS = 10
 
 export type PillarPhoto = { mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string }
+/** Object URLs for showing a photo in this window: a small thumbnail and the full page. */
+export type PillarPhotoPreview = { thumb: string; full: string }
+
+/** Frees a preview's object URLs. The thumbnail can be the full image when no thumbnail was made. */
+export function revokePhotoPreview({ thumb, full }: PillarPhotoPreview) {
+  URL.revokeObjectURL(full)
+  if (thumb !== full) URL.revokeObjectURL(thumb)
+}
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"]
 

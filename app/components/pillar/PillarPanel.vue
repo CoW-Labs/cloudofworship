@@ -131,7 +131,28 @@
                       <UIcon name="i-ph-paperclip" class="size-4 shrink-0" aria-hidden="true" />
                       {{ entry.attachments }} pasted {{ entry.attachments === 1 ? "text" : "texts" }}
                     </p>
-                    <p v-if="entry.photos" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments }">
+                    <div
+                      v-if="entry.previews?.length"
+                      class="pillar-sent-photos"
+                      :class="[{ 'mt-2': entry.text || entry.attachments }, entry.previews.length === 1 ? 'pillar-sent-photos-one' : '']"
+                    >
+                      <button
+                        v-for="(photo, photoIndex) in entry.previews.slice(0, SENT_PHOTO_TILES)"
+                        :key="photo.thumb"
+                        type="button"
+                        class="pillar-photo-tile"
+                        :style="{ '--i': photoIndex }"
+                        :data-photo-origin="`${index}:${photoIndex}`"
+                        :aria-label="`View page ${photoIndex + 1} of ${entry.previews.length}`"
+                        @click="viewPhotos(entry.previews, photoIndex, index)"
+                      >
+                        <img :src="photo.thumb" alt="" decoding="async" loading="lazy" draggable="false" />
+                        <span v-if="photoIndex === SENT_PHOTO_TILES - 1 && entry.previews.length > SENT_PHOTO_TILES" class="pillar-photo-more" aria-hidden="true">
+                          +{{ entry.previews.length - SENT_PHOTO_TILES + 1 }}
+                        </span>
+                      </button>
+                    </div>
+                    <p v-else-if="entry.photos" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments }">
                       <UIcon name="i-ph-image" class="size-4 shrink-0" aria-hidden="true" />
                       {{ entry.photos }} {{ entry.photos === 1 ? "photo" : "photos" }} of notes
                     </p>
@@ -267,14 +288,24 @@
                 </button>
               </span>
             </TransitionGroup>
-            <TransitionGroup v-if="photos.length" tag="div" name="pillar-chip" class="flex flex-wrap gap-1.5 px-2 pt-2">
-              <span v-for="(photo, index) in photos" :key="photo.preview" class="pillar-attachment flex items-center gap-1 rounded-full pl-1 text-xs">
-                <img :src="photo.preview" alt="" class="size-6 rounded-full object-cover" />
-                Page {{ index + 1 }}
-                <button type="button" class="pillar-quiet size-7" :aria-label="'Remove page ' + (index + 1)" @click="removePhoto(index)">
-                  <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
+            <TransitionGroup v-if="photos.length || preparingPhotos" tag="div" name="pillar-chip" class="pillar-composer-photos flex flex-wrap gap-2 px-2 pt-2">
+              <div v-for="(photo, index) in photos" :key="photo.full" class="pillar-composer-photo relative">
+                <button
+                  type="button"
+                  class="pillar-photo-tile"
+                  :data-photo-origin="`composer:${index}`"
+                  :aria-label="`View page ${index + 1}`"
+                  @click="viewPhotos(photos, index, 'composer')"
+                >
+                  <img :src="photo.thumb" alt="" decoding="async" draggable="false" />
                 </button>
-              </span>
+                <button type="button" class="pillar-photo-remove" :aria-label="'Remove page ' + (index + 1)" @click="removePhoto(index)">
+                  <UIcon name="i-ph-x-bold" class="size-3" aria-hidden="true" />
+                </button>
+              </div>
+              <div v-if="preparingPhotos" key="preparing" class="pillar-photo-tile pillar-photo-preparing" role="status" aria-label="Preparing photo">
+                <CowSkeleton variant="block" :count="1" :height="56" />
+              </div>
             </TransitionGroup>
             <div class="relative">
             <textarea
@@ -303,7 +334,7 @@
                   <button
                     type="button"
                     class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
-                    :disabled="!chatId || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
+                    :disabled="(!chatId && !blank) || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
                     aria-label="Add media"
                     title="Add photos or PDFs to turn into slides"
                     @click="onMediaClick"
@@ -316,7 +347,7 @@
                     ref="micButton"
                     type="button"
                     class="pillar-quiet grid size-10 shrink-0 place-items-center rounded-full"
-                    :disabled="!chatId || busy"
+                    :disabled="(!chatId && !blank) || busy"
                     aria-label="Speak to Pillar"
                     :aria-pressed="false"
                     @click="toggleDictation"
@@ -353,6 +384,7 @@
       </div>
     </USlideover>
   </div>
+  <PillarLightbox ref="lightbox" :images="lightboxImages" :origin-of="photoOrigin" />
   <Teleport to="body">
     <Transition name="media-sheet">
       <div v-if="mediaSheetOpen" class="media-sheet-backdrop" @click.self="mediaSheetOpen = false" @keydown.esc="mediaSheetOpen = false">
@@ -377,7 +409,7 @@
 <script setup lang="ts">
 import { useMediaQuery, usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
 import type { Emitter } from "mitt"
-import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from "vue"
+import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import PillarVoiceBar from "./PillarVoiceBar.vue"
@@ -385,7 +417,8 @@ import { squirclePath } from "~/utils/squircle"
 import { useAppStore } from "~/store/app"
 import type { PostHog } from "posthog-js"
 import { preparePillarPhoto } from "~/utils/pillarPhoto"
-import { joinDictation, MAX_PHOTOS, speakableText, splitPaste, type PillarPhoto } from "~/utils/pillar"
+import { joinDictation, MAX_PHOTOS, revokePhotoPreview, speakableText, splitPaste, type PillarPhoto, type PillarPhotoPreview } from "~/utils/pillar"
+import PillarLightbox from "./PillarLightbox.vue"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
 import PillarAvatar from "./PillarAvatar.vue"
@@ -463,7 +496,7 @@ const toggleReadAloud = () => {
   usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
 }
 
-const { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, reset, start, send, answer, apply, resume, dictate } =
+const { chatId, blank, newChat: openBlankChat, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, reset, start, send, answer, apply, resume, dictate } =
   usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
@@ -528,7 +561,41 @@ const greetingMascot = computed(() => reducedMotion.value === "reduce"
   : `${mascot}?open=${greetingCount.value}#${greetingAnimation.value}`)
 const draft = ref("")
 const attachments = ref<string[]>([])
-const photos = ref<(PillarPhoto & { preview: string })[]>([])
+const photos = ref<(PillarPhoto & PillarPhotoPreview)[]>([])
+/** A sent message shows this many tiles; the last one says how many more there are. */
+const SENT_PHOTO_TILES = 4
+
+const lightbox = ref<InstanceType<typeof PillarLightbox>>()
+const lightboxImages = shallowRef<PillarPhotoPreview[]>([])
+let lightboxGroup: number | "composer" = "composer"
+const photoOrigin = (index: number) => {
+  // Hidden photos (behind "+N") fall back to the last tile.
+  const tile = lightboxGroup === "composer" ? index : Math.min(index, SENT_PHOTO_TILES - 1)
+  return document.querySelector<HTMLElement>(`[data-photo-origin="${lightboxGroup}:${tile}"]`)
+}
+const viewPhotos = (images: PillarPhotoPreview[], index: number, group: number | "composer") => {
+  lightboxGroup = group
+  lightboxImages.value = images
+  void lightbox.value?.show(index)
+  usePosthogCapture("PILLAR_PHOTO_VIEWED", { where: group === "composer" ? "composer" : "message", photos: images.length })
+}
+
+// Photos own object URLs. Free them once nothing can show them: removed from the
+// composer, or their message gone because another chat replaced the transcript.
+const sentPreviews = new Set<PillarPhotoPreview>()
+watch(() => entries.value, (current) => {
+  if (!sentPreviews.size) return
+  const kept = new Set(current.flatMap((entry) => (entry.type === "message" && entry.previews) || []))
+  for (const preview of sentPreviews) {
+    if (kept.has(preview)) continue
+    revokePhotoPreview(preview)
+    sentPreviews.delete(preview)
+  }
+})
+onScopeDispose(() => {
+  for (const preview of sentPreviews) revokePhotoPreview(preview)
+  for (const photo of photos.value) revokePhotoPreview(photo)
+})
 // Capture the client here since worker callbacks run outside Vue setup.
 const photoAnalytics = useNuxtApp().$posthog as PostHog | undefined
 const photoInput = ref<HTMLInputElement>()
@@ -569,7 +636,7 @@ let lastScrollTop = 0
 let followFrame = 0
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
 const canSend = computed(
-  () => !!chatId.value && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length)
+  () => (!!chatId.value || blank.value) && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length)
 )
 const waitingForReply = computed(() => {
   const latest = entries.value.at(-1)
@@ -685,13 +752,14 @@ onScopeDispose(() => {
 })
 
 const connect = async () => {
-  if (chatId.value || await start()) await resume()
+  if (chatId.value || blank.value || await start()) await resume()
 }
 
 const clearComposer = () => {
   photoBatch?.abort()
   draft.value = ""
   attachments.value = []
+  for (const photo of photos.value) revokePhotoPreview(photo)
   photos.value = []
   attachNextPaste.value = false
 }
@@ -723,7 +791,7 @@ const whenUsed = (iso: string) => {
 }
 
 const newChat = async () => {
-  if (!await start({ fresh: true })) return
+  if (!openBlankChat()) return
   showHistory.value = false
   usePosthogCapture("PILLAR_NEW_CHAT_STARTED")
   chooseGreeting()
@@ -753,7 +821,7 @@ onScopeDispose(() => {
 })
 
 watch(busy, (working) => {
-  if (!working && open.value && !chatId.value) void connect()
+  if (!working && open.value && !chatId.value && !blank.value) void connect()
 })
 
 watch(scheduleId, () => {
@@ -824,7 +892,10 @@ const onPhotosPicked = async (event: Event) => {
             elapsed_ms: Math.round(performance.now() - started),
           }, { send_instantly: stage === "started" || stage === "decode" || outcome === "timeout" })
         })
-        if (batch.signal.aborted) return
+        if (batch.signal.aborted) {
+          revokePhotoPreview(photo)
+          return
+        }
         photos.value.push(photo)
       } catch (error) {
         if (batch.signal.aborted) return
@@ -842,7 +913,10 @@ const onPhotosPicked = async (event: Event) => {
   }
 }
 
-const removePhoto = (index: number) => photos.value.splice(index, 1)
+const removePhoto = (index: number) => {
+  const [removed] = photos.value.splice(index, 1)
+  if (removed) revokePhotoPreview(removed)
+}
 
 /** Pillar is part of Teams: the same upgrade prompt as the rest of the app. */
 const showUpgrade = () => {
@@ -1014,6 +1088,9 @@ const sendMessage = async () => {
   const text = draft.value.trim()
   const pasted = [...attachments.value]
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
+  // The message takes over the object URLs, so clearing the composer must not free them.
+  const previews = photos.value.map(({ thumb, full }) => ({ thumb, full }))
+  photos.value = []
   const from = flightStart()
   const index = entries.value.length
   if (from) {
@@ -1021,7 +1098,15 @@ const sendMessage = async () => {
     flyingIndex.value = index
   }
   clearComposer()
-  void send(text, pasted, pages)
+  for (const preview of previews) sentPreviews.add(preview)
+  void send(text, pasted, pages, previews).then((sent) => {
+    if (sent) return
+    for (const preview of previews) {
+      if (sentPreviews.delete(preview)) revokePhotoPreview(preview)
+    }
+    // The chat couldn't be created: put the words back so nothing typed is lost.
+    if (!draft.value) draft.value = text
+  })
   await jumpToLatest()
   if (from) flyToBubble(from, index)
 }
@@ -1244,6 +1329,74 @@ const applyChanges = () => {
 .pillar-tools { transition: opacity 160ms ease-out; }
 .pillar-tools.is-hidden { opacity: 0; pointer-events: none; transition-delay: 80ms; }
 .pillar-attachment { background: var(--ds-surface-wash); color: var(--ds-ink-muted); }
+
+/* Photo thumbnails: in the composer, in sent messages, and the doorway to the lightbox. */
+.pillar-photo-tile {
+  position: relative;
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  overflow: hidden;
+  border-radius: var(--ds-radius-tile);
+  background: var(--ds-surface-wash);
+  cursor: zoom-in;
+  contain: strict;
+  transition: transform 160ms cubic-bezier(.2, .7, .2, 1), box-shadow 160ms ease;
+}
+.pillar-photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
+  transition: transform 260ms cubic-bezier(.2, .7, .2, 1);
+}
+.pillar-photo-tile:hover img { transform: scale(1.06); }
+.pillar-photo-tile:active { transform: scale(0.96); }
+.pillar-photo-tile:focus-visible { outline: 2px solid var(--ds-brand); outline-offset: 2px; }
+.pillar-photo-preparing { cursor: default; }
+.pillar-photo-preparing > :deep(*) { margin-top: 0 !important; height: 100% !important; border-radius: inherit; }
+.pillar-photo-remove {
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 9999px;
+  background: var(--ds-ink);
+  color: var(--ds-surface);
+  box-shadow: 0 0 0 2px var(--ds-surface-raised);
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+/* A bigger touch target than it looks. */
+.pillar-photo-remove::after { content: ""; position: absolute; inset: -0.5rem; }
+.pillar-photo-remove:hover { transform: scale(1.1); }
+@media (hover: hover) {
+  .pillar-composer-photo .pillar-photo-remove { opacity: 0; transform: scale(0.8); }
+  .pillar-composer-photo:hover .pillar-photo-remove,
+  .pillar-composer-photo:focus-within .pillar-photo-remove { opacity: 1; transform: scale(1); }
+}
+.pillar-sent-photos {
+  display: grid;
+  grid-template-columns: repeat(2, 5.5rem);
+  gap: 0.25rem;
+  justify-content: end;
+}
+.pillar-sent-photos .pillar-photo-tile { width: 5.5rem; height: 5.5rem; border-radius: 10px; }
+.pillar-sent-photos-one { grid-template-columns: 11.25rem; }
+.pillar-sent-photos-one .pillar-photo-tile { width: 11.25rem; height: 8.5rem; }
+.pillar-photo-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(12 15 25 / 0.55);
+  color: var(--ds-white, #fff);
+  font-size: 1rem;
+  font-weight: 600;
+}
 .pillar-notice { background: var(--ds-coral-wash); color: var(--ds-ink-on-pastel); }
 
 .pillar-panel :deep(button:focus-visible),
@@ -1319,6 +1472,16 @@ const applyChanges = () => {
   .pillar-chip-leave-active { transition: opacity 180ms cubic-bezier(.2, .7, .2, 1), transform 180ms cubic-bezier(.2, .7, .2, 1); }
   .pillar-chip-enter-from,
   .pillar-chip-leave-to { opacity: 0; transform: scale(0.92); }
+  .pillar-chip-move { transition: transform 200ms cubic-bezier(.2, .7, .2, 1); }
+  .pillar-composer-photos .pillar-chip-enter-from { transform: scale(0.6) translateY(6px); }
+  /* Sent thumbnails settle in one after another as the bubble lands. */
+  .pillar-mine .pillar-sent-photos .pillar-photo-tile {
+    animation: pillar-photo-in 360ms cubic-bezier(.2, .7, .2, 1) both;
+    animation-delay: calc(120ms + var(--i, 0) * 50ms);
+  }
+}
+@keyframes pillar-photo-in {
+  from { opacity: 0; transform: scale(0.85); }
 }
 
 @keyframes pillar-focus {
