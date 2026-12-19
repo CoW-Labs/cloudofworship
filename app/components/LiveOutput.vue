@@ -165,6 +165,7 @@
           shortcut="blank-output"
         >
           <CowButton
+            ref="blankButtonRef"
             variant="primary"
             size="2xs"
             class="whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
@@ -176,7 +177,7 @@
             <template #leading>
               <IconWrapper :name="isBlanked ? 'i-ph-eye' : 'i-ph-eye-slash'" size="3.5" />
             </template>
-            {{ isBlanked ? "Blanked" : "Blank" }}
+            <span class="go-live-label min-w-0 overflow-hidden">{{ isBlanked ? "Blanked" : "Blank" }}</span>
           </CowButton>
         </CowTooltip>
 
@@ -1130,6 +1131,8 @@ const isBlanked = computed(
     !currentState.value.liveSlideId &&
     activeSlidesById.value.has(blankedSlideId.value)
 )
+const blankButtonRef = ref<{ $el?: HTMLElement } | null>(null)
+useButtonLabelSwap(isBlanked, () => blankButtonRef.value?.$el)
 const canToggleBlank = computed(
   () => isBlanked.value || !!liveSlide.value || !!liveOverlayList.value.length
 )

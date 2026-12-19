@@ -1,6 +1,7 @@
 <template #default="{ defaultProps }">
-  <div class="flex h-full min-h-0 flex-col">
+  <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
     <div
+      ref="operatorPanels"
       class="flex min-h-0 flex-1 px-4 pb-2 pt-2 short:px-3 short:pb-1 short:pt-1"
     >
       <div
@@ -25,7 +26,7 @@
         <LiveOutput />
       </div>
     </div>
-    <BroadcastStatusBar />
+    <BroadcastStatusBar :operator-panels="operatorPanels" />
   </div>
 </template>
 
@@ -47,6 +48,7 @@ import { until } from "@vueuse/core"
 import { computed, ref } from "vue"
 
 const appStore = useAppStore()
+const operatorPanels = ref<HTMLElement>()
 
 // Resizable panel widths — bounds and defaults track the viewport so the three
 // columns keep their proportions on smaller screens instead of squeezing the

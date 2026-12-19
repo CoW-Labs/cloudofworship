@@ -21,7 +21,7 @@ export const OVERLAY_TYPES: Array<{
 }> = [
   { type: "text", label: "Text", hint: "A name and role, a welcome, a reminder", icon: "i-ph-text-aa" },
   { type: "clock", label: "Clock", hint: "The time, kept current", icon: "i-ph-clock" },
-  { type: "countdown", label: "Countdown", hint: "Counts down to zero", icon: "i-ph-timer" },
+  { type: "countdown", label: "Timer", hint: "Counts down to zero", icon: "i-ph-timer" },
   { type: "logo", label: "Logo", hint: "Your church's logo in a corner", icon: "i-ph-image-square" },
   { type: "alert", label: "Alert", hint: "A scrolling banner", icon: "i-bx-bell" },
 ]

@@ -26,21 +26,38 @@
     >
       <div
         class="icon-ctn relative shrink-0 text-gray-800 dark:text-[#a7afbd] group-hover:text-primary dark:group-hover:text-[#d5dae3] transition-colors"
-        :class="compact ? '' : 'mt-0.5'"
+        :class="{ 'mt-0.5': !compact, 'thin-action-icons': thinIcons }"
       >
-        <UIcon
-          v-if="isFetchingSong"
-          name="i-bx-loader-alt"
-          class="block w-5 h-5 animate-spin text-primary"
-        />
-        <component :is="iconOverride" v-else-if="iconOverride" class="w-5 h-5" />
-        <RecentClockIcon v-else-if="action?.recentSearch" class="w-5 h-5" />
-        <component
-          :is="customIconComponent"
-          v-else-if="customIconComponent"
-          class="w-5 h-5"
-        />
-        <IconWrapper v-else :name="action?.icon" />
+        <div
+          v-for="layer in actionIconLayers"
+          :key="layer"
+          :class="{ 'solid-action-icon text-gray-800 dark:text-inherit': layer === 'hover' }"
+          aria-hidden="true"
+        >
+          <UIcon
+            v-if="isFetchingSong"
+            name="i-bx-loader-alt"
+            class="block w-5 h-5 animate-spin text-primary"
+          />
+          <component :is="iconOverride" v-else-if="iconOverride" class="w-5 h-5" />
+          <RecentClockIcon v-else-if="action?.recentSearch" class="w-5 h-5" />
+          <UIcon
+            v-else-if="thinActionIcon"
+            :name="thinActionIcon"
+            class="block w-5 h-5"
+            dynamic
+          />
+          <component
+            :is="customIconComponent"
+            v-else-if="customIconComponent"
+            class="w-5 h-5"
+          />
+          <IconWrapper
+            v-else
+            :name="action?.icon"
+            :size="thinIcons ? '5' : undefined"
+          />
+        </div>
         <IconWrapper
           v-if="showTeamsBadge"
           name="i-bxs-award"
@@ -174,6 +191,7 @@ const props = withDefaults(defineProps<{
   action: QuickAction
   actionSuffix?: String
   compact?: boolean
+  thinIcons?: boolean
   // Sit the actions on the card's bottom edge instead of its middle.
   actionsBottom?: boolean
   showSubtext?: boolean
@@ -225,6 +243,50 @@ const actionIconComponentMap: Record<string, Component> = {
   "open-settings": SettingsIcon,
 }
 
+// Phosphor Light matches Display Bible's stroke-to-viewBox ratio.
+const thinActionIcons: Record<string, string> = {
+  "i-bx-clock": "i-ph-clock-light",
+  "i-ph-coffee": "i-ph-coffee-light",
+  "i-bx-video": "i-ph-video-camera-light",
+  "i-bx-trash": "i-ph-trash-light",
+  "i-bx-moon": "i-ph-moon-light",
+  "i-bx-user-plus": "i-ph-user-plus-light",
+  "i-bxs-keyboard": "i-ph-keyboard-light",
+  "i-bx-checkbox-multiple": "i-ph-checks-light",
+  "i-bx-log-out": "i-ph-sign-out-light",
+  "i-ph-presentation-chart-slash": "i-ph-x-square-light",
+  "i-ph-picture-in-picture": "i-ph-picture-in-picture-light",
+  "i-ph-stack": "i-ph-stack-light",
+  "i-ph-file-zip": "i-ph-file-zip-light",
+  "i-ph-presentation-chart": "i-ph-presentation-chart-light",
+  "i-ph-monitor-play": "i-ph-monitor-play-light",
+  "i-ph-timer": "i-ph-timer-light",
+  "i-ph-x-circle": "i-ph-x-circle-light",
+  "i-ph-play-circle": "i-ph-play-circle-light",
+  "i-ph-pause-circle": "i-ph-pause-circle-light",
+  "i-ph-arrow-counter-clockwise": "i-ph-arrow-counter-clockwise-light",
+  "i-ph-arrow-circle-up": "i-ph-arrow-circle-up-light",
+  "i-ph-arrows-clockwise": "i-ph-arrows-clockwise-light",
+  "i-ph-cloud-arrow-up": "i-ph-cloud-arrow-up-light",
+  "i-ph-newspaper": "i-ph-newspaper-light",
+  "i-ph-users-three": "i-ph-users-three-light",
+  "i-ph-rocket-launch": "i-ph-rocket-launch-light",
+  "i-ph-user-circle": "i-ph-user-circle-light",
+  "i-ph-monitor": "i-ph-monitor-light",
+  "i-ph-book-open": "i-ph-book-open-light",
+  "i-ph-camera": "i-ph-camera-light",
+  "i-ph-layout": "i-ph-layout-light",
+  "i-ph-image": "i-ph-image-light",
+  "i-ph-hard-drive": "i-ph-hard-drive-light",
+  "i-ph-credit-card": "i-ph-credit-card-light",
+  "i-ph-square-half": "i-ph-square-half-light",
+  "i-ph-dots-three-circle": "i-ph-dots-three-circle-light",
+}
+
+const thinActionIcon = computed(() =>
+  props.thinIcons ? thinActionIcons[props.action?.icon ?? ""] : undefined
+)
+
 // A picked song spins in place of its icon until it lands on the schedule
 // (PreviewContent marks it pending for the whole pick, claim included).
 const isFetchingSong = computed(
@@ -248,6 +310,12 @@ const hasSongTranslation = computed(() => {
   const song = props.action?.songData
   return !!(getSongTranslation(song) || song?.translationLanguages?.length)
 })
+
+const actionIconLayers = computed(() =>
+  props.thinIcons && !isFetchingSong.value && !props.iconOverride
+    ? ["base", "hover"]
+    : ["base"]
+)
 
 const customIconComponent = computed(
   () => actionIconComponentMap[props.action?.action || ""] || null
@@ -586,6 +654,44 @@ const runAction = () => {
 </script>
 
 <style scoped>
+/* Match Display Bible's stroke across both custom SVG viewBox sizes. */
+.thin-action-icons :deep(svg[viewBox="0 0 24 24"] [stroke-width]) {
+  stroke-width: 1.125;
+}
+
+.thin-action-icons :deep(svg[viewBox="0 0 32 32"] [stroke-width]) {
+  stroke-width: 1.5;
+}
+
+/* Layer the same glyph in its original slot and animate only opacity. */
+.solid-action-icon {
+  display: none;
+}
+
+@media (hover: hover) {
+  .solid-action-icon {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    /* Filter the rendered glyph so Iconify's mask does not clip the effect. */
+    clip-path: inset(0);
+    filter: drop-shadow(0 0 0.55px currentColor)
+      drop-shadow(0 0 0.55px currentColor);
+  }
+
+  .action-card:hover .solid-action-icon {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .solid-action-icon {
+    transition: opacity 120ms ease-out;
+  }
+}
+
 .preview-fade-enter-active,
 .preview-fade-leave-active {
   transition: opacity 0.12s ease;

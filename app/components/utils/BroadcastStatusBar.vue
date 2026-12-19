@@ -1,5 +1,11 @@
 <template>
-  <Transition name="broadcast-bar" :css="!settings.reduceEffects">
+  <Transition
+    :css="false"
+    @before-enter="floatBar"
+    @enter="enterBar"
+    @leave="leaveBar"
+    @enter-cancelled="resetMotion"
+  >
     <div
       v-if="showStream || showNdi"
       class="flex shrink-0 items-center gap-4 border-t border-gray-200 bg-white px-4 py-2 text-xs [--bar-bg:#ffffff] dark:border-white/10 dark:bg-[#131a27] dark:[--bar-bg:#131a27]"
@@ -163,6 +169,8 @@
 import { useAudioMixer } from "~/composables/useAudioMixer"
 import useScrollEdgeFade from "~/composables/useScrollEdgeFade"
 
+const props = defineProps<{ operatorPanels?: HTMLElement }>()
+
 const { isTauri } = useTauri()
 const { settings } = usePerformanceSettings()
 const { isStreaming, isRecording, isRecordOnly, stats: streamStats, status: streamStatus } = useStreamOutput()
@@ -307,6 +315,61 @@ const explain = computed(() => {
   }
 })
 
+const canAnimate = () =>
+  !settings.value.reduceEffects &&
+  !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+  Boolean(props.operatorPanels?.animate)
+
+let animations: Animation[] = []
+const resetMotion = () => {
+  animations.forEach(animation => animation.cancel())
+  animations = []
+}
+const floatBar = (element: Element) => {
+  resetMotion()
+  element.removeAttribute("inert")
+  element.classList.toggle("broadcast-bar-floating", canAnimate())
+}
+
+const animateBar = async (element: Element, entering: boolean, done: () => void) => {
+  const panels = props.operatorPanels
+  if (!panels || !canAnimate()) {
+    element.classList.remove("broadcast-bar-floating")
+    done()
+    return
+  }
+
+  const bar = element as HTMLElement
+  const height = bar.offsetHeight
+  const translate = (distance: number) => ({ transform: `translateY(${distance}px)` })
+  const bandMotion = [{ ...translate(height), opacity: 0 }, { ...translate(0), opacity: 1 }]
+  const panelMotion = [translate(0), translate(-height)]
+  // On leave, release the bar's space before the first frame. On enter, let
+  // the full-height panels slide up before reserving the bar's space once.
+  bar.classList.add("broadcast-bar-floating")
+  if (!entering) bar.inert = true
+  const timing = { duration: 200, easing: "cubic-bezier(.2,.7,.2,1)", fill: "both" as const }
+  const playing = [
+    bar.animate(entering ? bandMotion : bandMotion.reverse(), timing),
+    panels.animate(entering ? panelMotion : panelMotion.reverse(), timing),
+  ]
+  animations = playing
+  await Promise.allSettled(playing.map(animation => animation.finished))
+  if (animations !== playing) return
+  if (entering) bar.classList.remove("broadcast-bar-floating")
+  done()
+  resetMotion()
+}
+
+const enterBar = (element: Element, done: () => void) => {
+  void animateBar(element, true, done)
+}
+const leaveBar = (element: Element, done: () => void) => {
+  resetMotion()
+  void animateBar(element, false, done)
+}
+onBeforeUnmount(resetMotion)
+
 const formatKbps = (kbps: number) =>
   kbps >= 1000 ? `${(kbps / 1000).toFixed(1)} Mbps` : `${kbps} kbps`
 
@@ -319,30 +382,9 @@ const kbpsParts = (kbps: number) =>
 </script>
 
 <style scoped>
-/* Slides up from the bottom edge. Only transform and opacity move, so the
-   browser animates it on the GPU and never re-lays-out the three panels per
-   frame. With Reduce effects on, the script turns the classes off; with the
-   system's reduced-motion setting, the media query below does. */
-.broadcast-bar-enter-active {
-  transition:
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms ease-out;
-}
-.broadcast-bar-leave-active {
-  transition:
-    transform 160ms ease-in,
-    opacity 120ms ease-in;
-}
-.broadcast-bar-enter-from,
-.broadcast-bar-leave-to {
-  transform: translateY(100%);
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .broadcast-bar-enter-active,
-  .broadcast-bar-leave-active {
-    transition: none;
-  }
+.broadcast-bar-floating {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
 }
 </style>
