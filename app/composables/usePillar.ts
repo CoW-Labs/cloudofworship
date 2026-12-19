@@ -1,5 +1,5 @@
 import type { Emitter } from "mitt"
-import { computed, onScopeDispose, ref, type Ref } from "vue"
+import { computed, markRaw, onScopeDispose, ref, type Ref } from "vue"
 import { useAppStore } from "~/store/app"
 import {
   completeWhenSaved,
@@ -19,6 +19,7 @@ import {
   actionsOf,
   type PillarEvent,
   type PillarPhoto,
+  type PillarPhotoPreview,
   type PillarPreview,
   type PillarQuestion,
 } from "~/utils/pillar"
@@ -41,7 +42,11 @@ type PillarAsk = { askId: string; questions: PillarQuestion[] }
 export type PillarChatSummary = { id: string; title: string; updatedAt: string }
 
 export type PillarChatEntry =
-  | { type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean }
+  | {
+    type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean
+    /** Photos sent from this window, for thumbnails. Never sent to the API, so a reloaded chat shows only the count. */
+    previews?: PillarPhotoPreview[]
+  }
   | { type: "activity"; steps: string[] }
   | { type: "ask"; ask: PillarAsk }
   | { type: "preview"; preview: PillarPreview; applied?: boolean }
@@ -109,6 +114,11 @@ export const usePillar = (
   const notice = ref<string | null>(null)
   /** Pillar refused because the church's plan doesn't include it: the panel offers the upgrade. */
   const needsUpgrade = ref(false)
+  /**
+   * A New chat the person has opened but not written in yet. It exists only in the panel: the chat is created on the
+   * server when the first message is sent, so New chat is instant and an unused one leaves nothing behind.
+   */
+  const blank = ref(false)
   let startRequest: AbortController | undefined
   let streamRequest: AbortController | undefined
 
@@ -224,6 +234,7 @@ export const usePillar = (
       // A chat at its length limit can be read, but a new message would only be refused: start a fresh one instead.
       if (skipFull && body.full) return false
       chatId.value = id
+      blank.value = false
       entries.value = body.entries
       ask.value = body.ask ?? null
       preview.value = null
@@ -262,6 +273,7 @@ export const usePillar = (
     starting.value = false
     streaming.value = false
     chatId.value = null
+    blank.value = false
     entries.value = []
     ask.value = null
     preview.value = null
@@ -269,6 +281,21 @@ export const usePillar = (
     notice.value = null
   }
   onScopeDispose(reset)
+
+  /** Opens an empty chat at once, with no call to the server; the chat is created by the first message. */
+  const newChat = () => {
+    if (busy.value || starting.value || !scheduleId.value) return false
+    startRequest?.abort()
+    startRequest = undefined
+    chatId.value = null
+    blank.value = true
+    entries.value = []
+    ask.value = null
+    preview.value = null
+    notice.value = null
+    needsUpgrade.value = false
+    return true
+  }
 
   let restoring: Promise<boolean> | undefined
 
@@ -298,7 +325,7 @@ export const usePillar = (
    * Gets a chat on the schedule that's open: the latest earlier one with room left, so a reload or a closed panel
    * picks up where the person was, or a new one. `fresh` skips the earlier chats, for the New chat button.
    */
-  const start = async ({ fresh = false }: { fresh?: boolean } = {}) => {
+  const start = async ({ fresh = blank.value, keepEntries = false }: { fresh?: boolean; keepEntries?: boolean } = {}) => {
     const activeSchedule = scheduleId.value
     if (!fresh && chatId.value) return true
     const pending = !fresh && restoring
@@ -328,8 +355,9 @@ export const usePillar = (
         return false
       }
       chatId.value = body.chatId
+      blank.value = false
       needsUpgrade.value = false
-      entries.value = []
+      if (!keepEntries) entries.value = []
       ask.value = null
       preview.value = null
       return true
@@ -397,14 +425,24 @@ export const usePillar = (
   }
 
   /** Sends a typed message, with any pasted text as attachments and any photos of notes. */
-  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = []) => {
-    if (!chatId.value || busy.value || starting.value) return
-    entries.value.push({ type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined })
+  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[]) => {
+    if (busy.value || starting.value || (!chatId.value && !blank.value)) return false
+    const message: PillarChatEntry = {
+      type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined,
+      previews: previews?.length ? markRaw(previews) : undefined,
+    }
+    // The message shows at once; a New chat that hasn't been created yet is created now, behind it.
+    entries.value.push(message)
+    if (!chatId.value && !(await start({ fresh: true, keepEntries: true }))) {
+      entries.value = entries.value.filter((entry) => entry !== message)
+      return false
+    }
     usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
     // Typing instead of tapping answers the question in words; the card closes.
     if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
     await addToSchedule(await stream({ text, attachments, ...liveSlide(), ...(photos.length ? { images: photos } : {}) }))
+    return true
   }
 
   /** The slide on the projector now, so Pillar asks before changing what the congregation is looking at. */
@@ -574,5 +612,5 @@ export const usePillar = (
     return String(json.text ?? "")
   }
 
-  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, restore, reset, start, send, answer, apply, resume, dictate }
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, restore, reset, newChat, blank, start, send, answer, apply, resume, dictate }
 }

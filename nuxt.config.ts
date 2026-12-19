@@ -185,6 +185,8 @@ export default defineNuxtConfig({
       charset: "utf-8",
       htmlAttrs: {
         lang: "en",
+        // Both startup screens read this from the initial HTML.
+        "data-splash-theme": "christmas",
       },
       // `viewport-fit=cover` is what makes `env(safe-area-inset-*)` resolve to
       // anything other than 0. Every surface that sits against a screen edge

@@ -283,6 +283,10 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
 | `ADVERT_MODAL_OPENED` | `advertId`, `targeted` | Advertisement displayed; `targeted` is false for the fallback advert | ✅ Exists |
+| `PROMO_BANNER_SHOWN` | `promoId`, `targeted` | Promo becomes visible in the banner slot | ✅ Exists |
+| `PROMO_BANNER_CLICKED` | `promoId`, `targeted`, `actionType` | Promo button is pressed | ✅ Exists |
+| `PROMO_BANNER_DISMISSED` | `promoId`, `targeted` | Promo is dismissed on this device | ✅ Exists |
+| `SUBSCRIPTION_EXPIRY_BANNER_DISMISSED` | `daysLeft` | Renewal reminder is dismissed | ✅ Exists |
 | `ADVERT_CLICKED` | `advertId`, `targeted` | User clicks ad | ✅ Exists |
 | `LYRICS_EDITOR_OPENED` | `songId` | User opens lyrics editor | ⚠️ Missing |
 | `LYRICS_EDITED` | `songId` | User modifies song lyrics | ⚠️ Missing |
@@ -318,6 +322,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_CHAT_RESUMED` | `messages`, `askWaiting` | Pillar opens on the latest earlier chat for the schedule (after a reload or a closed panel) instead of an empty one. `askWaiting` is true when a question was still unanswered | ✅ Added |
 | `PILLAR_MEDIA_SHEET_OPENED` | - | On a touch device, user taps Media and the camera or gallery sheet opens | ✅ Added |
 | `PILLAR_MEDIA_SOURCE_SELECTED` | `source` (`camera`, `gallery`) | User picks where to add media from in that sheet | ✅ Added |
+| `PILLAR_PHOTO_VIEWED` | `where` (`composer`, `message`), `photos` | User taps a photo thumbnail in the text box or in a sent message and it opens full size. `photos` is how many photos are in that set | ✅ Added |
 | `PILLAR_HISTORY_OPENED` | - | User opens the Earlier chats list | ✅ Added |
 | `PILLAR_CHAT_OPENED` | `messages` | User picks an earlier chat from the list | ✅ Added |
 | `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |

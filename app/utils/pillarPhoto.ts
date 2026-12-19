@@ -1,4 +1,4 @@
-import { prepareImage, type PhotoStage } from "../workers/pillarImage"
+import { prepareImage, type PhotoStage, type PreparedImage } from "../workers/pillarImage"
 import { photoFromDataUrl } from "./pillar"
 
 type Stage = "started" | PhotoStage
@@ -21,7 +21,7 @@ export async function preparePillarPhoto(
   }
   try {
     progress("started")
-    const preview = await new Promise<string>((resolve, reject) => {
+    const prepared = await new Promise<PreparedImage>((resolve, reject) => {
       cancel = () => reject(new DOMException("Cancelled", "AbortError"))
       if (signal.aborted) return cancel()
       signal.addEventListener("abort", cancel, { once: true })
@@ -34,15 +34,18 @@ export async function preparePillarPhoto(
       worker.onerror = worker.onmessageerror = () => reject(new Error("Photo worker failed"))
       worker.onmessage = ({ data }) => {
         if (data.stage) progress(data.stage)
-        else if (data.preview) resolve(data.preview)
+        else if (data.prepared) resolve(data.prepared)
         else reject(new Error("Photo processing failed"))
       }
       worker.postMessage(file)
     })
-    const photo = photoFromDataUrl(preview)
+    const photo = photoFromDataUrl(prepared.preview)
     if (!photo) throw new Error("Invalid preview")
     report(stage, "completed")
-    return { ...photo, preview }
+    // Object URLs keep megabyte-long data URLs out of the DOM. The caller revokes them.
+    const full = URL.createObjectURL(prepared.full)
+    const thumb = prepared.thumb ? URL.createObjectURL(prepared.thumb) : full
+    return { ...photo, full, thumb }
   } catch (error) {
     report(stage, signal.aborted ? "cancelled" : error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "failed")
     throw error

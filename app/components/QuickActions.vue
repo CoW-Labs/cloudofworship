@@ -146,6 +146,7 @@
           :key="getActionKey(action)"
           :action="action"
           compact
+          thin-icons
           :highlight-query="searchInput"
           :data-action-index="index"
           :active="hasInteracted && index === focusedActionIndex"
@@ -218,6 +219,7 @@
                 action?.bibleChapterAndVerse || bibleChapterAndVerse,
             }"
             compact
+            thin-icons
             :show-subtext="
               !!action.desc &&
               (action.type === slideTypes.song ||

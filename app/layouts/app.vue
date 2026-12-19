@@ -14,12 +14,9 @@
     <div v-show="!mobileChromeHidden" class="contents">
       <Navbar :app-version="appVersion" :online="isAppOnline" />
     </div>
-    <SubscriptionExpiryBanner />
-    <!-- The page fills whatever the navbar and banner leave behind, so nothing
-         below them is ever pushed off the bottom of the window. -->
-    <div class="app-page min-h-0 flex-1 overflow-hidden">
+    <TopBanner :hidden="mobileChromeHidden">
       <slot />
-    </div>
+    </TopBanner>
     <FullScreenLoader v-if="fullScreenLoading" />
     <ClientOnly>
       <Transition name="fade-sm">
@@ -86,6 +83,7 @@
 import { desktopLiveWindowBounds } from "~/utils/desktopLiveWindowBounds"
 import { publicStylesheet } from "~/utils/publicStylesheet"
 import posthog from "posthog-js"
+import { isNewCampaignAccount } from "~/utils/campaignEligibility"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import type { Church } from "~/store/auth"
@@ -111,20 +109,13 @@ import { onSocketConnected } from "~/composables/useSocketIO"
 import { cloneDurableSlide } from "~/utils/durableSlide"
 import { stageTimerReading } from "~/utils/stageTimer"
 
-const { isEnabled: showChristmasSplash, isLoading: loadingChristmasFlag } =
-  useFeatureFlags("christmas-splash")
-
-// Display windows can use an enabled evaluation for up to an hour.
-watch([showChristmasSplash, loadingChristmasFlag], ([enabled, loading]) => {
-  if (loading) return
-  try {
-    if (enabled) {
-      localStorage.setItem("cow:christmas-splash", String(Date.now() + 60 * 60 * 1000))
-    } else {
-      localStorage.removeItem("cow:christmas-splash")
-    }
-  } catch {}
-}, { immediate: true })
+// Shown through 31 December, the church's local time. Keep in step with the
+// same date in app/spa-loading-template.html. Remove both, and the attribute
+// in nuxt.config.ts, in January.
+const CHRISTMAS_SPLASH_ENDS = new Date(2027, 0, 1).getTime()
+const showChristmasSplash =
+  document.documentElement.getAttribute("data-splash-theme") === "christmas" &&
+  Date.now() < CHRISTMAS_SPLASH_ENDS
 
 useHead({
   title: "Cloud of Worship",
@@ -807,22 +798,6 @@ const markAdvertAsShown = (id: string) => {
     shownIds.push(id)
     localStorage.setItem(SHOWN_ADVERTS_KEY, JSON.stringify(shownIds))
   }
-}
-
-// Fresh signups are still finding their way around the workspace — an advert
-// modal on top of that is the wrong first impression. They start seeing adverts
-// once the account is past this grace period.
-const NEW_ACCOUNT_ADVERT_GRACE_DAYS = 7
-
-const isNewlySignedUpUser = () => {
-  const createdAt = authStore.user?.createdAt
-  if (!createdAt) return false
-
-  const createdAtMs = new Date(createdAt).getTime()
-  if (Number.isNaN(createdAtMs)) return false
-
-  const graceMs = NEW_ACCOUNT_ADVERT_GRACE_DAYS * 24 * 60 * 60 * 1000
-  return Date.now() - createdAtMs < graceMs
 }
 
 const fetchActiveAdvert = async () => {
@@ -2239,7 +2214,7 @@ onMounted(async () => {
   // gate the loading screen spent a connection on a payload nobody reads yet,
   // so the request now happens only when the modal is about to open.
   setTimeout(async () => {
-    if (!online.value || isNewlySignedUpUser()) return
+    if (!online.value || isNewCampaignAccount(authStore.user?.createdAt)) return
 
     try {
       const advert = await fetchActiveAdvert()

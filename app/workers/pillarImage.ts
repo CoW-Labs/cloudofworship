@@ -2,6 +2,38 @@ import { imageMeta } from "image-meta"
 
 export type PhotoStage = "metadata" | "decode" | "encode" | "preview"
 const maxBytes = 512 * 1024
+// Chat and composer thumbnails are at most ~180px wide; 360px stays sharp on 2x screens
+// while each one decodes to ~0.5 MB instead of ~7 MB for the full page.
+const thumbSide = 360
+
+export type PreparedImage = { preview: string; full: Blob; thumb: Blob | null }
+
+async function encode(canvas: OffscreenCanvas | HTMLCanvasElement, quality: number) {
+  return "convertToBlob" in canvas
+    ? await canvas.convertToBlob({ type: "image/jpeg", quality })
+    : await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", quality))
+}
+
+/** A small copy for thumbnails. A failure here is not worth losing the photo over. */
+async function thumbnail(source: OffscreenCanvas | HTMLCanvasElement) {
+  const scale = Math.min(1, thumbSide / Math.max(source.width, source.height))
+  const width = Math.max(1, Math.round(source.width * scale))
+  const height = Math.max(1, Math.round(source.height * scale))
+  const canvas = typeof OffscreenCanvas !== "undefined"
+    ? new OffscreenCanvas(width, height)
+    : Object.assign(document.createElement("canvas"), { width, height })
+  try {
+    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+    if (!ctx) return null
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(source, 0, 0, width, height)
+    return await encode(canvas, 0.8)
+  } catch {
+    return null
+  } finally {
+    canvas.width = canvas.height = 0
+  }
+}
 
 function fit(width: number, height: number) {
   const scale = Math.min(1, 1600 / Math.max(width, height))
@@ -38,7 +70,7 @@ async function resizeOptions(file: File): Promise<ImageBitmapOptions> {
   return {}
 }
 
-export async function prepareImage(file: File, progress: (stage: PhotoStage) => void) {
+export async function prepareImage(file: File, progress: (stage: PhotoStage) => void): Promise<PreparedImage> {
   progress("metadata")
   const options = await resizeOptions(file)
   progress("decode")
@@ -59,17 +91,19 @@ export async function prepareImage(file: File, progress: (stage: PhotoStage) => 
     }
     progress("encode")
     for (const quality of [0.9, 0.78, 0.62, 0.45, 0.3, 0.15]) {
-      const blob = "convertToBlob" in canvas
-        ? await canvas.convertToBlob({ type: "image/jpeg", quality })
-        : await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", quality))
+      const blob = await encode(canvas, quality)
       if (!blob || blob.size > maxBytes) continue
       progress("preview")
-      return await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result))
-        reader.onerror = reader.onabort = () => reject(new Error("Preview failed"))
-        reader.readAsDataURL(blob)
-      })
+      const [preview, thumb] = await Promise.all([
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result))
+          reader.onerror = reader.onabort = () => reject(new Error("Preview failed"))
+          reader.readAsDataURL(blob)
+        }),
+        thumbnail(canvas),
+      ])
+      return { preview, full: blob, thumb }
     }
     throw new Error("Photo too large")
   } finally {

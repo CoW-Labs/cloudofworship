@@ -235,6 +235,11 @@ const openQuickAction = (action: string, payload?: unknown) => {
   else nextTick(() => emitter.emit(action, payload))
 }
 
+const openRequestedQuickAction = ({ action, payload }: { action: string; payload?: unknown }) =>
+  openQuickAction(action, payload)
+emitter.on(appWideActions.openQuickActionPanel, openRequestedQuickAction)
+onBeforeUnmount(() => emitter.off(appWideActions.openQuickActionPanel, openRequestedQuickAction))
+
 // "Edit song in library" on a song (or song-setlist) slide opens the library's
 // add-song form, which lives inside QuickActions. On this route QuickActions
 // only exists while its tab is open, so the slide menu was emitting into

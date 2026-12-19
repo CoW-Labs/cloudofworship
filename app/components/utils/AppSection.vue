@@ -4,6 +4,7 @@
   >
     <div
       v-if="heading || subHeading"
+      ref="header"
       class="heading flex items-center justify-between px-4 py-3 shrink-0 short:px-3 short:py-2"
       :class="headingStyles"
     >
@@ -51,6 +52,7 @@
         <div
           class="action-inner"
           v-for="secondaryButton in secondaryButtons"
+          :key="secondaryButton.action"
           :data-tour="
             secondaryButton.action === appWideActions.goLive
               ? 'go-live'
@@ -82,14 +84,14 @@
             <CowButton
               :variant="getCowButtonVariant(secondaryButton.variant)"
               size="2xs"
-              class="whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
+              class="go-live-button whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
               @click.stop="useGlobalEmit(appWideActions.closeLiveWindow)"
             >
               <GoLiveIcon
                 v-if="secondaryButton.svgIcon === 'GoLiveIcon'"
-                class="w-3.5 h-3.5"
+                class="w-3.5 h-3.5 shrink-0"
               />
-              End Live Session
+              <span class="go-live-label min-w-0 overflow-hidden">End Live Session</span>
             </CowButton>
           </div>
 
@@ -124,7 +126,7 @@
             <CowButton
               :variant="getCowButtonVariant(secondaryButton.variant)"
               size="2xs"
-              class="whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
+              class="go-live-button whitespace-nowrap !px-3 !py-1.5 text-xs gap-1.5"
               @click.stop="
                 secondaryButton.action !== appWideActions.goLive
                   ? useGlobalEmit(secondaryButton.action)
@@ -133,14 +135,14 @@
             >
               <GoLiveIcon
                 v-if="secondaryButton.svgIcon === 'GoLiveIcon'"
-                class="w-3.5 h-3.5"
+                class="w-3.5 h-3.5 shrink-0"
               />
               <IconWrapper
                 v-else-if="secondaryButton.icon"
                 :name="secondaryButton.icon"
-                class="w-3.5 h-3.5"
+                class="w-3.5 h-3.5 shrink-0"
               />
-              {{ secondaryButton.label }}
+              <span class="go-live-label min-w-0 overflow-hidden">{{ secondaryButton.label }}</span>
             </CowButton>
             <template #panel>
               <div
@@ -234,6 +236,10 @@ const props = defineProps({
 const appStore = useAppStore()
 const { currentState } = storeToRefs(appStore)
 const secondaryActionPopoverOpen = ref(false)
+
+const header = ref<HTMLElement>()
+const goLiveButton = () => header.value?.querySelector<HTMLElement>(".go-live-button")
+useButtonLabelSwap(() => props.isLiveWindowActive, goLiveButton)
 
 // Shared with the live-output panel's own menu, so the two entry points cannot
 // disagree about the URL or the Teams gate.
@@ -350,4 +356,9 @@ const getCowButtonVariant = (variant?: string): CowButtonVariant => {
 
 </script>
 
-<style scoped></style>
+<style scoped>
+/* Keep intrinsic width changes from propagating to the operator panels. */
+.heading:has(.go-live-button) {
+  contain: inline-size;
+}
+</style>
