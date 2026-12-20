@@ -50,6 +50,9 @@
 
     <!-- CHURCH -->
     <ProfileChurchSection />
+
+    <!-- ABOUT YOU + ABOUT YOUR CHURCH (optional extras) -->
+    <ProfileAboutSection />
   </div>
 </template>
 

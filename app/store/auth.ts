@@ -23,6 +23,9 @@ export interface User {
   // How the account was created. Google accounts have no password of their own
   // and their email is owned by Google.
   signupMethod?: 'standard' | 'google'
+  // What this person does at church. See app/utils/profileOptions.ts;
+  // "undisclosed" means "Prefer not to say".
+  roleInChurch?: string
   // True when the user's church worships on Saturday (Adventist, Seventh Day
   // Baptist). Set by the API from the church name.
   isSaturdayChurch?: boolean
@@ -47,6 +50,12 @@ export interface Church {
   branch?: string
   isNotAChurch?: boolean
   howYouFoundUs?: string
+  // Extended profile, all optional ("undisclosed" = "Prefer not to say").
+  country?: string
+  sizeBand?: string
+  denomination?: string
+  teamSize?: string
+  gear?: string[]
   createdAt: string
   updatedAt: string
   userIds?: string[]
@@ -135,7 +144,7 @@ export const useAuthStore = defineStore('auth', {
       this.token = null
 
       if (!isTauri) {
-        const cookie = useCookie('token')
+        const cookie = useBrowserAuthCookie()
         cookie.value = undefined
       }
 
