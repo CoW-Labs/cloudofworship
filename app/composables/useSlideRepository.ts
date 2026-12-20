@@ -37,6 +37,14 @@ export type ScheduleVerification = {
   mismatchedIds: string[]
 }
 
+export type GuestSlideConfirmation = {
+  id: string
+  localRevision: number
+  serverId: string
+  serverRev: number
+  replayed: boolean
+}
+
 export interface SlideRepository {
   getSlide(scheduleId: string, slideId: string): Promise<Slide | undefined>
   getStoredSlide(
@@ -60,6 +68,11 @@ export interface SlideRepository {
   ): Promise<void>
   putSlide(slide: Slide, options?: SlideWriteOptions): Promise<void>
   putSlides(slides: readonly Slide[], options?: SlideWriteOptions): Promise<void>
+  confirmGuestSlides(
+    scheduleId: string,
+    confirmations: readonly GuestSlideConfirmation[],
+    owner: { churchId: string; userId: string; name: string }
+  ): Promise<string[]>
   replacePendingSlide(
     slide: Slide,
     expectedLocalRevision: number
@@ -74,7 +87,7 @@ export interface SlideRepository {
     scheduleId: string,
     slideIds: readonly string[]
   ): Promise<void>
-  clearAllSlides(): Promise<void>
+  clearAllSlides(keepScheduleIds?: ReadonlySet<string>): Promise<void>
   verifySchedule(
     scheduleId: string,
     expectedSlides: readonly Slide[]
@@ -252,6 +265,55 @@ export const createSlideRepository = (
       await putPreparedSlides(await prepareSlides(slides), options)
     },
 
+    async confirmGuestSlides(scheduleId, confirmations, owner) {
+      const slides = db().slides
+      return db().transaction("rw", slides, async () => {
+        const keys = confirmations.map(({ id }) => [scheduleId, id] as [string, string])
+        const existing = await slides.bulkGet(keys)
+        const removed: string[] = []
+        const updates: StoredSlideRecord[] = []
+        const now = new Date().toISOString()
+        for (const [index, confirmation] of confirmations.entries()) {
+          const current = existing[index]
+          if (!current || current.deletedAt) {
+            removed.push(confirmation.serverId)
+            continue
+          }
+          if (current.serverId) continue
+
+          // Keep edits made while the POST was in flight. A duplicate response
+          // can also refer to an earlier local draft, so replay the current copy.
+          const needsSave = confirmation.replayed || current.localRevision !== confirmation.localRevision
+          const slide = {
+            ...current.slide,
+            _id: confirmation.serverId,
+            rev: confirmation.serverRev,
+            churchId: owner.churchId,
+            userId: owner.userId,
+          }
+          if (slide.pendingUpload) {
+            slide.pendingUpload = {
+              ...slide.pendingUpload,
+              state: "device-only",
+              ownerId: owner.userId,
+              ownerName: owner.name,
+            }
+          }
+          updates.push({
+            ...current,
+            slide,
+            serverId: confirmation.serverId,
+            localRevision: current.localRevision + 1,
+            storedAt: now,
+            syncState: needsSave ? "pending" : "synced",
+            resyncRequestedAt: needsSave ? now : null,
+          })
+        }
+        if (updates.length) await slides.bulkPut(updates)
+        return removed
+      })
+    },
+
     async replacePendingSlide(slide, expectedLocalRevision) {
       if (!isValidSlide(slide)) return false
       return await putPreparedSlides(
@@ -346,14 +408,18 @@ export const createSlideRepository = (
       )
     },
 
-    async clearAllSlides() {
+    async clearAllSlides(keepScheduleIds) {
       await db().transaction(
         "rw",
         db().slides,
         db().slideOutbox,
         db().liveProjection,
         async () => {
-          await db().slides.clear()
+          if (keepScheduleIds?.size) {
+            await db().slides.filter(({ scheduleId }) => !keepScheduleIds.has(scheduleId)).delete()
+          } else {
+            await db().slides.clear()
+          }
           await db().slideOutbox.clear()
           await db().liveProjection.clear()
         }

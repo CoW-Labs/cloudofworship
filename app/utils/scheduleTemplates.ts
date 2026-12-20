@@ -364,3 +364,49 @@ export const scheduleTemplates: ScheduleTemplate[] = [
     ],
   },
 ]
+
+/**
+ * The first schedule a guest sees (see useGuestMode): short enough to read at
+ * a glance, with one of each kind of slide that works without an account.
+ */
+const guestStarterVerseRef = bibleRef("John", 3, 16)
+
+export const guestStarterTemplate: ScheduleTemplate = {
+  key: "guest-starter",
+  label: "Sunday Service",
+  description: "An interlude, a welcome, a verse, a countdown and your camera",
+  mood: "Everyday",
+  image: "",
+  showcase: true,
+  slides: [
+    {
+      type: "interlude",
+      heading: "Welcome home",
+      subtitle: "We'll begin shortly",
+      variant: "gathering",
+    },
+    {
+      type: "text",
+      heading: "Welcome",
+      subtitle: "We're glad you're here. Let's worship together.",
+      look: "welcome",
+    },
+    {
+      type: "bible",
+      ref: guestStarterVerseRef,
+      look: "glow-verse",
+      scripture: {
+        label: "John 3:16",
+        labelShortFormat: guestStarterVerseRef,
+        version: "KJV",
+        content: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.",
+      },
+    },
+    { type: "countdown", time: "00:05:00", label: "Service starts in" },
+    {
+      type: "camera-pair",
+      layout: "caption",
+      with: { type: "text", heading: "Pastor's name", subtitle: "Today's message", look: "name-bar" },
+    },
+  ],
+}

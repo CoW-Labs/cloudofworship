@@ -145,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import { storeToRefs } from "pinia"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import type { Schedule, ScheduleTemplate } from "~/types"
@@ -254,12 +255,19 @@ const createScheduleOnline = async (schedule: Schedule) => {
 // switch), which must be resolved while the Nuxt context is guaranteed, not
 // from inside a click handler.
 const { isFreePlan, isPaywallEnabled } = useSubscription()
+const { isGuest } = useGuestMode()
 
 const isScheduleLimitReached = (): boolean => {
   // isPaywallEnabled is the app-wide kill switch, served by our own API and
   // defaulting to on — the schedule cap is not in ACTION_TIER_MAP, so unlike
   // the action gates it has to consult it directly.
   const scheduleCount = appStore.currentState.schedules.length
+
+  // A guest keeps two services on the device; more is a reason to sign up.
+  if (isGuest.value && scheduleCount >= GUEST_SCHEDULE_LIMIT) {
+    useGlobalEmit(appWideActions.showGuestSignup, { reason: "more-schedules" })
+    return true
+  }
 
   if (isFreePlan.value && scheduleCount >= 5 && isPaywallEnabled.value) {
     useGlobalEmit("show-upgrade-modal")

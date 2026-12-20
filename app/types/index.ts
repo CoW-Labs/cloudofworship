@@ -306,13 +306,15 @@ export interface Template {
  */
 export type ScheduleTemplateSeed =
   | { type: 'text'; heading?: string; subtitle?: string; body?: string; look?: string }
-  | { type: 'bible'; ref: string; look?: string } // numeric "book:chapter:verse" label, e.g. "43:3:16-17"
+  | { type: 'bible'; ref: string; look?: string; scripture?: Scripture }
   | { type: 'hymn'; number: string; look?: string }
   | { type: 'song'; song: Song; look?: string }
   | { type: 'song-setlist'; songs: Song[]; look?: string }
   | { type: 'countdown'; time: string; label: string } // "HH:MM:SS", e.g. "00:05:00"
   | { type: 'media'; mediaType: 'image' | 'youtube'; url: string; name?: string }
   | { type: 'interlude'; heading: string; subtitle?: string; variant?: string; theme?: string }
+  /** This computer's default camera, paired with `with` (the camera is the main slide). */
+  | { type: 'camera-pair'; with: Exclude<ScheduleTemplateSeed, { type: 'camera-pair' }>; layout?: SlidePairLayout }
 
 export interface ScheduleTemplate {
   key: string
@@ -323,6 +325,12 @@ export interface ScheduleTemplate {
   mood?: string
   /** Starter slide template keys applied by default to each kind of slide. */
   looks?: { text?: string; scripture?: string; song?: string }
+  /**
+   * Build every slide at its best, whatever the church's tier or flags. Only
+   * for the guest starter: it shows what the app can do, and anything a guest
+   * then adds is gated as usual.
+   */
+  showcase?: boolean
   slides: ScheduleTemplateSeed[]
 }
 

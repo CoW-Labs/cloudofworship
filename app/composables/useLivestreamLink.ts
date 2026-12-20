@@ -37,6 +37,11 @@ const useScheduleViewerLink = (options: {
   })
 
   const copy = async () => {
+    // A guest's schedule exists only on this computer: nothing to link to.
+    if (useGuestMode().isGuest.value) {
+      useGlobalEmit(appWideActions.showGuestSignup, { reason: "livestream" })
+      return
+    }
     isClipboardCopying.value = true
     await navigator.clipboard.writeText(url.value)
     toast.add({

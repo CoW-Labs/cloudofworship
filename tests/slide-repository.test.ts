@@ -299,6 +299,37 @@ describe("SlideRepository", () => {
     expect(await useIndexedDB().liveProjection.count()).toBe(0)
   })
 
+  it("preserves unsynced guest schedules when clearing the signed-in account", async () => {
+    const repository = createSlideRepository()
+    const guest = slide("one", "guest-sunday", 0, { churchId: undefined, _id: undefined })
+    const church = slide("two", "midweek", 0, { _id: "two" })
+    await repository.putSlides([guest, church])
+
+    await repository.clearAllSlides(new Set(["guest-sunday"]))
+
+    expect(await repository.getSlide("guest-sunday", "one")).toEqual(guest)
+    expect(await repository.getSlide("midweek", "two")).toBeUndefined()
+  })
+
+  it("keeps edits made during a guest slide upload and queues the newer revision", async () => {
+    const repository = createSlideRepository()
+    const guest = slide("one", "guest-sunday", 0, { churchId: undefined, _id: undefined })
+    await repository.putSlide(guest)
+    const sent = await repository.getStoredSlide("guest-sunday", "one")
+    await repository.putSlide({ ...guest, contents: ["Edited during transfer"] })
+
+    await repository.confirmGuestSlides("guest-sunday", [{
+      id: "one", localRevision: sent!.localRevision, serverId: "one", serverRev: 1, replayed: false,
+    }], { churchId: "church", userId: "user", name: "Operator" })
+
+    expect(await repository.getPendingSlides()).toEqual([
+      expect.objectContaining({
+        serverId: "one",
+        slide: expect.objectContaining({ contents: ["Edited during transfer"], churchId: "church", rev: 1 }),
+      }),
+    ])
+  })
+
   it("removes session-only media from the durable record", async () => {
     const repository = createSlideRepository()
     await repository.putSlide(

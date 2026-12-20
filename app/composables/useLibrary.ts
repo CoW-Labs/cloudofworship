@@ -110,7 +110,7 @@ export default function useLibrary() {
   const authStore = useAuthStore()
   const appStore = useAppStore()
   const toast = useToast()
-  const online = useOnline()
+  const online = useApiSync()
   const getChurchId = () => authStore.church?._id || authStore.user?.churchId
   const localMedia = useLocalMediaStorage()
 

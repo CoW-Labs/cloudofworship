@@ -110,6 +110,7 @@
               v-else
               ref="transcript"
               class="pillar-transcript mx-auto max-w-[34rem] space-y-4"
+              :class="{ 'is-restoring': restoring }"
               role="log"
               aria-label="Conversation with Pillar"
               aria-relevant="additions"
@@ -117,8 +118,9 @@
               <template v-for="(entry, index) in entries" :key="index">
                 <div
                   v-if="entry.type === 'message' && entry.role === 'user'"
+                  :style="restoreStyle(index)"
                   class="pillar-entry pillar-mine relative flex justify-end"
-                  :class="{ 'pillar-flown': flown.has(index) }"
+                  :class="{ 'pillar-flown': flown.has(index), 'pillar-restored': index < restoredLength }"
                 >
                   <div
                     class="pillar-user max-w-[88%] bg-neutral-100 dark:bg-[var(--ds-brand-soft)] px-4 py-2.5 text-sm leading-relaxed [overflow-wrap:anywhere]"
@@ -170,7 +172,7 @@
                   </Transition>
                 </div>
 
-                <div v-else-if="entry.type === 'message'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'message'" class="pillar-entry pillar-theirs flex items-start gap-2.5" :class="{ 'pillar-restored': index < restoredLength }" :style="restoreStyle(index)">
                   <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" />
                   <div class="min-w-0 pt-1">
                     <p class="text-xs font-semibold">Pillar</p>
@@ -178,12 +180,12 @@
                   </div>
                 </div>
 
-                <div v-else-if="entry.type === 'activity'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'activity'" class="pillar-entry pillar-theirs flex items-start gap-2.5" :class="{ 'pillar-restored': index < restoredLength }" :style="restoreStyle(index)">
                   <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" alt="Pillar" />
                   <PillarActivity :steps="entry.steps" :running="streaming && index === entries.length - 1 && !notice" />
                 </div>
 
-                <div v-else-if="entry.type === 'ask'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'ask'" class="pillar-entry pillar-theirs flex items-start gap-2.5" :class="{ 'pillar-restored': index < restoredLength }" :style="restoreStyle(index)">
                   <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" alt="Pillar" />
                 <section class="min-w-0 flex-1 space-y-3 rounded-[var(--ds-radius-card)] bg-[var(--ds-brand-soft)] p-3.5 dark:bg-[var(--ds-night-card)]">
                   <div class="flex items-center gap-2 text-xs font-semibold text-[var(--ds-ink-muted)]">
@@ -221,7 +223,7 @@
                 </section>
                 </div>
 
-                <div v-else-if="entry.type === 'preview'" class="pillar-entry pillar-theirs flex items-start gap-2.5">
+                <div v-else-if="entry.type === 'preview'" class="pillar-entry pillar-theirs flex items-start gap-2.5" :class="{ 'pillar-restored': index < restoredLength }" :style="restoreStyle(index)">
                   <PillarAvatar class="size-8" :class="{ invisible: !showAvatar(index) }" />
                   <div class="min-w-0 flex-1">
                   <PillarDraft
@@ -688,7 +690,10 @@ onScopeDispose(() => {
 const flown = ref(new Set<number>())
 const flyingIndex = ref(-1)
 watch(() => entries.value.length, (length, previous) => {
-  if (length < (previous ?? 0)) flown.value = new Set()
+  if (length < (previous ?? 0)) {
+    flown.value = new Set()
+    restoredLength.value = Math.min(restoredLength.value, length)
+  }
 })
 const ackIndex = computed(() => {
   const last = entries.value.length - 1
@@ -756,8 +761,36 @@ onScopeDispose(() => {
   if (followFrame) cancelAnimationFrame(followFrame)
 })
 
+// Earlier messages loaded into the transcript (opening a saved chat, or
+// reopening the panel) glide in one after another, quickly, instead of every
+// bubble scaling in at once. Only the last few are in view, so only those
+// animate; live messages keep their normal grow-in.
+const RESTORE_VISIBLE = 8
+const RESTORE_STEP_MS = 40
+const restoring = ref(false)
+// Entries loaded from history keep "no animation" for good, so dropping
+// is-restoring never swaps in the live grow-in and replays it.
+const restoredLength = ref(0)
+let restoringTimer: ReturnType<typeof setTimeout> | undefined
+const restoreStyle = (index: number) => {
+  if (!restoring.value) return undefined
+  const first = Math.max(entries.value.length - RESTORE_VISIBLE, 0)
+  return { "--restore-delay": `${Math.max(index - first, 0) * RESTORE_STEP_MS}ms`, "--restore-ms": index < first ? "0ms" : "220ms" }
+}
+const restoreWhile = async (load: () => Promise<unknown>) => {
+  clearTimeout(restoringTimer)
+  restoring.value = true
+  try {
+    return await load()
+  } finally {
+    restoredLength.value = entries.value.length
+    restoringTimer = setTimeout(() => { restoring.value = false }, RESTORE_VISIBLE * RESTORE_STEP_MS + 400)
+  }
+}
+onScopeDispose(() => clearTimeout(restoringTimer))
+
 const connect = async () => {
-  if (chatId.value || blank.value || await start()) await resume()
+  if (chatId.value || blank.value || await start()) await restoreWhile(resume)
 }
 
 const clearComposer = () => {
@@ -778,7 +811,7 @@ const toggleHistory = async () => {
 }
 
 const openEarlierChat = async (id: string) => {
-  if (!await switchChat(id)) return
+  if (!await restoreWhile(() => switchChat(id))) return
   showHistory.value = false
   clearComposer()
   await jumpToLatest()
@@ -1446,6 +1479,17 @@ const applyChanges = () => {
   .pillar-theirs { transform-origin: bottom left; animation: pillar-bubble-soft 380ms cubic-bezier(.2, .7, .2, 1) both; }
   .pillar-theirs > .pillar-face { animation: pillar-pop 260ms cubic-bezier(.2, .7, .2, 1) 60ms both; }
   .pillar-typing-in { transform-origin: bottom left; animation: pillar-bubble 360ms cubic-bezier(.2, .7, .2, 1) both; }
+  /* Loaded history: the last few messages fade up one after another, fast.
+     Older ones are off screen and simply appear. */
+  .pillar-restored.pillar-mine .pillar-user,
+  .pillar-restored.pillar-theirs,
+  .pillar-restored.pillar-theirs > .pillar-face { animation: none; }
+  .is-restoring .pillar-mine .pillar-user,
+  .is-restoring .pillar-theirs {
+    transform-origin: center;
+    animation: pillar-restore var(--restore-ms, 220ms) cubic-bezier(.2, .7, .2, 1) var(--restore-delay, 0ms) both;
+  }
+  .is-restoring .pillar-theirs > .pillar-face { animation: none; }
   /* A bubble that flew in from the composer has already arrived. */
   .pillar-mine.pillar-flown .pillar-user { animation: none; }
 
@@ -1528,6 +1572,11 @@ const applyChanges = () => {
   0% { opacity: 0; transform: translateY(8px) scale(0.94); }
   60% { opacity: 1; transform: translateY(-1px) scale(1.008); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pillar-restore {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes pillar-pop {

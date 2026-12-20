@@ -388,7 +388,7 @@ export const useSlideResync = (onSlide?: typeof onServerSlide) => {
 
   const nuxtApp = useNuxtApp()
   resyncNuxtApp = nuxtApp
-  const online = useOnline()
+  const online = useApiSync()
 
   // Real offline → online transition.
   watch(online, (isOnline) => {

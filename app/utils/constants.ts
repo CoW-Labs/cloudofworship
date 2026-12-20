@@ -85,6 +85,9 @@ export const appWideActions = {
   newActiveSlide: 'new-active-slide',
   deleteSlide: 'delete-slide',
   showChangelog: 'show-changelog',
+  // Guest mode: ask a guest to sign up (payload: GuestSignupRequest, see GuestSignupModal).
+  showGuestSignup: 'show-guest-signup',
+  liveWindowOpened: 'live-window-opened',
   installUpdate: 'install-update',
   dismissUpdate: 'dismiss-update',
   revealUpdate: 'reveal-update',

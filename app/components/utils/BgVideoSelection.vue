@@ -133,7 +133,7 @@ import type { BackgroundVideo } from "~/types"
 import { mediaCloudFailureReason } from "~/utils/mediaCloudSync"
 
 const appStore = useAppStore()
-const online = useOnline()
+const online = useApiSync()
 const { isTeamsPlan } = useSubscription()
 
 const maxFileSize = computed(() => Infinity)

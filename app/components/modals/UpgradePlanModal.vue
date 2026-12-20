@@ -277,6 +277,7 @@
 </template>
 
 <script setup lang="ts">
+import { useFeatureFlags } from "~/composables/useFeatureFlags"
 import type { PaymentPlan } from "~/composables/usePayment"
 import { providerForCurrency, type BillingCurrency } from "~/utils/billing"
 import { gsap } from "gsap"
@@ -592,13 +593,25 @@ const fetchPastDue = async () => {
   return details.activeSubscription?.status === "past-due"
 }
 
+const { isGuest } = useGuestMode()
+
 onMounted(async () => {
-  await detectCurrency()
-  await fetchPlans()
+  if (!isGuest.value) {
+    await detectCurrency()
+    await fetchPlans()
+  }
 
   emitter.on(
     "show-upgrade-modal",
     (data?: { planCode?: string; planId?: string; feature?: string }) => {
+      // A guest has no church to upgrade: every paywall stop is a sign-up ask.
+      if (isGuest.value) {
+        useGlobalEmit(appWideActions.showGuestSignup, {
+          reason: "teams-feature",
+          feature: data?.feature,
+        })
+        return
+      }
       lockedFeature.value = data?.feature
       if (cachedPastDue()) {
         sendToFixPayment()

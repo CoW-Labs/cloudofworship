@@ -131,6 +131,8 @@ const { isTauri } = useTauri()
 const { checkRedirectResult } = useTauriGoogleAuth()
 // Desktop signs in with Google through the browser.
 const desktopSignin = useDesktopSignin()
+const route = useRoute()
+useGuestEntryToast("login", () => !desktopSignin.pending.value && route.query.from !== "guest")
 // console.log(runtimeConfig.public.BASE_URL, isDevEnvironment)
 
 const toast = useToast()
@@ -324,6 +326,27 @@ const handleGoogleSignIn = async (redirectResult?: UserCredential) => {
 
 onMounted(async () => {
   usePosthogCapture("LOGIN_PAGE_VIEWED")
+
+  // Desktop learns the guest-mode switch here, since a signed-out app never
+  // reaches the operator. Switched on and never a guest on this device: open
+  // the operator as a guest instead (the route middleware starts it).
+  if (useTauri().isTauri) {
+    void useAppInfo()
+      .fetchAppInfo()
+      .then((info) => {
+        const guest = useGuestMode()
+        if (info?.guestModeDesktop && !guest.record.value && guest.guestAllowed()) {
+          navigateTo("/")
+        }
+      })
+  }
+
+  // Sent here from sign-up because the email already has an account.
+  const prefill = useState<string>("login-prefill-email", () => "")
+  if (prefill.value) {
+    email.value = prefill.value
+    prefill.value = ""
+  }
 
   const redirectResult = await checkRedirectResult()
   if (redirectResult?.user) {

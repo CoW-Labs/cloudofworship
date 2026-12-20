@@ -22,7 +22,7 @@
               :class="{ 'mic-idle-pulse': !isConnecting && !isOutOfTime }"
               :loading="isConnecting"
               :disabled="isOutOfTime"
-              @click.stop="startTranscription"
+              @click.stop="onMicClick"
             />
           </UTooltip>
 
@@ -509,6 +509,19 @@ const {
   useDeepgramEngine,
   micLevel,
 } = useSermonTranscription()
+
+// A guest has no church to listen for; ask them to sign up instead.
+const { isGuest } = useGuestMode()
+const onMicClick = () => {
+  if (isGuest.value) {
+    useGlobalEmit(appWideActions.showGuestSignup, {
+      reason: "transcription",
+      feature: "sermon-transcription",
+    })
+    return
+  }
+  startTranscription()
+}
 
 // The panel is the only thing holding the session — on mobile it can be hidden
 // behind another tab while it runs, so the route needs to know it is still on.

@@ -3,6 +3,7 @@ import type { Ref } from "vue";
 import { useAuthStore } from "~/store/auth";
 import { useAppStore } from "~/store/app";
 import { isNetworkError } from "~/utils/apiErrors";
+import { useGuestMode, isGuestAllowedPath } from "~/composables/useGuestMode";
 
 const mutationMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -126,6 +127,23 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
     }
   };
 
+  // A guest has no account: answer every request to our API here, without the
+  // network, the offline queue or the 401 sign-out. See useGuestMode.
+  if (useGuestMode().isGuest.value && !isGuestAllowedPath(String(path))) {
+    if (config.public.NODE_ENV === "development") {
+      console.warn(`[guest] blocked API call: ${options?.method || "GET"} ${path}`);
+    }
+    return {
+      data: ref(null),
+      error: ref({ statusCode: 0, message: "Guest mode", data: { message: "Guest mode" } } as any),
+      pending: ref(false),
+      refresh: async () => {},
+      execute: async () => {},
+      clear: () => {},
+      status: ref("error"),
+    } as APIFetchResult<ResT, ErrorT>;
+  }
+
   const authStore = useAuthStore();
   const { getToken } = useAuthToken();
   const tokenValue = getToken();
@@ -179,6 +197,7 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
     delete retryOptions.onRequestError;
     delete retryOptions.onResponseError;
     delete retryOptions.offlineReplay;
+    delete retryOptions.queueOffline;
     return retryOptions;
   };
 
@@ -193,7 +212,7 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
   if (isOffline()) {
     // A replay that finds the connection gone again stays at the head of the
     // queue; it is not queued a second time.
-    if (isMutation && !options.offlineReplay && isQueueable(method, path as string)) {
+    if (isMutation && options.queueOffline !== false && !options.offlineReplay && isQueueable(method, path as string)) {
       offlineQueue.push({
         path: path as string,
         options: getRetryOptions(),

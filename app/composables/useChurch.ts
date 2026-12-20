@@ -130,8 +130,9 @@ export default function useChurch() {
       authStore.setChurch(church)
 
       toast.add({
-        icon: 'i-bx-save',
-        title: 'Church updated successfully',
+        icon: 'i-bx-check-circle',
+        title: 'Saved. Your church is looking sharp.',
+        color: 'green',
       })
 
       return church

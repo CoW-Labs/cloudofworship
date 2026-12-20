@@ -49,7 +49,7 @@ export const useSocket = (options: WebSocketOptions) => {
   } = options
 
   const runtimeConfig = useRuntimeConfig()
-  const online = useOnline()
+  const online = useApiSync()
   const nuxtApp = useNuxtApp()
   const authStore = useAuthStore()
 

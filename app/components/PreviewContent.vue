@@ -436,7 +436,10 @@ const {
 const { askSongDestination } = useSongDestinationPrompt()
 
 // Online status for conditional API/WS calls
-const online = useOnline()
+// Gates every request to our API (false for a guest). Media downloads use
+// the real network state instead.
+const online = useApiSync()
+const networkOnline = useOnline()
 
 // Drag-and-drop media files onto the slide grid — mirrors the AddMedia.vue flow
 const maxDroppedImageSize = computed(() => Infinity)
@@ -1063,7 +1066,7 @@ const resolveSlideMedia = async (slide: Slide) => {
   // prefetch instead of downloading on every selection.
   const url = slideMediaUrl(target)
   await prepareSlideMediaForProjection(target, {
-    allowDownload: online.value && (!url || isSessionMediaUrl(url)),
+    allowDownload: networkOnline.value && (!url || isSessionMediaUrl(url)),
   })
 
   // A newer edit or selection owns the editor now. The older resolution may
@@ -3127,6 +3130,8 @@ const uploadOfflineSlides = async () => {
   // memory from the schedule being left (mid-switch) waits for its own. A
   // slide whose media flow is still running is that flow's to create.
   const activeScheduleId = appStore.currentState.activeSchedule?._id
+  // Guest slides move with their schedule (useGuestMigration).
+  if (isGuestSchedule(appStore.currentState.activeSchedule)) return
   // A slide of mine still marked "uploading" with no flow running is left over
   // from a reload mid-upload: its media is only on this device now.
   settleOrphanedUploads((id) => slidesCreatingInBackground.has(id))
@@ -3285,7 +3290,8 @@ let networkRefreshGeneration = 0
 let slideEditGeneration = 0
 
 const retrieveSlidesOnline = async (scheduleId: string) => {
-  if (!online.value || !scheduleId || !authStore.user?.churchId) {
+  const schedule = appStore.currentState.schedules.find(({ _id }) => _id === scheduleId)
+  if (!online.value || !scheduleId || !authStore.user?.churchId || isGuestSchedule(schedule)) {
     return
   }
 
@@ -3565,6 +3571,14 @@ const loadSelectedScheduleSlides = async (schedule: Schedule | null) => {
     }
   }
 
+  // A guest's schedule stays on the device; once they sign in it is moved by
+  // useGuestMigration, never created from here (that would race it).
+  if (isGuestSchedule(schedule)) {
+    isLoadingSlides.value = false
+    appStore.setSlidesLoading(false)
+    return
+  }
+
   // A schedule without updatedAt has not reached the server yet.
   if (!schedule.updatedAt) {
     isLoadingSlides.value = false
@@ -3591,7 +3605,7 @@ const loadSelectedScheduleSlides = async (schedule: Schedule | null) => {
 watch(
   () => currentState.value.activeSchedule,
   (schedule, previousSchedule) => {
-    if (schedule?._id === previousSchedule?._id) return
+    if (schedule?._id === previousSchedule?._id && isGuestSchedule(schedule) === isGuestSchedule(previousSchedule)) return
     void loadSelectedScheduleSlides(schedule)
   },
   { immediate: true }

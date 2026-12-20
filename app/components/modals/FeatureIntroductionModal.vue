@@ -13,9 +13,9 @@
   >
     <!-- Mirrors the onboarding tour's welcome card (OnboardingTour.vue). -->
     <div
-      class="overflow-hidden rounded-2xl bg-white dark:bg-[#1b2233] shadow-[0_24px_48px_-12px_rgba(15,23,42,0.35)] dark:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)]"
+      class="flex flex-col max-h-[92vh] overflow-hidden rounded-2xl bg-white dark:bg-[#1b2233] shadow-[0_24px_48px_-12px_rgba(15,23,42,0.35)] dark:shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)]"
     >
-      <div class="flex items-center justify-between gap-4 pt-3.5 pb-3 pl-5 pr-4">
+      <div class="shrink-0 flex items-center justify-between gap-4 pt-3.5 pb-3 pl-5 pr-4">
         <span
           class="text-[15px] font-medium text-gray-700 dark:text-[#e8ebf2]"
           >{{ eyebrow }}</span
@@ -30,9 +30,9 @@
         </button>
       </div>
 
-      <!-- Hero and body scroll together, so a tall intro never hides the CTA
-      behind the hero. -->
-      <div class="max-h-[80vh] overflow-y-auto">
+      <!-- Hero and body scroll together. The CTA lives in a pinned footer below,
+      so a short window never pushes it out of sight. -->
+      <div class="flex-1 min-h-0 overflow-y-auto">
         <!-- The `hero` slot (an animated illustration) runs the full width of
         the modal, outside the padded body. It is a picture, not a control:
         nothing in it takes the pointer or can be selected. -->
@@ -88,11 +88,11 @@
               </div>
             </slot>
           </div>
-
-          <div class="flex flex-wrap items-center justify-end gap-3 mt-7">
-            <CowButton @click="handleCta">{{ cta }}</CowButton>
-          </div>
         </div>
+      </div>
+
+      <div class="shrink-0 flex flex-wrap items-center justify-end gap-3 px-5 py-4">
+        <CowButton @click="handleCta">{{ cta }}</CowButton>
       </div>
     </div>
   </CowModal>

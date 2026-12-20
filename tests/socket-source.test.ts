@@ -17,9 +17,9 @@ vi.mock("socket.io-client", () => ({
     return socket
   }),
 }))
-vi.mock("@vueuse/core", async () => {
+vi.mock("~/composables/useGuestMode", async () => {
   const { ref } = await import("vue")
-  return { useOnline: () => ref(true) }
+  return { useApiSync: () => ref(true) }
 })
 vi.mock("~/store/auth", () => ({
   useAuthStore: () => ({ user: { _id: "user", fullname: "Operator" }, church: { _id: "church" } }),

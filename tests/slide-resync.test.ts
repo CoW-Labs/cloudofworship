@@ -79,6 +79,7 @@ describe("slide resync", () => {
     mocks.records = []
     mocks.replacePendingSlide.mockResolvedValue(true)
     vi.stubGlobal("navigator", { onLine: true })
+    vi.stubGlobal("useApiSync", () => ({ value: true }))
     vi.stubGlobal("watch", vi.fn())
     vi.stubGlobal("useAPIFetch", mocks.apiFetch)
     vi.stubGlobal("usePosthogCapture", vi.fn())

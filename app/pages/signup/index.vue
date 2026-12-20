@@ -10,7 +10,14 @@
 
       <template v-if="step === 1">
         <h1 :class="headingClass">Get Started</h1>
-        <p :class="subtitleClass">
+        <p v-if="fromGuest" :class="subtitleClass">
+          Your schedules come with you.
+        </p>
+        <p v-else-if="route.query.phone === '1'" :class="subtitleClass">
+          The projector app runs on a computer. <br />
+          Sign up here, then open it there.
+        </p>
+        <p v-else :class="subtitleClass">
           Lyrics, scripture, slides, no install required. <br />
           Trusted by thousands of churches
         </p>
@@ -114,6 +121,8 @@
       class="flex flex-col gap-3.5 come-up-2"
       @submit.prevent="handleStep3"
     >
+      <!-- From guest mode, name and church share one step. -->
+      <CowInput v-if="askNameWithChurch" label="Full name" v-model="fullName" />
       <CowToggle
         label="Are you creating this account for a church?"
         v-model="creatingForChurch"
@@ -401,6 +410,17 @@ const step1Disabled = computed(
 
 const step2Disabled = computed(() => !fullName.value.trim())
 
+// Came from guest mode: a shorter path (name and church on one step), and
+// their work is moved into the new church on the first boot (useGuestMigration).
+const { record: guestRecord } = useGuestMode()
+const fromGuest = computed(() => route.query.from === "guest" || !!guestRecord.value)
+useGuestEntryToast(
+  "signup",
+  () => step.value === 1 && !desktopSignin.pending.value && !fromGuest.value
+)
+const askNameWithChurch = computed(
+  () => fromGuest.value && !authStore.user?.fullname
+)
 const entityLabel = computed(() =>
   creatingForChurch.value ? "church" : "organization"
 )
@@ -420,7 +440,9 @@ const ministryHead = computed(() => churchPastor.value.trim())
 const entityName = computed(() => churchName.value.trim())
 
 const step3Disabled = computed(
-  () => !(entityName.value && churchType.value && ministryHead.value)
+  () =>
+    !(entityName.value && churchType.value && ministryHead.value) ||
+    (askNameWithChurch.value && !fullName.value.trim())
 )
 
 // A free church has one seat, taken by the person signing up, so the API
@@ -566,6 +588,27 @@ const updateChurchProfile = async (
   return updatedChurch
 }
 
+// The email already has an account: take them to sign in with it filled in,
+// instead of leaving them on a red toast.
+const loginPrefillEmail = useState<string>("login-prefill-email", () => "")
+const sendExistingAccountToLogin = (
+  method: "email" | "google",
+  existingEmail: string
+) => {
+  usePosthogCapture("SIGNUP_EXISTING_ACCOUNT_REDIRECTED", { method })
+  loginPrefillEmail.value = existingEmail
+  toast.add({
+    title: "Good news, you already have an account",
+    description:
+      method === "google"
+        ? "This email signs in with a password. Sign in below."
+        : "Sign in with your password below.",
+    color: "primary",
+    icon: "i-bx-user-check",
+  })
+  navigateTo("/login")
+}
+
 const createEmailAccount = async () => {
   const utmParams = getUTMParams(route)
   const { data, error } = await useAPIFetch<SignupResponseT, ApiErrorT>(
@@ -589,10 +632,12 @@ const createEmailAccount = async () => {
         ? "Email already exists"
         : getErrorMessage(error.value),
     })
+    if (emailExists) {
+      sendExistingAccountToLogin("email", email.value)
+      return null
+    }
     toast.add({
-      title: emailExists
-        ? "Email linked to an account"
-        : getErrorMessage(error.value),
+      title: getErrorMessage(error.value),
       color: "red",
       icon: "i-bx-error",
     })
@@ -625,14 +670,19 @@ const handleStep1 = async () => {
 
   const newUser = await createEmailAccount()
   if (newUser) {
-    step.value = 2
+    step.value = fromGuest.value ? 3 : 2
   }
   loading.value = false
 }
 
 const handleStep2 = async () => {
+  if (await saveFullName()) step.value = 3
+}
+
+// Returns true once the name is saved (or already was).
+const saveFullName = async (): Promise<boolean> => {
   const fullNameValue = fullName.value.trim()
-  if (!fullNameValue) return
+  if (!fullNameValue) return false
 
   loading.value = true
   usePosthogCapture("SIGNUP_ADD_FULL_NAME_ATTEMPTED", {
@@ -648,7 +698,7 @@ const handleStep2 = async () => {
       icon: "i-bx-error",
     })
     loading.value = false
-    return
+    return false
   }
 
   if (authStore.user.fullname !== fullNameValue) {
@@ -660,7 +710,7 @@ const handleStep2 = async () => {
         error: "Failed to update full name",
       })
       loading.value = false
-      return
+      return false
     }
   }
 
@@ -669,12 +719,13 @@ const handleStep2 = async () => {
     userId: authStore.user._id,
     fullName: fullNameValue,
   })
-  step.value = 3
   loading.value = false
+  return true
 }
 
 const handleStep3 = async () => {
   if (step3Disabled.value) return
+  if (askNameWithChurch.value && !(await saveFullName())) return
 
   // If user already has a church (e.g. refreshed mid-flow), skip creation
   if (authStore.user?.churchId) {
@@ -892,13 +943,15 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
           ? "Email already exists"
           : error.value?.data?.message,
       })
-      toast.add({
-        title: error.value?.data?.error?.includes("E11000")
-          ? "Email linked to an account. Sign in instead."
-          : getErrorMessage(error.value),
-        color: "red",
-        icon: "i-bx-error",
-      })
+      if (error.value?.data?.error?.includes("E11000")) {
+        sendExistingAccountToLogin("google", gUser?.email || "")
+      } else {
+        toast.add({
+          title: getErrorMessage(error.value),
+          color: "red",
+          icon: "i-bx-error",
+        })
+      }
     } else {
       const newUser = data.value?.data?.newUser
       const existingUser = data.value?.data?.user
@@ -949,7 +1002,7 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
         fullName: fullName.value,
         utmParams,
       })
-      step.value = 2
+      step.value = fromGuest.value ? 3 : 2
     }
   } catch (error: any) {
     // Handing off to the redirect flow: the page is unloading, not failing.

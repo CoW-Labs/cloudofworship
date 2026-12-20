@@ -371,7 +371,8 @@ const emit = defineEmits(["go-home"])
 // The review step. A model so the panel breadcrumb can show it and step back.
 const reviewing = defineModel<boolean>("reviewing", { default: false })
 const authStore = useAuthStore()
-const online = useOnline()
+const online = useApiSync()
+const { isGuest } = useGuestMode()
 
 // LANGUAGE & TRANSLATIONS
 // The API allows 8 translations a song, one per language.
@@ -728,7 +729,9 @@ const addSong = async (force = false) => {
       await saveSong(song)
       toast.add({
         icon: "i-bx-cloud",
-        title: "Saved locally — will sync when you're back online",
+        title: isGuest.value
+          ? "Saved on this computer"
+          : "Saved locally — will sync when you're back online",
       })
       emit("go-home")
       return

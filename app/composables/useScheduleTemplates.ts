@@ -6,12 +6,14 @@ import type {
   Slide,
   ScheduleTemplate,
   ScheduleTemplateSeed,
+  SlidePairLayout,
   Template,
 } from "~/types"
 import { tabSessionId } from "./useRealtimeSlides"
 import { adoptServerIdentity } from "~/utils/slideRev"
 import { applyLook, lookOf } from "~/utils/templates/apply"
 import { pillarInterludeData } from "~/utils/interlude/slide"
+import { defaultCameraData } from "~/utils/camera"
 
 /**
  * Creates a brand-new schedule pre-populated from a schedule starter template.
@@ -36,6 +38,7 @@ export default function useScheduleTemplates() {
     createCountdownSlide,
     createMediaSlide,
     createInterludeSlide,
+    createCameraSlide,
   } = useSlideCreation()
   const { appendSongToSetlist } = useSongSetlist()
   const { hasAccessToFeature } = useSubscription()
@@ -76,7 +79,7 @@ export default function useScheduleTemplates() {
         return buildTextSlide(seed)
 
       case "bible": {
-        const scripture = await useScripture(seed.ref)
+        const scripture = seed.scripture ?? await useScripture(seed.ref)
         if (!scripture) {
           console.warn(
             `[scheduleTemplates] Skipping Bible slide — could not resolve ref "${seed.ref}"`
@@ -153,7 +156,9 @@ export default function useScheduleTemplates() {
     // Interludes are a Teams feature: a free church gets the same words as a
     // plain text slide, so the order of service still reads the same.
     const slide = await buildPlainSlide(
-      seed.type === "interlude" && !hasAccessToFeature(appWideActions.newInterlude)
+      seed.type === "interlude" &&
+        !template.showcase &&
+        !hasAccessToFeature(appWideActions.newInterlude)
         ? { type: "text", heading: seed.heading, subtitle: seed.subtitle }
         : seed
     )
@@ -292,8 +297,9 @@ export default function useScheduleTemplates() {
   ): Promise<Schedule | null> => {
     const { createSchedule } = useSchedules()
     const needsLooks =
-      checkFlag("view-slide-templates") &&
-      hasAccessToFeature(appWideActions.newTemplates) &&
+      (template.showcase ||
+        (checkFlag("view-slide-templates") &&
+          hasAccessToFeature(appWideActions.newTemplates))) &&
       (!!template.looks || template.slides.some((seed) => "look" in seed && seed.look))
     let starters: Template[] = []
     if (needsLooks) {
@@ -332,8 +338,21 @@ export default function useScheduleTemplates() {
     // 3. Build slides from the template seeds (in order). Builders read the now
     //    active schedule for scheduleId; index is stamped explicitly below.
     const slides: Slide[] = []
+    const pairs: { slides: [Slide, Slide]; layout?: SlidePairLayout }[] = []
     for (const seed of template.slides) {
       try {
+        if (seed.type === "camera-pair") {
+          // An empty deviceId is this computer's default camera; nothing
+          // asks for it until the slide is shown.
+          const camera = createCameraSlide(defaultCameraData(), { silent: true })
+          const partner = await buildSlideFromSeed(seed.with, template, starters)
+          slides.push(camera)
+          if (partner) {
+            slides.push(partner)
+            pairs.push({ slides: [camera, partner], layout: seed.layout })
+          }
+          continue
+        }
         const slide = await buildSlideFromSeed(seed, template, starters)
         if (slide) slides.push(slide)
       } catch (err) {
@@ -350,6 +369,10 @@ export default function useScheduleTemplates() {
       "[scheduleTemplates]",
       "Some template slides didn't sync"
     )
+    if (pairs.length) {
+      const { createPair } = useSlidePairs()
+      for (const pair of pairs) await createPair(pair.slides, { layout: pair.layout })
+    }
 
     // 5. Notify the rest of the app that this schedule is now selected.
     useGlobalEmit(appWideActions.selectedSchedule, schedule)

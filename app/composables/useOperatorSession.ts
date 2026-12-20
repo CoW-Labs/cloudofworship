@@ -101,7 +101,7 @@ export const useOperatorSession = () => {
   // this device drives another computer's screen, which projects from its own
   // copy.
   const route = useRoute()
-  const online = useOnline()
+  const online = useApiSync()
   const { rehydrateSlideMediaWithStatus } = useSlideMediaCache()
   const prefetchedSources = new Map<string, string>()
   const prefetchTeammateMedia = async (incoming: Slide[]) => {
