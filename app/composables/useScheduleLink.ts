@@ -77,7 +77,7 @@ const takeRememberedScheduleLink = () => {
 export const useScheduleLink = () => {
   const appStore = useAppStore()
   const toast = useToast()
-  const online = useOnline()
+  const online = useApiSync()
   const route = useRoute()
   const router = useRouter()
   const appUrl = useRuntimeConfig().public.APP_URL as string
@@ -87,6 +87,11 @@ export const useScheduleLink = () => {
     `${shareableAppOrigin(appUrl)}/?${SCHEDULE_QUERY_KEY}=${schedule._id}`
 
   const copyScheduleLink = async (schedule: Schedule) => {
+    // A guest's schedule exists only on this computer: nothing to link to.
+    if (useGuestMode().isGuest.value) {
+      useGlobalEmit(appWideActions.showGuestSignup, { reason: "share" })
+      return
+    }
     try {
       await navigator.clipboard.writeText(scheduleLink(schedule))
     } catch {

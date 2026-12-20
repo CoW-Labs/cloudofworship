@@ -335,7 +335,7 @@ import { deleteDatabase } from "~/composables/useIndexedDB"
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const { fetchChurch } = useChurch()
-const online = useOnline()
+const online = useApiSync()
 const emitter = useNuxtApp().$emitter as any
 const toast = useToast()
 // Reassigned after a wipe: `deleteDatabase()` retires the old connection, and

@@ -400,6 +400,7 @@
         <UPopover
           mode="click"
           class="relative z-50"
+          @update:open="onAccountMenuToggled"
           :ui="{
             trigger: 'flex',
             ring: 'ring-0',
@@ -413,6 +414,11 @@
             <button
               class="relative z-30 flex items-center gap-1.5 p-1 rounded-full bg-gray-100 dark:bg-[#111722] hover:bg-gray-200 dark:hover:bg-[#171d2b] transition-colors"
             >
+              <span
+                v-if="user?._id && !profileCompletion.isComplete.value"
+                class="absolute left-0.5 top-0.5 z-40 h-2.5 w-2.5 rounded-full bg-primary-500 ring-2 ring-gray-100 dark:ring-[#111722]"
+                aria-hidden="true"
+              />
               <UAvatar
                 :src="user?.avatar"
                 :text="user?.fullname?.split(' ')?.[0]?.[0]"
@@ -430,6 +436,7 @@
               :user="user"
               :church="church"
               @open-settings="settingsModalOpen = true"
+              @open-profile="openProfileFromNudge"
             />
           </template>
         </UPopover>
@@ -467,7 +474,10 @@ const { isUpdateReady } = useAppUpdater()
 // which carries the Windows "will close while it installs" warning.
 const { isTauri } = useTauri()
 
-const { user, church } = storeToRefs(authStore)
+const { user: accountUser, church } = storeToRefs(authStore)
+const { guestUser } = useGuestMode()
+// A guest has no account user; show their made-up name and avatar instead.
+const user = computed(() => accountUser.value ?? guestUser.value)
 const { currentState } = storeToRefs(appStore)
 
 // Online users in the SAME schedule, excluding the current user.
@@ -661,6 +671,11 @@ const handleRestoreAccount = () => {
 }
 
 const handleInviteClick = () => {
+  // A guest has no church to invite anyone into.
+  if (useGuestMode().isGuest.value) {
+    useGlobalEmit(appWideActions.showGuestSignup, { reason: "team" })
+    return
+  }
   // hasAccessToFeature returns true when the paywall is switched off app-wide,
   // so the "gating disabled" branch this used to carry is no longer needed.
   if (hasAccessToFeature("open-invite-modal")) {
@@ -689,6 +704,19 @@ const isDark = computed({
     colorMode.preference = colorMode.value === "dark" ? "light" : "dark"
   },
 })
+
+const profileCompletion = useProfileCompletion()
+
+const openProfileFromNudge = () => {
+  usePosthogCapture("PROFILE_NUDGE_CLICKED", { location: "popover" })
+  settingsPage.value = "Account/Profile Settings"
+  settingsModalOpen.value = true
+}
+
+// Fires when the menu opens, not when it closes again.
+const onAccountMenuToggled = (open: boolean) => {
+  if (open) usePosthogCapture("ACCOUNT_MENU_OPENED")
+}
 
 const COMMUNITY_URL = "https://discord.gg/WTkdgNNpQG"
 const { isEnabled: showCommunity } = useFeatureFlags("discord-community")

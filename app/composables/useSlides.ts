@@ -25,7 +25,7 @@ export default function useSlides() {
   const appStore = useAppStore()
   const authStore = useAuthStore()
   const toast = useToast()
-  const online = useOnline()
+  const online = useApiSync()
   const { requireSlideAccess } = useSubscription()
   const {
     goLive: goLiveOnControlledOutput,
@@ -293,6 +293,7 @@ export default function useSlides() {
         throw new Error('No active schedule found')
       }
 
+      if (isGuestSchedule(activeSchedule)) return null
       const churchId = getChurchId()
       if (!churchId) {
         throw new Error('No church ID available')
@@ -353,6 +354,7 @@ export default function useSlides() {
         throw new Error('No active schedule found')
       }
 
+      if (isGuestSchedule(activeSchedule)) return emptyResult
       const churchId = getChurchId()
       if (!churchId) {
         throw new Error('No church ID available')

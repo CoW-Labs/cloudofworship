@@ -45,6 +45,7 @@ beforeEach(() => {
     useSlideMediaCache: () => ({ rehydrateSlideMediaWithStatus: vi.fn(async () => ({})) }),
     usePosthogCapture: vi.fn(),
     useRoute: () => ({ path: "/", query: {}, params: {} }),
+    useApiSync: () => ref(true),
     onMounted: vi.fn(),
     onBeforeUnmount: vi.fn(),
   })) vi.stubGlobal(name, value)

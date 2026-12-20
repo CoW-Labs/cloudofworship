@@ -150,6 +150,11 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## ⚙️ Settings & Customization
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
+| `ACCOUNT_MENU_OPENED` | - | Avatar menu ("Account & settings") in the navbar opened; not fired on close | ✅ Exists |
+| `PROFILE_NUDGE_CLICKED` | `location` (`popover`) | "Finish your profile" row in the account menu clicked; opens Profile settings | ✅ Exists |
+| `PROFILE_FIELD_SAVED` | `scope` (`church` \| `personal`), `field` | One extended profile answer saved. Field name only, never the value | ✅ Exists |
+| `PROFILE_COMPLETED` | `scope` | A save took the viewer's profile from incomplete to complete (once per completion) | ✅ Exists |
+| `PROFILE_SAVE_FAILED` | `scope`, `field` | An extended profile answer failed to save | ✅ Exists |
 | `OPEN_SETTINGS_MODAL` | - | Settings panel opened | ✅ Exists |
 | `SETTINGS_TAB_SWITCHED` | `page`, `from` | Tab changed inside the open settings modal (also fires when a search result opens another tab) | ✅ Exists |
 | `SETTINGS_SEARCH_RESULT_SELECTED` | `tab`, `kind` (`tab` \| `section` \| `setting`), `position`, `resultCount` | A settings search result picked (click or Enter); the modal opens that tab and flashes the setting | ✅ Exists |
@@ -357,6 +362,21 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `CAMERA_IN_USE_RETRY_CLICKED` | `reason`, `feeds` (how many feeds of that camera it restarted) | Operator clicked "Try again" on that toast | ✅ Added |
 
 ---
+
+## 👋 Guest mode (trying it without an account)
+
+Every event a guest sends carries the super property `isGuest: true`, so existing events (`NEW_*_SLIDE_CREATED`, live events) split guest vs member. Signing up merges the anonymous guest history into the person. The guest entry toast on sign-in and sign-up is behind the `guest-mode-entry` flag. Each guest gets a made-up alias (e.g. "Joyful Psalmist") kept on the device; when they leave guest mode with an account it is saved as the person property `guestAlias`.
+
+| Event | Properties | Description | Status |
+|-------|-----------|-------------|--------|
+| `GUEST_MODE_STARTED` | `source` (signup-link, login-link, url, desktop), `platform` | Someone started trying the operator without an account | ✅ Added |
+| `GUEST_SLIDE_WENT_LIVE` | `slideType` | A guest's slide reached the screen (first per session) | ✅ Added |
+| `GUEST_NUDGE_SHOWN` | `nudge` (first-live, ten-slides, welcome-back, checklist-done) | A one-time invitation to sign up appeared | ✅ Added |
+| `GUEST_RETURNED` | `daysSinceStart` | A guest came back on a later day | ✅ Added |
+| `GUEST_SIGNUP_PROMPT_SHOWN` | `reason`, `feature` | A guest reached something that needs an account | ✅ Added |
+| `GUEST_SIGNUP_PROMPT_ANSWERED` | `reason`, `choice` (signup, login, later) | How they answered it | ✅ Added |
+| `GUEST_WORK_MIGRATED` | `schedules`, `slides` | Guest work moved into the new church after sign-in | ✅ Added |
+| `GUEST_WORK_MIGRATION_FAILED` | `step`, `error`, `moved` | Moving guest work failed (kept on the device, Retry offered) | ✅ Added |
 
 ## ✉️ Email nudges (sent from n8n, not the app)
 

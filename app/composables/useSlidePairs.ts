@@ -229,7 +229,7 @@ export default function useSlidePairs() {
   const appStore = useAppStore()
   const authStore = useAuthStore()
   const toast = useToast()
-  const online = useOnline()
+  const online = useApiSync()
 
   const churchId = () => authStore.church?._id || authStore.user?.churchId
   const basePath = (scheduleId: string) =>
@@ -254,6 +254,8 @@ export default function useSlidePairs() {
 
   const isActiveSchedule = (scheduleId: string) =>
     appStore.currentState.activeSchedule?._id === scheduleId
+  const isLocalSchedule = (scheduleId: string) =>
+    isGuestSchedule(appStore.currentState.schedules.find(({ _id }) => _id === scheduleId))
 
   /** Pairs made offline for a schedule, which the server does not have yet. */
   const pendingPairs = (scheduleId?: string) =>
@@ -272,7 +274,7 @@ export default function useSlidePairs() {
     const targetScheduleId = scheduleId || appStore.currentState.activeSchedule?._id
     if (!targetScheduleId) return []
     await loadCachedPairs(targetScheduleId)
-    if (!online.value || !churchId()) return []
+    if (!online.value || !churchId() || isLocalSchedule(targetScheduleId)) return []
     // Pairs made offline go up first, so the list below already holds them.
     await flushPendingPairs()
     const { data, error } = await useAPIFetch(basePath(targetScheduleId), {
@@ -339,6 +341,7 @@ export default function useSlidePairs() {
     flushingPendingPairs = (async () => {
       for (const pair of pendingPairs()) {
         if (!online.value) break
+        if (isLocalSchedule(pair.scheduleId)) continue
         const { data, error } = await postPair(pair)
         const current = appStore.slidePairsById.get(pair.id)
         if (!current) continue
@@ -403,7 +406,7 @@ export default function useSlidePairs() {
 
     // Offline: the pair stands here and goes up once the connection and its
     // slides are back (flushPendingPairs). Teammates hear of it then.
-    if (!online.value) {
+    if (!online.value || isLocalSchedule(scheduleId)) {
       const pending = { ...pair, pending: true }
       appStore.upsertSlidePair(pending)
       return pending
@@ -801,7 +804,7 @@ export default function useSlidePairs() {
  * from the operator's schedule view, which lives as long as the console.
  */
 export const useSlidePairSync = () => {
-  const online = useOnline()
+  const online = useApiSync()
   const { flushPendingPairs } = useSlidePairs()
   watch(online, (isOnline) => {
     if (isOnline) void flushPendingPairs()

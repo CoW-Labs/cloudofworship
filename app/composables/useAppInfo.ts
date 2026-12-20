@@ -1,3 +1,4 @@
+import { rememberDesktopGuestSwitch } from "~/composables/useGuestMode"
 import { APP_INFO_CACHE_KEY, setMediaRouting } from "~/utils/mediaRouting"
 
 export interface AppInfoQuickSearchPromo {
@@ -21,6 +22,9 @@ export interface AppInfo {
    * Only an explicit `false` turns gating off — see `isPaywallEnabled`.
    */
   paywallEnabled?: boolean
+  // Remote switch: on means the desktop app opens in guest mode (no account
+  // needed) instead of the sign-in page. Off or missing keeps sign-in first.
+  guestModeDesktop?: boolean
   /**
    * Present only once church media has moved off AWS: hosted media is read
    * from `mediaOrigin` first, under the same key as its legacy URL. See
@@ -55,6 +59,7 @@ export const useAppInfo = () => {
   const setAppInfo = (info: AppInfo) => {
     appInfo.value = info
     setMediaRouting(info)
+    rememberDesktopGuestSwitch(info.guestModeDesktop)
     if (!import.meta.client) return
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(info))

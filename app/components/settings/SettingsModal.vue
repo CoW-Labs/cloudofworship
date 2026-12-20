@@ -216,11 +216,16 @@ const { fetchUserSettings, saveSettingsLocally, debouncedSaveSettings } =
   useUserSettings()
 const settingsModalOpen = ref(props.isOpen)
 const { isTauri } = useTauri()
+const { isGuest } = useGuestMode()
 // `name` is the tab's id: openSettings callers pass it and SETTINGS_TAB_SWITCHED
 // reports it, so a rename changes only `label` and keeps that history whole.
 const tabs = computed<{ name: string; label?: string; active: boolean }[]>(() => [
-  { name: "Account/Profile Settings", active: false },
-  { name: "Subscription Settings", active: false },
+  ...(isGuest.value
+    ? []
+    : [
+        { name: "Account/Profile Settings", active: false },
+        { name: "Subscription Settings", active: false },
+      ]),
   { name: "Display Settings", active: false },
   ...(isTauri
     ? [{ name: "Live Stream Settings", label: "NDI / Live Stream Settings", active: false }]
@@ -234,7 +239,11 @@ const tabs = computed<{ name: string; label?: string; active: boolean }[]>(() =>
   { name: "Performance Settings", active: false },
   { name: "Other Settings", active: false },
 ])
-const activeTab = ref(props.page || "Slide Settings")
+const guestHiddenTabs = ["Account/Profile Settings", "Subscription Settings"]
+const activeTab = ref(
+  (isGuest.value && guestHiddenTabs.includes(props.page) ? "" : props.page) ||
+    "Slide Settings"
+)
 const activeTabLabel = computed(
   () => tabs.value.find((tab) => tab.name === activeTab.value)?.label || activeTab.value
 )
@@ -388,7 +397,9 @@ watch(
     if (props.isOpen) {
       searchQuery.value = ""
       lastNoResultsQuery = ""
-      activeTab.value = props.page || "Slide Settings"
+      activeTab.value =
+        (isGuest.value && guestHiddenTabs.includes(props.page) ? "" : props.page) ||
+        "Slide Settings"
 
       // Fetch latest user settings when modal opens.
       // fetchUserSettings will skip the update if there was a recent local save,

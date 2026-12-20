@@ -33,6 +33,8 @@ const video = new File(["video"], "welcome.mp4", { type: "video/mp4" })
 
 beforeEach(() => {
   let id = 0
+  vi.stubGlobal("useApiSync", () => ({ value: true }))
+  vi.stubGlobal("useGuestMode", () => ({ isGuest: { value: false } }))
   vi.stubGlobal("useID", () => ++id)
   vi.stubGlobal("useToast", () => ({ add: vi.fn() }))
   vi.stubGlobal("usePosthogCapture", vi.fn())

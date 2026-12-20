@@ -1,4 +1,3 @@
-import { useOnline } from '@vueuse/core'
 import { useAuthStore } from '~/store/auth'
 import { useAppStore } from '~/store/app'
 import type { Schedule, Slide } from '~/types'
@@ -12,8 +11,11 @@ export default function useSchedules() {
   const authStore = useAuthStore()
   const appStore = useAppStore()
   const toast = useToast()
-  const online = useOnline()
+  const online = useApiSync()
   const getChurchId = () => authStore.user?.churchId || authStore.church?._id
+  // A guest's schedules live on this device only; signing up moves them into
+  // the new church (useGuestMigration). See useGuestMode.
+  const { isGuest } = useGuestMode()
 
   // Reactive loading state
   const loading = ref<boolean>(false)
@@ -22,6 +24,10 @@ export default function useSchedules() {
    * Create a new schedule online
    */
   const createSchedule = async (schedule: Schedule): Promise<Schedule | null> => {
+    if (isGuest.value) {
+      appStore.setActiveSchedule(schedule)
+      return schedule
+    }
     try {
       const churchId = getChurchId()
       if (!churchId) {
@@ -89,7 +95,7 @@ export default function useSchedules() {
       const schedules = data.value as Schedule[]
 
       // Merge with local schedules
-      const mergedSchedules = useMergeObjectArray(
+      const mergedSchedules = mergeSchedulesWithGuestDrafts(
         [...schedules],
         appStore.currentState.schedules
       )
@@ -123,6 +129,9 @@ export default function useSchedules() {
     scheduleId: string,
     updateData: Partial<Schedule>
   ): Promise<ScheduleUpdateResult> => {
+    // A guest's rename is already in local state; there is nowhere to send it.
+    const local = appStore.currentState.schedules.find(({ _id }) => _id === scheduleId)
+    if (isGuest.value || isGuestSchedule(local)) return { status: 'queued' }
     try {
       const churchId = getChurchId()
       if (!churchId) {
@@ -171,22 +180,25 @@ export default function useSchedules() {
    */
   const deleteSchedule = async (scheduleId: string): Promise<boolean> => {
     try {
-      const churchId = getChurchId()
-      if (!churchId) {
-        throw new Error('No church ID available')
-      }
-
-      loading.value = true
-      const { data, error } = await useAPIFetch(
-        `/church/${churchId}/schedules/${scheduleId}`,
-        {
-          method: 'DELETE',
-          key: 'delete-schedule',
+      const local = appStore.currentState.schedules.find(({ _id }) => _id === scheduleId)
+      if (!isGuest.value && !isGuestSchedule(local)) {
+        const churchId = getChurchId()
+        if (!churchId) {
+          throw new Error('No church ID available')
         }
-      )
 
-      if (error.value) {
-        throw new Error(error.value?.message || 'Failed to delete schedule')
+        loading.value = true
+        const { error } = await useAPIFetch(
+          `/church/${churchId}/schedules/${scheduleId}`,
+          {
+            method: 'DELETE',
+            key: 'delete-schedule',
+          }
+        )
+
+        if (error.value) {
+          throw new Error(error.value?.message || 'Failed to delete schedule')
+        }
       }
 
       // Remove from local state
@@ -228,7 +240,7 @@ export default function useSchedules() {
    */
   const batchUploadSchedules = async (): Promise<void> => {
     const schedules = appStore.currentState.schedules
-    const unsyncedSchedules = schedules?.filter((schedule) => !schedule?.lastUpdated)
+    const unsyncedSchedules = schedules?.filter((schedule) => !schedule?.lastUpdated && !isGuestSchedule(schedule))
 
     if (unsyncedSchedules.length === 0) {
       await fetchSchedules()

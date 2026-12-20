@@ -122,7 +122,7 @@ import {
 } from "~/composables/useEasyWorshipImport"
 
 const emit = defineEmits<{ close: []; imported: [] }>()
-const isOnline = useOnline()
+const isOnline = useApiSync()
 
 const selectedPath = ref<string | null>(null)
 const isParsing = ref(false)

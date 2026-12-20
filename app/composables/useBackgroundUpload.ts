@@ -17,7 +17,8 @@ export type BackgroundUploadEvent = {
 
 export default function useBackgroundUpload() {
   const localMedia = useLocalMediaStorage()
-  const online = useOnline()
+  const online = useApiSync()
+  const { isGuest } = useGuestMode()
   const toast = useToast()
   const uploadState = useBackgroundUploadState()
   const appStore = useAppStore()
@@ -86,6 +87,9 @@ export default function useBackgroundUpload() {
         status: "local-only",
         reason: "offline",
       })
+      // A guest's media is meant to stay on the device until they sign up:
+      // not a failure, and nothing to warn about.
+      if (isGuest.value) return "failed"
       reportCloudFailure(slideId, key, kind, "offline")
       usePosthogCapture("BACKGROUND_UPLOAD_FAILED", {
         kind,

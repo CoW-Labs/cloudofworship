@@ -343,7 +343,7 @@ const saveAndSelectImages = async (files: File[]) => {
   if (!files || files.length === 0) return
 
   const requestGeneration = ++selectionGeneration
-  const online = useOnline()
+  const online = useApiSync()
   imageCompressionLoading.value = true
   emit("loading-change", true)
   totalImages.value = files.length

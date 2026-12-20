@@ -1,4 +1,28 @@
 import { useAuthStore } from "~/store/auth"
+import { effectScope, type Ref } from "vue"
+
+const browserTokens = new WeakMap<object, Ref<string | null | undefined>>()
+
+/** Share the cookie observer across middleware, requests, and guest state. */
+export const useBrowserAuthCookie = () => {
+  const app = useNuxtApp()
+  const existing = browserTokens.get(app)
+  if (existing) return existing
+
+  const scope = effectScope(true)
+  const token = scope.run(() => {
+    const expires = new Date()
+    expires.setDate(expires.getDate() + 180)
+    return useCookie<string | null>("token", {
+      secure: !useRuntimeConfig().public.BASE_URL?.includes("localhost"),
+      sameSite: true,
+      expires,
+    })
+  })!
+  browserTokens.set(app, token)
+  app.vueApp.onUnmount(() => scope.stop())
+  return token
+}
 
 /**
  * Composable to handle authentication token storage
@@ -8,18 +32,7 @@ import { useAuthStore } from "~/store/auth"
 export const useAuthToken = () => {
   const { isTauri } = useTauri()
   const authStore = useAuthStore()
-  const runtimeConfig = useRuntimeConfig()
-  const isDevEnvironment = runtimeConfig.public.BASE_URL?.includes("localhost")
-
-  const oneHundredEightyDaysAhead = new Date()
-  oneHundredEightyDaysAhead.setDate(oneHundredEightyDaysAhead.getDate() + 180)
-
-  // Cookie instance (only used in browser)
-  const tokenCookie = useCookie("token", {
-    secure: !isDevEnvironment,
-    sameSite: true,
-    expires: oneHundredEightyDaysAhead,
-  })
+  const tokenCookie = isTauri ? null : useBrowserAuthCookie()
 
   /**
    * Get the current token value
@@ -29,7 +42,7 @@ export const useAuthToken = () => {
     if (isTauri) {
       return authStore.token
     }
-    return tokenCookie.value || authStore.token
+    return tokenCookie?.value || authStore.token
   }
 
   /**
@@ -39,11 +52,7 @@ export const useAuthToken = () => {
   const setToken = (token: string | null | undefined) => {
     authStore.setToken(token || null)
 
-    if (isTauri) {
-      return
-    }
-
-    tokenCookie.value = token
+    if (tokenCookie) tokenCookie.value = token
   }
 
   /**
@@ -52,11 +61,7 @@ export const useAuthToken = () => {
   const clearToken = () => {
     authStore.setToken(null)
 
-    if (isTauri) {
-      return
-    }
-
-    tokenCookie.value = undefined
+    if (tokenCookie) tokenCookie.value = undefined
   }
 
   return {

@@ -451,7 +451,7 @@ onUnmounted(() => {
   introHosts.value--
   actionIntro.value = null
 })
-const online = useOnline()
+const online = useApiSync()
 // Rollout switch: the camera action is only offered while the flag is on.
 const { isEnabled: cameraSlideEnabled } = useFeatureFlags("camera-slide")
 const { isEnabled: templatesEnabled } = useFeatureFlags("view-slide-templates")

@@ -108,7 +108,7 @@ const props = defineProps<{
   query?: string
 }>()
 const appStore = useAppStore()
-const online = useOnline()
+const online = useApiSync()
 const { checkFlag } = useFeatureFlags()
 const { isTeamsPlan } = useSubscription()
 const {

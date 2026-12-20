@@ -19,7 +19,7 @@
         {{ user?.fullname }}
       </h5>
       <p class="truncate text-xs leading-4 text-gray-500 dark:text-[#9BA3B2]">
-        {{ user?.email }}
+        {{ isGuest ? "Trying it out" : user?.email }}
       </p>
     </div>
 
@@ -45,6 +45,41 @@
           {{ church?.type }}
         </p>
       </div>
+    </div>
+
+    <!-- PROFILE NUDGE: stays until the viewer's profile is complete -->
+    <div
+      v-if="!isGuest && !completion.isComplete.value"
+      class="border-t border-gray-100 px-3 py-3 dark:border-white/[0.06]"
+    >
+      <button
+        class="w-full rounded-lg bg-primary-500/10 px-3 py-2.5 text-left transition-colors hover:bg-primary-500/15"
+        @click="$emit('open-profile')"
+      >
+        <span class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-gray-900 dark:text-[#F8F9FB]">
+            Finish your profile
+          </span>
+          <span class="text-[11px] text-gray-500 dark:text-[#9BA3B2]">
+            {{ completion.done.value }} of {{ completion.total.value }}
+          </span>
+        </span>
+        <span
+          class="mt-1.5 block h-1 overflow-hidden rounded-full bg-primary-500/20"
+        >
+          <span
+            class="block h-full rounded-full bg-primary-500"
+            :style="{
+              width: `${(completion.done.value / Math.max(completion.total.value, 1)) * 100}%`,
+            }"
+          />
+        </span>
+        <span
+          class="mt-1.5 block text-[11px] leading-4 text-gray-500 dark:text-[#9BA3B2]"
+        >
+          A few taps, and we'll stop guessing what you need.
+        </span>
+      </button>
     </div>
 
     <!-- ACTIONS -->
@@ -74,8 +109,19 @@
       </a>
     </div>
 
+    <!-- GUEST: nothing to sign out of, so offer the account instead -->
+    <div v-if="isGuest" class="border-t border-gray-100 py-1.5 dark:border-white/[0.06]">
+      <button
+        :class="signOutStyles"
+        @click="useGlobalEmit(appWideActions.showGuestSignup, { reason: 'save' })"
+      >
+        <SignOutIcon class="h-5 w-5 shrink-0 rotate-180" />
+        Get started for free
+      </button>
+    </div>
+
     <!-- SIGN OUT -->
-    <div class="border-t border-gray-100 py-1.5 dark:border-white/[0.06]">
+    <div v-else class="border-t border-gray-100 py-1.5 dark:border-white/[0.06]">
       <ConfirmDialog
         button-label="Sign out"
         button-icon=""
@@ -103,7 +149,10 @@ defineProps<{
   church: Church
 }>()
 
-defineEmits<{ (e: "open-settings"): void }>()
+defineEmits<{ (e: "open-settings"): void; (e: "open-profile"): void }>()
+
+const completion = useProfileCompletion()
+const { isGuest } = useGuestMode()
 
 // A hard document navigation rather than a router push: the popover this menu
 // lives in swallows the in-app transition, and /logout tears the session down

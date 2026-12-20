@@ -1,6 +1,6 @@
 import { io, Socket } from "socket.io-client"
 import { useAuthStore } from "~/store/auth"
-import { useOnline } from "@vueuse/core"
+import { useApiSync } from "~/composables/useGuestMode"
 import { watch, onUnmounted, ref } from "vue"
 import { getLiveSourceId } from "~/utils/socketSource"
 import type { LivePayload, SlidePair } from "~/types"
@@ -151,7 +151,7 @@ export const useSocketIO = (options: SocketIOOptions) => {
   } = options
 
   const runtimeConfig = useRuntimeConfig()
-  const online = useOnline()
+  const online = useApiSync()
   const nuxtApp = useNuxtApp()
   const authStore = useAuthStore()
   const { getToken } = useAuthToken()

@@ -73,6 +73,8 @@ const discardCreatedSlide = async (created: Slide) => {
 
 export default function useSlideCreation() {
   const appStore = useAppStore()
+  // A guest's media stays on the device until they sign up (useGuestMigration).
+  const { isGuest } = useGuestMode()
   const authStore = useAuthStore()
   const toast = useToast()
   const { overlaySettings } = useOverlaySettings()
@@ -633,7 +635,7 @@ export default function useSlideCreation() {
           // they get their own opt-out (Settings → Storage). Off means the video
           // stays device-local; images and audio are unaffected.
           const uploadVideos = uploadVideosToCloud
-          if (navigator.onLine) {
+          if (navigator.onLine && !isGuest.value) {
             const uploadPromises = files.map(async (file: ExtendedFileT, index: number) => {
               const blob = compressedBlobs[index]
               // Upload image and video files for durable, cross-device storage.
@@ -976,7 +978,7 @@ export default function useSlideCreation() {
                 `${tempSlide.id}-page-${obj.page}`,
                 { groupId: tempSlide.id, status: "uploaded", remoteUrl: hostedUrl }
               )
-            } else if (navigator.onLine) {
+            } else if (navigator.onLine && !isGuest.value) {
               try {
                 const uploaded = await useUploadImage(blob, {
                   signal: uploadAborters.get(tempSlide.id)?.signal,
@@ -1245,15 +1247,20 @@ export default function useSlideCreation() {
     return withInterludeData(tempSlide, { id: useID(), ...input })
   }
 
-  const createCameraSlide = (input: CameraSettings): Slide => {
+  const createCameraSlide = (
+    input: CameraSettings,
+    options: { silent?: boolean } = {}
+  ): Slide => {
     const tempSlide = { ...preSlideCreation() }
     tempSlide.layout = slideLayoutTypes.camera
     tempSlide.type = slideTypes.camera
     tempSlide.slideMode = "slide"
-    usePosthogCapture("NEW_CAMERA_SLIDE_CREATED", {
-      fit: input.fit,
-      mirror: input.mirror,
-    })
+    if (!options.silent) {
+      usePosthogCapture("NEW_CAMERA_SLIDE_CREATED", {
+        fit: input.fit,
+        mirror: input.mirror,
+      })
+    }
     return withCameraData(tempSlide, { id: useID(), ...input })
   }
 

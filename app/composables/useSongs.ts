@@ -1,8 +1,45 @@
 import { useAuthStore } from '~/store/auth'
+import { ref } from 'vue'
 import type { Song } from '~/types'
 import { rememberSongSearch } from './useSongSearchLog'
 import { safeDBOperation } from './useIndexedDB'
 import { splitSongIntoVerses } from '~/utils/songVerses'
+
+const guestSearchCache = new Map<string, { songs: Song[]; expiresAt: number }>()
+const guestSearchRequests = new Map<string, Promise<Song[]>>()
+
+const fetchGuestSongs = async (query: string): Promise<Song[]> => {
+  const trimmed = query.trim().slice(0, 100)
+  if (trimmed.length < 2) return []
+  const key = trimmed.toLowerCase()
+  const cached = guestSearchCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.songs
+  const inFlight = guestSearchRequests.get(key)
+  if (inFlight) return inFlight
+
+  const request = (async () => {
+    const { data, error } = await useAPIFetch<{
+      data: { id: string; title: string; artist?: string; firstLine?: string }[]
+    }>(`/guest/songs/search?q=${encodeURIComponent(trimmed)}`)
+    if (error.value || !Array.isArray(data.value?.data)) return []
+    const songs = data.value.data.map((result): Song => ({
+      _id: result.id,
+      id: result.id,
+      title: result.title,
+      artist: result.artist || '',
+      lyrics: result.firstLine || '',
+      isPreview: true,
+    }))
+    // A rate-limited response also returns an empty list. Keep it briefly so
+    // reopening a panel doesn't repeat the request, then allow another search.
+    guestSearchCache.delete(key)
+    if (guestSearchCache.size >= 48) guestSearchCache.delete(guestSearchCache.keys().next().value!)
+    guestSearchCache.set(key, { songs, expiresAt: Date.now() + (songs.length ? 60_000 : 5_000) })
+    return songs
+  })().finally(() => guestSearchRequests.delete(key))
+  guestSearchRequests.set(key, request)
+  return request
+}
 
 /**
  * Library songs this device has already claimed, kept in IndexedDB's `cached`
@@ -26,7 +63,7 @@ const claimedSongKey = (churchId: string, songId: string) =>
 
 const readClaimedSong = async (
   churchId: string,
-  preview: Song
+  preview: Pick<Song, '_id' | 'updatedAt'>
 ): Promise<Song | null> => {
   const songId = (preview as any)?._id
   if (!songId || !preview.updatedAt) return null
@@ -75,6 +112,7 @@ export default function useSongs() {
   const authStore = useAuthStore()
   const toast = useToast()
   const churchId = authStore.user?.churchId
+  const { isGuest } = useGuestMode()
 
   // Reactive states
   const loading = ref<boolean>(false)
@@ -88,6 +126,7 @@ export default function useSongs() {
     limit: number = 20,
     source?: 'songs-list' | 'quick-actions'
   ): Promise<Song[]> => {
+    if (isGuest.value) return searchSongsAsGuest(query)
     try {
       loading.value = true
 
@@ -126,6 +165,23 @@ export default function useSongs() {
         description: error.message,
         color: 'red',
       })
+      return []
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /**
+   * A guest sees titles and first lines only (GET /guest/songs/search, at most
+   * 6, rate limited). Adding one is a sign-up ask; see claimSong.
+   */
+  const searchSongsAsGuest = async (query: string): Promise<Song[]> => {
+    try {
+      loading.value = true
+      const songsData = await fetchGuestSongs(query)
+      songs.value = songsData
+      return songsData
+    } catch {
       return []
     } finally {
       loading.value = false
@@ -272,8 +328,16 @@ export default function useSongs() {
    * Never queued offline: a retried claim would spend a song later for a slide
    * that was never made.
    */
-  const claimSong = async (song: Song): Promise<Song | null> => {
-    const songId = (song as any)?._id
+  const claimSong = async (
+    song: Pick<Song, '_id'> & Partial<Song>,
+    options: { timeout?: number } = {}
+  ): Promise<Song | null> => {
+    const songId = song._id
+    // A guest adds a library song by signing up; it is claimed after.
+    if (isGuest.value) {
+      useGlobalEmit(appWideActions.showGuestSignup, { reason: 'library-song', songId })
+      return null
+    }
     // Read at call time: PreviewContent creates this composable at setup,
     // possibly before the signed-in user has loaded.
     const claimChurchId = authStore.user?.churchId
@@ -299,7 +363,7 @@ export default function useSongs() {
     claimsInFlight.add(songId)
     const { data, error } = await useAPIFetch(
       `/church/${claimChurchId}/songs/${songId}/claim`,
-      { method: 'POST' }
+      { method: 'POST', ...options, queueOffline: false }
     ).finally(() => claimsInFlight.delete(songId))
 
     if (error.value) {

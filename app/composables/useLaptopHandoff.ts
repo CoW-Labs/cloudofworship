@@ -13,7 +13,7 @@ import type { Schedule } from "~/types"
  */
 export const useLaptopHandoff = () => {
   const authStore = useAuthStore()
-  const online = useOnline()
+  const online = useApiSync()
   const toast = useToast()
 
   const isEmailing = ref(false)

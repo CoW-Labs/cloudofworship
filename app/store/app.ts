@@ -1033,18 +1033,21 @@ export const useAppStore = defineStore("app", {
     //   this.activeLiveWindows = JSON.stringify(windows)
     // },
     signOut() {
-      // Match the legacy sign-out behaviour, which removed all persisted
-      // activeSlides, so another account on this device cannot inherit them.
-      cancelAllPendingSlideShadowPuts()
+      // Church data leaves with the account. Untransferred guest drafts belong
+      // to the device and can still be opened in guest mode.
+      const drafts = this.currentState.schedules.filter(isGuestSchedule)
+      const draftIds = new Set(drafts.map(({ _id }) => _id))
+      if (draftIds.size) void flushSlideShadowWrites()
+      else cancelAllPendingSlideShadowPuts()
       enqueueSlideShadowWrite("sign out", (repository) =>
-        repository.clearAllSlides()
+        repository.clearAllSlides(draftIds)
       )
-      this.setSchedules([])
-      this.setActiveSchedule(null)
+      this.setSchedules(drafts)
+      this.setActiveSchedule(drafts[0] ?? null)
       this.setActiveSlides([])
       this.setLiveOutputSlidesId([])
       this.setLiveSlide("")
-      this.currentState.slidePairs = []
+      this.currentState.slidePairs = this.allSlidePairs.filter(({ scheduleId }) => draftIds.has(scheduleId))
       this.currentState.livePairId = null
       this.setEmitter(null)
       this.setAppSettings({

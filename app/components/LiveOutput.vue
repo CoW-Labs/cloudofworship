@@ -695,7 +695,7 @@ const {
 const { canUseStageStreamLink, isStageLinkCopying, copyStageStreamURL } =
   useStageStreamLink()
 
-const online = useOnline()
+const online = useApiSync()
 const { hasAccessToFeature, isPlanKnown } = useSubscription()
 
 // Driving another computer's screen from a phone is the Teams part of mobile;

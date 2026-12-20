@@ -1,7 +1,7 @@
 <template>
   <!-- Text variant: a bare inline link for tight spots like an empty state. -->
   <button
-    v-if="variant === 'text'"
+    v-if="!isGuest && variant === 'text'"
     type="button"
     class="group inline-flex items-center gap-1.5 rounded text-sm font-medium text-[#E5675E] dark:text-[#FF8980] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8980]"
     :aria-label="`${title}. Upgrade to Teams`"
@@ -11,7 +11,7 @@
     <span>{{ title }}</span>
   </button>
   <button
-    v-else
+    v-else-if="!isGuest"
     type="button"
     class="cow-teams-preview-notice group block w-full rounded-2xl text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8980]"
     :aria-label="`${title}. Upgrade to Teams`"
@@ -46,6 +46,9 @@
  * panel's own Create/Add button is what actually stops them; this only says
  * so up front.
  */
+// Guests are already being asked to sign up; no Teams banner on top.
+const { isGuest } = useGuestMode()
+
 const props = defineProps<{
   /** The action name, so the upgrade modal opens with that feature's copy. */
   feature: string

@@ -1,6 +1,5 @@
 <template>
   <div
-    v-if="!loadingResources"
     class="app-ctn flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-gray-100 text dark:bg-[#111722]"
     :style="{
       paddingTop: 'env(safe-area-inset-top)',
@@ -8,75 +7,79 @@
       paddingRight: 'env(safe-area-inset-right)',
     }"
   >
-    <!-- Hidden, not unmounted, while a mobile tab takes the whole screen:
-         the navbar registers its listeners once when it mounts. `contents`
-         keeps the wrapper out of the layout when it is showing. -->
-    <div v-show="!mobileChromeHidden" class="contents">
-      <Navbar :app-version="appVersion" :online="isAppOnline" />
-    </div>
-    <TopBanner :hidden="mobileChromeHidden">
-      <slot />
-    </TopBanner>
-    <FullScreenLoader v-if="fullScreenLoading" />
-    <ClientOnly>
-      <Transition name="fade-sm">
-        <OfflineNotification
-          v-show="isOfflineToastOpen"
-          @close="isOfflineToastOpen = false"
-        />
-      </Transition>
-      <Transition name="fade-sm">
-        <UpdateNotification />
-      </Transition>
-      <Transition name="fade-sm">
-        <SongDestinationPrompt />
-      </Transition>
-      <AdvertModal
-        v-model="showAdvertModal"
-        :active-advert="currentState?.activeAdvert"
-      />
-      <UpgradePlanModal />
-      <SlideConflictModal />
-      <StreamPreflightModal v-if="isTauriApp" />
-      <OnboardingTour />
-      <SatisfactionPromptModal ref="satisfactionPrompt" />
-      <LazyPillarPanel
-        v-if="pillarEnabled"
-        :open-source="pillarOpenSource"
-        @open-request-handled="pillarOpenSource = null"
-      />
-    </ClientOnly>
-  </div>
-  <Transition name="fade-sm">
-    <div
-      v-if="loadingResources"
-      class="loading-ctn h-[100vh] w-[100vw] fixed inset-0 z-50 grid place-items-center bg-white px-6 text-[#131724] dark:bg-[#131724] dark:text-white"
-      :class="{ 'christmas-splash-active': showChristmasSplash }"
-    >
-      <div v-if="showChristmasSplash" class="christmas-splash-art" aria-hidden="true">
-        <div class="christmas-splash-lights"></div>
-        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
-        <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+    <template v-if="!loadingResources">
+      <!-- Hidden, not unmounted, while a mobile tab takes the whole screen:
+           the navbar registers its listeners once when it mounts. `contents`
+           keeps the wrapper out of the layout when it is showing. -->
+      <div v-show="!mobileChromeHidden" class="contents">
+        <Navbar :app-version="appVersion" :online="isAppOnline" />
+        <ClientOnly><LazyGuestStrip v-if="isGuest" /></ClientOnly>
       </div>
-      <div class="wrapper flex w-full max-w-[324px] flex-col items-center">
-        <CoWSplashLogo class="w-[76px] shrink-0" />
-
-        <div
-          class="christmas-splash-progress bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
-          role="progressbar"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-valuenow="overallLoadingProgress"
-          :aria-label="loadingDetail || currentLoadingTask.description"
-        >
-          <div
-            class="h-full rounded-full bg-current transition-[width] duration-500 ease-out"
-            :style="{ width: `${Math.max(overallLoadingProgress, 3)}%` }"
+      <TopBanner :hidden="mobileChromeHidden">
+        <slot />
+      </TopBanner>
+      <FullScreenLoader v-if="fullScreenLoading" />
+      <ClientOnly>
+        <Transition name="fade-sm">
+          <OfflineNotification
+            v-show="isOfflineToastOpen"
+            @close="isOfflineToastOpen = false"
           />
+        </Transition>
+        <Transition name="fade-sm">
+          <UpdateNotification />
+        </Transition>
+        <Transition name="fade-sm">
+          <SongDestinationPrompt />
+        </Transition>
+        <AdvertModal
+          v-model="showAdvertModal"
+          :active-advert="currentState?.activeAdvert"
+        />
+        <UpgradePlanModal />
+        <SlideConflictModal />
+        <StreamPreflightModal v-if="isTauriApp" />
+        <OnboardingTour />
+        <SatisfactionPromptModal v-if="!isGuest" ref="satisfactionPrompt" />
+        <LazyGuestModeHost v-if="isGuest" />
+        <LazyPillarPanel
+          v-if="pillarEnabled"
+          :open-source="pillarOpenSource"
+          @open-request-handled="pillarOpenSource = null"
+        />
+      </ClientOnly>
+    </template>
+    <Transition name="fade-sm">
+      <div
+        v-if="loadingResources"
+        class="loading-ctn h-[100vh] w-[100vw] fixed inset-0 z-50 grid place-items-center bg-white px-6 text-[#131724] dark:bg-[#131724] dark:text-white"
+        :class="{ 'christmas-splash-active': showChristmasSplash }"
+      >
+        <div v-if="showChristmasSplash" class="christmas-splash-art" aria-hidden="true">
+          <div class="christmas-splash-lights"></div>
+          <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+          <div class="christmas-splash-grove"><span></span><span></span><span></span></div>
+        </div>
+        <div class="wrapper flex w-full max-w-[324px] flex-col items-center">
+          <CoWSplashLogo class="w-[76px] shrink-0" />
+
+          <div
+            class="christmas-splash-progress bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="overallLoadingProgress"
+            :aria-label="loadingDetail || currentLoadingTask.description"
+          >
+            <div
+              class="h-full rounded-full bg-current transition-[width] duration-500 ease-out"
+              :style="{ width: `${Math.max(overallLoadingProgress, 3)}%` }"
+            />
+          </div>
         </div>
       </div>
-    </div>
-  </Transition>
+    </Transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -105,6 +108,7 @@ import { appWideActions, backgroundTypes, WEBVIEW2_WINDOW_OPTIONS } from "~/util
 import { isRetryableMediaDownloadError } from "~/utils/mediaDownloadErrors"
 import { safeDBOperation } from "~/composables/useIndexedDB"
 import { invalidateHymnCache } from "~/composables/useHymn"
+import { guestStarterTemplate } from "~/utils/scheduleTemplates"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { cloneDurableSlide } from "~/utils/durableSlide"
 import { stageTimerReading } from "~/utils/stageTimer"
@@ -137,9 +141,20 @@ const props = defineProps({
 })
 
 const online = useOnline()
+// Online and allowed to talk to our API: false for a guest (see useGuestMode).
+const apiSync = useApiSync()
+const { isGuest, record: guestRecord } = useGuestMode()
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const nuxtApp = useNuxtApp()
+const resumeGuestWork = () => {
+  if (!guestRecord.value || !authStore.user?.churchId) return
+  void nuxtApp.runWithContext(() => useGuestMigration().resumeIfNeeded())
+}
 const loadingResources = ref<boolean>(true)
+watch(apiSync, (isOnline) => {
+  if (isOnline && !loadingResources.value) resumeGuestWork()
+})
 const downloadStep = ref<number>(0)
 const downloadResource = ref<string>("")
 const downloadProgress = ref<string>("0")
@@ -376,7 +391,7 @@ const PLAN_REVALIDATE_INTERVAL_MS = 5 * 60 * 1000
 let lastPlanRevalidateAt = Date.now()
 
 const revalidateChurchPlan = () => {
-  if (!online.value) return
+  if (!apiSync.value) return
   if (!authStore.user?.churchId) return
   if (Date.now() - lastPlanRevalidateAt < PLAN_REVALIDATE_INTERVAL_MS) return
 
@@ -425,7 +440,7 @@ const scheduleCloudRetry = (reconnected = false) => {
   cloudRetryTimer = setTimeout(() => {
     const afterReconnect = cloudRetryAfterReconnect
     cloudRetryAfterReconnect = false
-    if (!online.value) return
+    if (!apiSync.value) return
     retryActiveScheduleUploads({ reconnected: afterReconnect }).catch((err) =>
       console.error("Cloud upload retry sweep failed:", err)
     )
@@ -449,6 +464,10 @@ onUnmounted(() => {
 })
 
 const fetchHymns = async () => {
+  if (isGuest.value) {
+    await loadBundledHymns()
+    return
+  }
   if (!online.value) {
     setLoadingTask(
       "hymns",
@@ -508,6 +527,20 @@ const fetchHymns = async () => {
       "Unable to refresh hymns. Local cache will be used.",
       100
     )
+  }
+}
+
+// A guest cannot reach the hymn API, so the copy shipped with the app is used.
+const loadBundledHymns = async () => {
+  try {
+    const db = useIndexedDB()
+    if ((await db.bibleAndHymns.get("hymns"))?.data?.length) return
+    const hymns = await $fetch<any[]>("/hymns.json")
+    await safeDBOperation((d) => d.bibleAndHymns.put(tempBibleVersion("hymns", hymns)))
+    invalidateHymnCache()
+    useGlobalEmit(appWideActions.hymnsUpdated)
+  } catch (err) {
+    console.warn("Failed to load bundled hymns:", err)
   }
 }
 
@@ -786,6 +819,35 @@ const tempBibleVersion = (version: string, data: any) => ({
   updatedAt: new Date().toISOString(),
 })
 
+const ensureKjvBible = async () => {
+  const db = useIndexedDB()
+  if (await db.bibleAndHymns.get("KJV")) return
+  try {
+    let kjvBible = await useDetailedFetch(
+      await bibleVersionAssetUrl("KJV"),
+      downloadProgress
+    )
+    kjvBible = await kjvBible.json()
+    await safeDBOperation((d) => d.bibleAndHymns.put(tempBibleVersion("KJV", kjvBible)))
+  } catch (err) {
+    console.warn("Failed to download KJV Bible:", err)
+  }
+}
+
+/**
+ * A guest's first visit opens on a ready service instead of a blank page:
+ * a countdown, a welcome and John 3:16, all on this device only. Later
+ * visits keep whatever they have.
+ */
+const ensureGuestStarterSchedule = async () => {
+  if (appStore.currentState.schedules?.length) return
+  setLoadingTask("startup", "Setting up your first service.", 90)
+  await useScheduleTemplates().createScheduleFromTemplate(
+    guestStarterTemplate,
+    "Sunday Service"
+  )
+}
+
 const showAdvertModal = ref(false)
 const SHOWN_ADVERTS_KEY = "cow-shown-advert-ids"
 
@@ -828,7 +890,7 @@ const downloadEssentialResources = async () => {
   // background after the loading screen is dismissed.
   setLoadingTask("startup", "Refreshing account, church, and schedules.", 5)
 
-  if (online.value) {
+  if (apiSync.value) {
     // fetchChurch() and retrieveSchedules() read churchId out of the store
     // rather than taking it as an argument, so they can only run alongside
     // fetchUser() once something has already put it there. After the first
@@ -871,6 +933,8 @@ const downloadEssentialResources = async () => {
     } else {
       await Promise.allSettled([fetchChurch(), retrieveSchedules()])
     }
+  } else if (isGuest.value) {
+    await ensureGuestStarterSchedule()
   } else {
     setLoadingTask("startup", "Offline: using saved account and app settings.", 100)
     await retrieveSchedules()
@@ -903,6 +967,7 @@ const downloadEssentialResources = async () => {
     appStore.currentState.activeSchedule?._id
   )
   overrideAppSettings()
+  if (apiSync.value && authStore.user?.churchId) resumeGuestWork()
 
   // ── Phase 2: Background ───────────────────────────────────────────────────
   // These run after the workspace is visible. Errors are isolated and non-fatal.
@@ -917,27 +982,13 @@ const downloadEssentialResources = async () => {
             : undefined
         )
       }),
-      refreshLibrary(),
-      fetchPlans(),
+      apiSync.value ? refreshLibrary() : null,
+      apiSync.value ? fetchPlans() : null,
       // Feeds the expiry banner. Background only, never awaited by the UI.
-      refreshSubscriptionDetails(),
+      apiSync.value ? refreshSubscriptionDetails() : null,
       saveAllBackgroundVideos(),
       // KJV Bible — only downloads once per device
-      (async () => {
-        const tempBible = await db.bibleAndHymns.get("KJV")
-        if (!tempBible) {
-          try {
-            let kjvBible = await useDetailedFetch(
-              await bibleVersionAssetUrl("KJV"),
-              downloadProgress
-            )
-            kjvBible = await kjvBible.json()
-            await safeDBOperation((d) => d.bibleAndHymns.put(tempBibleVersion("KJV", kjvBible)))
-          } catch (err) {
-            console.warn("Failed to download KJV Bible:", err)
-          }
-        }
-      })(),
+      ensureKjvBible(),
       fetchHymns(),
       // User settings + preferred non-KJV Bible version
       (async () => {
@@ -1022,7 +1073,7 @@ const overrideAppSettings = async () => {
 
 const retrieveSchedules = async () => {
   const churchId = authStore.user?.churchId || authStore.church?._id
-  if (!isAppOnline.value) {
+  if (!apiSync.value) {
     setLoadingTask(
       "schedules",
       "Offline: using schedules saved on this device.",
@@ -1044,7 +1095,7 @@ const retrieveSchedules = async () => {
   const { data } = await useAPIFetch(`/church/${churchId}/schedules`)
 
   const schedules = data.value ? (data.value as unknown as Schedule[]) : []
-  const mergedSchedules = useMergeObjectArray(
+  const mergedSchedules = mergeSchedulesWithGuestDrafts(
     [...schedules],
     appStore.currentState.schedules
   )
@@ -1448,6 +1499,7 @@ async function openTauriLiveWindow() {
     if (existingLiveWindow) {
       await trackTauriLiveWindow(existingLiveWindow)
       await existingLiveWindow.setFocus()
+      useGlobalEmit(appWideActions.liveWindowOpened)
       await startConfiguredNdiOutputs()
       return
     }
@@ -1552,6 +1604,7 @@ async function openTauriLiveWindow() {
       void liveWindow.once("tauri://created", () => resolve()).catch(reject)
     })
     await trackTauriLiveWindow(liveWindow)
+    useGlobalEmit(appWideActions.liveWindowOpened)
     if (isFullscreen) await fullscreenOnScreen(liveWindow, bounds.x, bounds.y)
     await startConfiguredNdiOutputs()
   } catch (error) {
@@ -1590,6 +1643,7 @@ function openWindow(
     closeAllWindows()
   } else {
     windowRefs.value = [...windowRefs.value, windowRef]
+    useGlobalEmit(appWideActions.liveWindowOpened)
   }
 }
 
@@ -2214,7 +2268,7 @@ onMounted(async () => {
   // gate the loading screen spent a connection on a payload nobody reads yet,
   // so the request now happens only when the modal is about to open.
   setTimeout(async () => {
-    if (!online.value || isNewCampaignAccount(authStore.user?.createdAt)) return
+    if (!apiSync.value || isNewCampaignAccount(authStore.user?.createdAt)) return
 
     try {
       const advert = await fetchActiveAdvert()

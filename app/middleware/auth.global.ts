@@ -1,5 +1,9 @@
 import { useAuthStore } from "~/store/auth"
 import { hasPendingSelah, rememberSelah } from "~/composables/useOpenSelah"
+import { useGuestMode, isPhoneDevice, type GuestSource } from "~/composables/useGuestMode"
+
+const guestSourceFromQuery = (from: unknown): GuestSource =>
+  from === "signup" ? "signup-link" : from === "login" ? "login-link" : "url"
 
 // A handoff link (see useLaptopHandoff) opened in this tab. Once per page load:
 // the query stays on "/" across later navigations and through sign-in.
@@ -22,7 +26,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
   if (isTauri) {
     token = authStore.token
   } else {
-    const tokenCookie = useCookie('token')
+    const tokenCookie = useBrowserAuthCookie()
     token = tokenCookie.value || authStore.token
   }
 
@@ -42,6 +46,23 @@ export default defineNuxtRouteMiddleware((to, from) => {
     }
     if (hasSession && authStore.user?.emailVerified === false) {
       return navigateTo("/verify")
+    }
+  }
+
+  // Guest mode: trying the operator without an account. Only "/" and the
+  // public pages are open to a guest; anything that needs a church signs up.
+  if (!hasSession && !isPublicPath && !isAuthPath && to.path !== "/verify") {
+    const guest = useGuestMode()
+    if (to.path === "/" && !guest.isGuest.value && guest.guestAllowed()) {
+      if (to.query.try === "1") guest.startGuest(guestSourceFromQuery(to.query.from))
+      else if (isTauri) guest.startGuest("desktop")
+    }
+    if (guest.isGuest.value) {
+      if (to.path === "/") return
+      return navigateTo("/signup?from=guest")
+    }
+    if (to.query.try === "1" && isPhoneDevice()) {
+      return navigateTo("/signup?phone=1")
     }
   }
 
