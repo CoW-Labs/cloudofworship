@@ -12,6 +12,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SIGNUP_STEP1_ATTEMPTED` | `signupMethod` | User submits email/password or initiates Google OAuth | ✅ Exists |
 | `SIGNUP_STEP1_COMPLETED` | `signupMethod` | Step 1 (user creation) succeeds | ✅ Exists |
 | `SIGNUP_STEP1_FAILED` | `signupMethod`, `error` | Step 1 fails | ✅ Exists |
+| `SIGNUP_EXISTING_ACCOUNT_REDIRECTED` | `method` | Email already has an account; sent to log-in with it filled in | ✅ Exists |
 | `SIGNUP_STEP2_ATTEMPTED` | `churchName`, `churchType` | User creates church profile | ✅ Exists |
 | `SIGNUP_STEP2_COMPLETED` | `churchName`, `churchType` | Church profile created | ✅ Exists |
 | `SIGNUP_STEP2_FAILED` | `error` | Church creation fails | ✅ Exists |

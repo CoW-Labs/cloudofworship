@@ -566,6 +566,27 @@ const updateChurchProfile = async (
   return updatedChurch
 }
 
+// The email already has an account: take them to sign in with it filled in,
+// instead of leaving them on a red toast.
+const loginPrefillEmail = useState<string>("login-prefill-email", () => "")
+const sendExistingAccountToLogin = (
+  method: "email" | "google",
+  existingEmail: string
+) => {
+  usePosthogCapture("SIGNUP_EXISTING_ACCOUNT_REDIRECTED", { method })
+  loginPrefillEmail.value = existingEmail
+  toast.add({
+    title: "Good news, you already have an account",
+    description:
+      method === "google"
+        ? "This email signs in with a password. Sign in below."
+        : "Sign in with your password below.",
+    color: "primary",
+    icon: "i-bx-user-check",
+  })
+  navigateTo("/login")
+}
+
 const createEmailAccount = async () => {
   const utmParams = getUTMParams(route)
   const { data, error } = await useAPIFetch<SignupResponseT, ApiErrorT>(
@@ -589,10 +610,12 @@ const createEmailAccount = async () => {
         ? "Email already exists"
         : getErrorMessage(error.value),
     })
+    if (emailExists) {
+      sendExistingAccountToLogin("email", email.value)
+      return null
+    }
     toast.add({
-      title: emailExists
-        ? "Email linked to an account"
-        : getErrorMessage(error.value),
+      title: getErrorMessage(error.value),
       color: "red",
       icon: "i-bx-error",
     })
@@ -892,13 +915,15 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
           ? "Email already exists"
           : error.value?.data?.message,
       })
-      toast.add({
-        title: error.value?.data?.error?.includes("E11000")
-          ? "Email linked to an account. Sign in instead."
-          : getErrorMessage(error.value),
-        color: "red",
-        icon: "i-bx-error",
-      })
+      if (error.value?.data?.error?.includes("E11000")) {
+        sendExistingAccountToLogin("google", gUser?.email || "")
+      } else {
+        toast.add({
+          title: getErrorMessage(error.value),
+          color: "red",
+          icon: "i-bx-error",
+        })
+      }
     } else {
       const newUser = data.value?.data?.newUser
       const existingUser = data.value?.data?.user

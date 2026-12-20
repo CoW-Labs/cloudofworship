@@ -325,6 +325,13 @@ const handleGoogleSignIn = async (redirectResult?: UserCredential) => {
 onMounted(async () => {
   usePosthogCapture("LOGIN_PAGE_VIEWED")
 
+  // Sent here from sign-up because the email already has an account.
+  const prefill = useState<string>("login-prefill-email", () => "")
+  if (prefill.value) {
+    email.value = prefill.value
+    prefill.value = ""
+  }
+
   const redirectResult = await checkRedirectResult()
   if (redirectResult?.user) {
     await handleGoogleSignIn(redirectResult)
