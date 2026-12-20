@@ -583,9 +583,11 @@ const isActionDisabled = computed(() => {
 const emitParameter = computed(() => {
   switch (props.action?.type) {
     case slideTypes.bible:
-      return props.action?.bibleChapterAndVerse
-        ? `${props.action?.bibleBookIndex}:${props.action?.bibleChapterAndVerse}`
-        : ""
+      // A bare book ("Psalms") opens what its preview shows: chapter 1:1.
+      if (!props.action?.bibleBookIndex) return ""
+      return `${props.action.bibleBookIndex}:${
+        props.action?.bibleChapterAndVerse || "1:1"
+      }`
     case slideTypes.hymn:
       return `${props.action?.hymnIndex}`
     case slideTypes.song:

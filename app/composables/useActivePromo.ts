@@ -5,6 +5,7 @@ export type PromoAction =
   | { type: "external" | "quickAction"; target: string }
   | { type: "settings"; target?: string }
   | { type: "upgrade" }
+  | { type: "none" }
 
 export type ActivePromo = {
   _id: string

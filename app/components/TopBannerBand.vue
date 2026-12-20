@@ -14,7 +14,9 @@
       </p>
     </div>
     <div class="flex shrink-0 items-center gap-1 sm:gap-2">
+      <!-- A message-only promo has no label, so no button. -->
       <button
+        v-if="daysLeft != null || ctaLabel"
         type="button"
         class="top-banner-pill min-h-7 max-w-[28vw] break-words rounded-full px-3 py-1 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current sm:px-4"
         @click="$emit('action')"
