@@ -131,17 +131,6 @@ export const appWideActions = {
  * src/modules/promo/controller.js (`quickActions`); change both together. An
  * id the app does not list here is ignored, so the button does nothing.
  */
-export const PROMO_QUICK_ACTIONS = [
-  appWideActions.newBible,
-  appWideActions.newSearchBible,
-  appWideActions.newHymn,
-  appWideActions.addSong,
-  appWideActions.newLibrary,
-  appWideActions.newSongSearch,
-  appWideActions.newMedia,
-  appWideActions.newCountdown,
-  appWideActions.newInterlude,
-] as const
 
 export const quickActionsArr: QuickAction[] = [
   {
@@ -778,6 +767,22 @@ export const quickActionsArr: QuickAction[] = [
   // tier: 'teams',
   //   // type: slideTypes.text
   // },
+]
+
+// Quick actions a promo button may open: every one in quickActionsArr, except
+// settings (promos have their own "settings" type) and Sign Out. The API keeps
+// the same ids in src/modules/promo/controller.js and the app ignores any id
+// not listed here, so change both together.
+const PROMO_EXCLUDED_ACTIONS: string[] = [
+  appWideActions.openSettings,
+  appWideActions.signOut,
+]
+export const PROMO_QUICK_ACTIONS: string[] = [
+  ...new Set(
+    quickActionsArr
+      .map((item) => item.action)
+      .filter((action) => !PROMO_EXCLUDED_ACTIONS.includes(action))
+  ),
 ]
 
 /**
