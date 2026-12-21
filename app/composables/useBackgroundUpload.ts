@@ -35,7 +35,7 @@ export default function useBackgroundUpload() {
           : "Free cloud storage full",
         description: isTeamsPlan.value
           ? `This ${kind} will only be available on this device until you free up cloud storage.`
-          : `This ${kind} will only be available on this device. Upgrade to Teams for 5GB of synced cloud storage.`,
+          : `This ${kind} will only be available on this device. ${STORAGE_UPSELL}`,
         icon: "i-bx-cloud",
         color: "amber",
       })

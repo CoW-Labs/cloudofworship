@@ -251,7 +251,8 @@ const {
 } = useLivestreamLink()
 const { canUseStageStreamLink, isStageLinkCopying, copyStageStreamURL } =
   useStageStreamLink()
-const { hasAccessToFeature } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const canStreamFromApp = computed(() => hasAccessToFeature(DIRECT_STREAMING))
 const canOpenStageDisplay = computed(() =>
   hasAccessToFeature(appWideActions.openStageDisplay)
 )
@@ -264,6 +265,7 @@ const { streamOnGoLive, hasStreamKey: hasKey } = useStreamOutput()
 const goLiveAndStream = () => {
   if (props.isLiveWindowActive) return
   secondaryActionPopoverOpen.value = false
+  if (!requireFeatureAccess(DIRECT_STREAMING)) return
   if (!hasKey.value) {
     useGlobalEmit(appWideActions.openSettings, "Live Stream Settings")
     return
@@ -275,7 +277,7 @@ const goLiveMenuItems = computed(() => [
   {
     label: "Open live window",
     desc:
-      streamOnGoLive.value && hasKey.value
+      streamOnGoLive.value && hasKey.value && canStreamFromApp.value
         ? "Opens the live display and streams it"
         : "Opens another browser window with the live display",
     icon: "",
@@ -285,7 +287,8 @@ const goLiveMenuItems = computed(() => [
     onClick: () => useGlobalEmit(appWideActions.goLive),
   },
   // Desktop only, and redundant once "Open live window" already streams.
-  ...(isTauri && !(streamOnGoLive.value && hasKey.value)
+  ...(isTauri &&
+  !(streamOnGoLive.value && hasKey.value && canStreamFromApp.value)
     ? [
         {
           label: "Go live and stream",
@@ -295,7 +298,7 @@ const goLiveMenuItems = computed(() => [
           icon: "i-ph-broadcast",
           svgIcon: undefined,
           disabled: props.isLiveWindowActive,
-          locked: false,
+          locked: !canStreamFromApp.value,
           onClick: goLiveAndStream,
         },
       ]

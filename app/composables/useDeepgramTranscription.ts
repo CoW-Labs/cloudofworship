@@ -376,7 +376,20 @@ export default function useDeepgramTranscription() {
               },
             ],
           }
-        : {}),
+        : useSubscription().hasPlanAtLeast('teams_plus')
+        ? {}
+        : {
+            actions: [
+              {
+                label: 'See Teams Plus',
+                click: () =>
+                  useGlobalEmit(appWideActions.showUpgradeModal, {
+                    feature: 'more-transcription',
+                    tier: 'teams_plus',
+                  }),
+              },
+            ],
+          }),
     })
   }
 

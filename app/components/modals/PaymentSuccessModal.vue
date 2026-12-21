@@ -40,7 +40,7 @@
         </svg>
 
         <h2 class="success-title">
-          Team Activated
+          {{ planName || "Teams" }} activated
           <svg
             class="sparkles sparkles-lilac"
             viewBox="406 126 32 32"
@@ -124,10 +124,12 @@
 <script setup lang="ts">
 import "~~/design-system/tokens.css"
 import "~~/design-system/components.css"
+import { PLAN_LIMITS, type PaidTier } from "~/utils/planTier"
 
 const props = defineProps<{
   modelValue: boolean
   planName: string
+  tier?: PaidTier
 }>()
 
 const emit = defineEmits<{
@@ -147,13 +149,18 @@ const avatars = [
   { initials: "IA", tone: "tone-gold" },
 ]
 
-const features = [
-  "Unlimited presentations & slides",
-  "Advanced media and text slides integration",
-  "Access over 15,000+ songs in our global library",
-  "5GB Cloud Storage for your fellow stewards",
-  "Priority support",
-]
+const features = computed(() => {
+  const limits = PLAN_LIMITS[props.tier ?? "teams"]
+  return [
+    ...(props.tier === "teams_plus"
+      ? ["Go live on YouTube straight from the desktop app"]
+      : ["Unlimited presentations & slides"]),
+    "Access over 15,000+ songs in our global library",
+    `Room for ${limits.people} people in your workspace`,
+    `${limits.storage} of cloud storage for your fellow stewards`,
+    "Priority support",
+  ]
+})
 
 // Escape dismisses it even though `prevent-close` ignores overlay clicks.
 const dismiss = () => {

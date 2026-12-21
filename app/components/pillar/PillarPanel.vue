@@ -959,10 +959,14 @@ const removePhoto = (index: number) => {
   if (removed) revokePhotoPreview(removed)
 }
 
-/** Pillar is part of Teams: the same upgrade prompt as the rest of the app. */
+/** The same upgrade prompt as the rest of the app, opened on the plan that helps. */
 const showUpgrade = () => {
-  usePosthogCapture("PILLAR_UPGRADE_CLICKED")
-  useGlobalEmit(appWideActions.showUpgradeModal)
+  const tier = needsUpgrade.value ?? "teams"
+  usePosthogCapture("PILLAR_UPGRADE_CLICKED", { requiredTier: tier })
+  useGlobalEmit(appWideActions.showUpgradeModal, {
+    tier,
+    feature: tier === "teams_plus" ? "pillar-notes" : undefined,
+  })
 }
 
 // Spoken words join what was typed before the mic was turned on.

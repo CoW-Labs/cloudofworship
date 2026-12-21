@@ -38,6 +38,14 @@
         </span>
       </template>
 
+      <CowTeamsPreviewNotice
+        v-if="!canStream"
+        class="mb-3"
+        :feature="DIRECT_STREAMING"
+        tier="teams_plus"
+        title="Streaming straight from the app is part of Teams Plus. OBS and vMix still work on Teams."
+      />
+
       <SettingsRow
         label="Stream to"
         description="Where your stream goes. Pick Other for any RTMP server."
@@ -265,6 +273,7 @@
 
 <script setup lang="ts">
 import { STREAM_DESTINATIONS } from "~/composables/useStreamOutput"
+import { DIRECT_STREAMING } from "~/composables/useSubscription"
 
 const { enabled: ndiOnly } = useNdiOnlyMode()
 // Off: the original Live-only NDI from the live window.
@@ -310,7 +319,10 @@ const {
 } = useStreamOutput()
 
 // Use the same window creation and preflight sequence as the Go Live menu.
+const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const canStream = computed(() => hasAccessToFeature(DIRECT_STREAMING))
 const startStream = () => {
+  if (!requireFeatureAccess(DIRECT_STREAMING)) return
   if (streamSource.value === "test") return startSource()
   useGlobalEmit(appWideActions.goLive, { stream: true })
 }

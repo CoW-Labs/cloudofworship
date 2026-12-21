@@ -176,7 +176,7 @@ const { appInfo, fetchAppInfo } = useAppInfo()
 const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
-const { hasAccessToFeature } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
 // Invites a free church typed in at signup go out once it can invite.
 const { sendHeldInvitesIfAllowed } = useHeldInvites()
 watch(
@@ -578,6 +578,8 @@ emitter.on("selected-schedule", (schedule: Schedule) => {
 
 emitter.on("go-live", async (options?: { stream?: boolean }) => {
   const { isTauri } = useTauri()
+  // Asked to stream without Teams Plus: the upgrade modal, and nothing opens.
+  if (options?.stream && !requireFeatureAccess(DIRECT_STREAMING)) return
   // "Go live and stream" in the Go Live menu streams this once; the settings
   // toggle streams on every Go Live.
   pendingStreamGoLive = options?.stream === true
@@ -619,6 +621,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   // One flow: once the live window is up, also start the online stream if the
   // operator asked for it and entered a key.
   await startYoutubeForLiveWindow()
+  tellStreamingNeedsPlus()
   pendingStreamGoLive = false
   skipStreamThisGoLive = false
 
@@ -1302,8 +1305,39 @@ function willStreamOnGoLive() {
     useTauri().isTauri &&
     !skipStreamThisGoLive &&
     (pendingStreamGoLive || streamOutput.streamOnGoLive.value) &&
-    streamOutput.hasStreamKey.value
+    streamOutput.hasStreamKey.value &&
+    hasAccessToFeature(DIRECT_STREAMING)
   )
+}
+
+// "Stream when I go live" is still on from before streaming moved to Teams
+// Plus. The live window opens as always, mid-service or not; this only says why
+// nothing is being streamed, once per session.
+let toldStreamingNeedsPlus = false
+function tellStreamingNeedsPlus() {
+  if (
+    toldStreamingNeedsPlus ||
+    !useTauri().isTauri ||
+    !streamOutput.streamOnGoLive.value ||
+    !streamOutput.hasStreamKey.value ||
+    hasAccessToFeature(DIRECT_STREAMING)
+  )
+    return
+  toldStreamingNeedsPlus = true
+  useToast().add({
+    title: "Live window opened, without the stream",
+    description:
+      "Streaming straight from the app is part of Teams Plus. You can still stream with OBS or vMix using your livestream link.",
+    icon: "i-bxs-award",
+    color: "amber",
+    timeout: 12000,
+    actions: [
+      {
+        label: "See Teams Plus",
+        click: () => requireFeatureAccess(DIRECT_STREAMING),
+      },
+    ],
+  })
 }
 
 async function startYoutubeForLiveWindow() {

@@ -1,7 +1,16 @@
 import { useAuthStore } from '~/store/auth'
 import { DodoPayments } from 'dodopayments-checkout'
 import type { Bachs, BachsCheckoutEvent } from '@bachs/js'
-import { bachsCheckoutOrigin, isBillingCurrency, providerForCurrency, type BillingCurrency, type BillingProvider } from '~/utils/billing'
+import {
+  bachsCheckoutOrigin,
+  isBillingCurrency,
+  paystackAccessCode,
+  providerForCurrency,
+  type BillingCurrency,
+  type BillingProvider,
+  type CheckoutQuote,
+} from '~/utils/billing'
+import { PLAN_NAMES, planTierOf, type PaidTier } from '~/utils/planTier'
 
 export type PaymentPlan = 'yearly' | 'monthly'
 
@@ -37,11 +46,13 @@ const BACHS_CONFIRM_ATTEMPTS = 20
 
 export interface PaymentConfig {
   plan: PaymentPlan
+  // Defaults to Teams.
+  tier?: PaidTier
   // Who collects the payment. Defaults from the currency when left out.
   provider?: BillingProvider
   currency?: BillingCurrency
   onSuccess?: (reference: string) => void
-  // Paid, but the money hasn't settled yet. The webhook turns Teams on.
+  // Paid, but the money hasn't settled yet. The webhook turns the plan on.
   onPending?: (reference: string) => void
   onCancel?: () => void
   onError?: (error: string) => void
@@ -53,13 +64,21 @@ export interface PlanDetails {
   name: string
   discount?: string
   currency: string
+  tier: PaidTier
+  discounted: boolean
+  legacyPrice: boolean
 }
 
 /**
  * Composable for handling payment operations.
  * - NGN payments → Paystack inline checkout
- * - USD payments → Dodo Payments overlay checkout (initialize + confirm via backend)
- * - Mobile money (KES, GHS, …) → Bachs overlay checkout (initialize + confirm via backend)
+ * - USD payments → Dodo Payments overlay checkout
+ * - Mobile money (KES, GHS, …) → Bachs overlay checkout
+ *
+ * The API opens every checkout (POST /billing/initialize) and confirms it
+ * (POST /billing/confirm). It works out the price: the 50% Teams Plus offer,
+ * an older church's lower price, and days for unused time when a church
+ * changes plan. Nothing here may send an amount.
  */
 export const usePayment = () => {
   const authStore = useAuthStore()
@@ -67,13 +86,149 @@ export const usePayment = () => {
   const loading = ref(false)
   const showSuccessModal = ref(false)
   const successPlanName = ref('')
+  const successTier = ref<PaidTier>('teams')
   // Bachs: paid in the overlay, waiting for the mobile money to settle.
   const awaitingConfirmation = ref(false)
 
   const subscriptionPlans = useSubscriptionPlans()
 
-  const PAYSTACK_PUBLIC_KEY = config.public.PAYSTACK_PUBLIC_KEY as string
   const isProduction = config.public.NODE_ENV === 'production'
+
+  // ─── Shared by every provider ────────────────────────────────────────────────
+
+  /** The plan being bought, fetched first if it isn't loaded yet. */
+  const resolvePlan = async (
+    plan: PaymentPlan,
+    currency: BillingCurrency,
+    tier: PaidTier
+  ): Promise<PlanDetails> => {
+    if (!subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency, tier)) {
+      await subscriptionPlans.fetchPlans()
+    }
+    const backendPlan = subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency, tier)
+    if (!backendPlan) throw new Error('Selected plan is not available')
+    return {
+      code: backendPlan.alias,
+      amount: currency === 'USD' ? backendPlan.amountCents || 0 : backendPlan.amount,
+      name: PLAN_NAMES[tier],
+      discount: backendPlan.discount || undefined,
+      currency: backendPlan.currency,
+      tier,
+      discounted: !!backendPlan.offer,
+      legacyPrice: !!backendPlan.legacyPrice,
+    }
+  }
+
+  /** Sent with every checkout event. */
+  const planProperties = (details: PlanDetails) => ({
+    tier: details.tier,
+    discounted: details.discounted,
+    legacyPrice: details.legacyPrice,
+  })
+
+  interface Checkout {
+    checkoutUrl: string
+    checkoutReference: string
+    // Null on an API older than Teams Plus.
+    quote: CheckoutQuote | null
+    /** Call once the plan is live. */
+    markChanged: () => void
+  }
+
+  /**
+   * Ask the API to open a checkout. A church that already has a plan is
+   * changing it: the API credits the time left and closes the old subscription
+   * when the payment lands.
+   */
+  const openCheckout = async (
+    details: PlanDetails,
+    provider: BillingProvider
+  ): Promise<Checkout> => {
+    const from = planTierOf(authStore.church)
+    const { data, error } = await useAPIFetch<{
+      message: string
+      data: { checkoutUrl: string; checkoutReference: string; quote?: CheckoutQuote }
+    }>('/billing/initialize', {
+      method: 'POST',
+      body: { planAlias: details.code, provider },
+      key: `${provider}-checkout-init-${Date.now()}`, // prevent caching
+    })
+
+    const session = data.value?.data
+    if (error.value || !session?.checkoutUrl || !session.checkoutReference) {
+      const err = error.value as any
+      if (from !== 'free') {
+        usePosthogCapture('PLAN_CHANGE_FAILED', {
+          from,
+          to: details.tier,
+          provider,
+          legacyPrice: details.legacyPrice,
+          error: err?.data?.code ?? `http_${err?.statusCode ?? err?.status ?? 0}`,
+        })
+      }
+      throw new Error(err?.data?.message || err?.message || 'Failed to initialize payment session. Please try again.')
+    }
+
+    const quote = session.quote ?? null
+    // The API's word is final: the offer or price may have changed since the
+    // plans were loaded.
+    if (quote) {
+      details.discounted = !!quote.offer
+      details.legacyPrice = quote.legacyPrice
+      details.amount = details.currency === 'USD' ? Math.round(quote.amountToday * 100) : quote.amountToday
+    }
+
+    const change =
+      quote?.kind === 'change'
+        ? {
+            from,
+            to: quote.tier,
+            direction: quote.direction,
+            interval: quote.interval,
+            provider,
+            creditDays: quote.creditDays,
+            legacyPrice: quote.legacyPrice,
+          }
+        : null
+    if (change) usePosthogCapture('PLAN_CHANGE_ATTEMPTED', change)
+
+    return {
+      checkoutUrl: session.checkoutUrl,
+      checkoutReference: session.checkoutReference,
+      quote,
+      markChanged: () => {
+        if (change) usePosthogCapture('PLAN_CHANGED', change)
+      },
+    }
+  }
+
+  /** The API confirmed the payment: open the gates without waiting for a refetch. */
+  const applyPlan = (tier: PaidTier) => {
+    if (authStore.church) {
+      authStore.setChurch({ ...authStore.church, subscriptionPlan: 'teams', planTier: tier })
+    }
+    authStore.clearSubscriptionDetails()
+  }
+
+  /**
+   * useAPIFetch queues offline POSTs and replays them later: a checkout must
+   * never be created long after the customer gave up.
+   */
+  const canStartPayment = (onError?: (error: string) => void): boolean => {
+    if (!authStore.user?.email) {
+      const error = 'Please log in to upgrade your plan'
+      onError?.(error)
+      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Error', description: error, color: 'red' })
+      return false
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const error = 'Reconnect to the internet to pay.'
+      onError?.(error)
+      useToast().add({ icon: 'i-bx-wifi-off', title: "You're offline", description: error, color: 'red' })
+      return false
+    }
+    return true
+  }
 
   // ─── Dodo Payments ───────────────────────────────────────────────────────────
 
@@ -82,32 +237,14 @@ export const usePayment = () => {
    * Calls the backend to initialize the checkout session and returns a checkoutUrl.
    */
   const initiateDodoPayment = async (config: PaymentConfig) => {
-    const { plan, currency = 'USD', onSuccess, onCancel, onError } = config
+    const { plan, tier = 'teams', currency = 'USD', onSuccess, onCancel, onError } = config
 
-    if (!authStore.user?.email) {
-      const error = 'Please log in to upgrade your plan'
-      onError?.(error)
-      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Error', description: error, color: 'red' })
-      return
-    }
+    if (!canStartPayment(onError)) return
 
     try {
       loading.value = true
 
-      if (subscriptionPlans.plans.value.length === 0) {
-        await subscriptionPlans.fetchPlans(currency)
-      }
-
-      const backendPlan = subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency)
-      if (!backendPlan) throw new Error('Selected plan is not available')
-
-      const planDetails: PlanDetails = {
-        code: backendPlan.alias,
-        amount: backendPlan.amountCents || 0,
-        name: plan === 'yearly' ? 'Yearly' : 'Monthly',
-        discount: backendPlan.discount || undefined,
-        currency: backendPlan.currency,
-      }
+      const planDetails = await resolvePlan(plan, currency, tier)
 
       // Track payment initiation
       usePosthogCapture('UPGRADE_BUTTON_CLICKED', {
@@ -117,24 +254,12 @@ export const usePayment = () => {
         currency: planDetails.currency,
         discount: planDetails.discount || 'none',
         provider: 'dodo',
+        ...planProperties(planDetails),
       })
       const { trackPaymentInitiated } = useSendEvent()
       trackPaymentInitiated(planDetails.code, planDetails.amount, planDetails.currency)
 
-      // Initialize checkout session on the backend
-      const { data: sessionData, error: sessionError } = await useAPIFetch<{ message: string; data: { checkoutUrl: string; checkoutReference: string } }>('/billing/initialize', {
-        method: 'POST',
-        body: { planAlias: backendPlan.alias, provider: 'dodo' },
-        key: `dodo-checkout-init-${new Date().getTime()}`, // prevent caching
-      })
-
-      if (sessionError.value) {
-        throw new Error(sessionError.value?.data?.message || sessionError.value?.message || 'Failed to initialize payment session.')
-      }
-
-      const checkoutUrl = sessionData.value?.data?.checkoutUrl
-      const checkoutReference = sessionData.value?.data?.checkoutReference
-      if (!checkoutUrl || !checkoutReference) throw new Error('Failed to initialize payment session. Please try again.')
+      const { checkoutUrl, checkoutReference, markChanged } = await openCheckout(planDetails, 'dodo')
 
       // Initialise SDK and open overlay
       DodoPayments.Initialize({
@@ -148,7 +273,7 @@ export const usePayment = () => {
 
             case 'checkout.closed':
               loading.value = false
-              usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo' })
+              usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo', ...planProperties(planDetails) })
               const { trackPaymentCancelled } = useSendEvent()
               trackPaymentCancelled(planDetails.code, 'User closed Dodo payment overlay')
               useToast().add({ icon: 'i-heroicons-information-circle', title: 'Payment Cancelled', description: 'You can upgrade anytime', color: 'gray' })
@@ -165,7 +290,7 @@ export const usePayment = () => {
               const status = event.data?.message?.status as 'succeeded' | 'failed' | 'processing' | undefined
               if (status === 'succeeded') {
                 DodoPayments.Checkout.close()
-                usePosthogCapture('PAYMENT_SUCCESSFUL', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo' })
+                usePosthogCapture('PAYMENT_SUCCESSFUL', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo', ...planProperties(planDetails) })
                 useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount / 100, currency: planDetails.currency, transactionId: checkoutReference })
 
                 // Confirm subscription with backend and refresh church state immediately
@@ -176,10 +301,8 @@ export const usePayment = () => {
                     key: `dodo-confirm-${checkoutReference}`,
                   })
                   if (confirmData.value?.data?.status === 'active') {
-                    if (authStore.church) {
-                      authStore.setChurch({ ...authStore.church, subscriptionPlan: 'teams' })
-                    }
-                    authStore.clearSubscriptionDetails()
+                    applyPlan(tier)
+                    markChanged()
                   }
                 } catch (confirmErr) {
                   console.error('Failed to confirm Dodo subscription:', confirmErr)
@@ -187,6 +310,7 @@ export const usePayment = () => {
                 }
 
                 successPlanName.value = planDetails.name
+                successTier.value = tier
                 showSuccessModal.value = true
                 onSuccess?.('dodo_payment_succeeded')
               } else if (status === 'failed') {
@@ -263,26 +387,12 @@ export const usePayment = () => {
   /**
    * Open the Bachs overlay for a mobile-money plan (KES, GHS, UGX, …).
    * The API creates the checkout; the overlay takes the payment; /billing/confirm
-   * (or the webhook, if the customer closes the app) turns Teams on.
+   * (or the webhook, if the customer closes the app) turns the plan on.
    */
   const initiateBachsPayment = async (config: PaymentConfig) => {
-    const { plan, currency, onSuccess, onPending, onCancel, onError } = config
+    const { plan, tier = 'teams', currency, onSuccess, onPending, onCancel, onError } = config
 
-    if (!authStore.user?.email) {
-      const error = 'Please log in to upgrade your plan'
-      onError?.(error)
-      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Error', description: error, color: 'red' })
-      return
-    }
-
-    // useAPIFetch queues offline POSTs and replays them later: a checkout must
-    // never be created long after the customer gave up.
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const error = 'Reconnect to the internet to pay.'
-      onError?.(error)
-      useToast().add({ icon: 'i-bx-wifi-off', title: "You're offline", description: error, color: 'red' })
-      return
-    }
+    if (!canStartPayment(onError)) return
 
     if (!currency || currency === 'NGN' || currency === 'USD') {
       const error = 'Mobile money is not available for this currency.'
@@ -294,19 +404,7 @@ export const usePayment = () => {
     loading.value = true
 
     try {
-      if (!subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency)) {
-        await subscriptionPlans.fetchPlans()
-      }
-      const backendPlan = subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency)
-      if (!backendPlan) throw new Error('Selected plan is not available')
-
-      const planDetails: PlanDetails = {
-        code: backendPlan.alias,
-        amount: backendPlan.amount,
-        name: plan === 'yearly' ? 'Yearly' : 'Monthly',
-        discount: backendPlan.discount || undefined,
-        currency: backendPlan.currency,
-      }
+      const planDetails = await resolvePlan(plan, currency, tier)
 
       usePosthogCapture('UPGRADE_BUTTON_CLICKED', {
         plan,
@@ -315,28 +413,16 @@ export const usePayment = () => {
         currency: planDetails.currency,
         discount: planDetails.discount || 'none',
         provider: 'bachs',
+        ...planProperties(planDetails),
       })
       const { trackPaymentInitiated, trackPaymentCancelled } = useSendEvent()
       trackPaymentInitiated(planDetails.code, planDetails.amount, planDetails.currency)
 
       // SDK load and checkout creation are independent — run them together.
-      const [Bachs, session] = await Promise.all([
+      const [Bachs, { checkoutUrl, checkoutReference, markChanged }] = await Promise.all([
         loadBachsSdk(),
-        useAPIFetch<{ message: string; data: { checkoutUrl: string; checkoutReference: string } }>('/billing/initialize', {
-          method: 'POST',
-          body: { planAlias: backendPlan.alias, provider: 'bachs' },
-          key: `bachs-checkout-init-${Date.now()}`, // prevent caching
-        }),
+        openCheckout(planDetails, 'bachs'),
       ])
-
-      if (session.error.value) {
-        const err = session.error.value as any
-        throw new Error(err?.data?.message || err?.message || 'Failed to initialize payment session.')
-      }
-
-      const checkoutUrl = session.data.value?.data?.checkoutUrl
-      const checkoutReference = session.data.value?.data?.checkoutReference
-      if (!checkoutUrl || !checkoutReference) throw new Error('Failed to initialize payment session. Please try again.')
 
       // The SDK only opens checkouts on its configured origin, live by
       // default. A sandbox session lives on the sandbox checkout, so point it
@@ -349,18 +435,17 @@ export const usePayment = () => {
       let finished = false
 
       const activate = () => {
-        if (authStore.church) {
-          authStore.setChurch({ ...authStore.church, subscriptionPlan: 'teams' })
-        }
-        authStore.clearSubscriptionDetails()
+        applyPlan(tier)
+        markChanged()
         successPlanName.value = planDetails.name
+        successTier.value = tier
         showSuccessModal.value = true
         onSuccess?.(checkoutReference)
       }
 
       const handlePaid = async () => {
         usePosthogCapture('PAYMENT_SUCCESSFUL', {
-          plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs',
+          plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs', ...planProperties(planDetails),
         })
         useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: checkoutReference })
 
@@ -376,11 +461,11 @@ export const usePayment = () => {
 
         // Not settled within a minute. The webhook activates it when it lands,
         // so don't invite a second payment.
-        usePosthogCapture('PAYMENT_PENDING', { plan, currency: planDetails.currency, provider: 'bachs' })
+        usePosthogCapture('PAYMENT_PENDING', { plan, currency: planDetails.currency, provider: 'bachs', ...planProperties(planDetails) })
         useToast().add({
           icon: 'i-heroicons-clock',
           title: 'Payment received, waiting for confirmation',
-          description: "We'll turn on Teams as soon as your mobile money payment arrives. You can close this.",
+          description: `We'll turn on ${planDetails.name} as soon as your mobile money payment arrives. You can close this.`,
           color: 'amber',
           timeout: 0,
         })
@@ -396,18 +481,18 @@ export const usePayment = () => {
         loading.value = false
         if (status === 'active') {
           usePosthogCapture('PAYMENT_SUCCESSFUL', {
-            plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs',
+            plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs', ...planProperties(planDetails),
           })
           useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: checkoutReference })
           activate()
           return
         }
-        usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs' })
+        usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'bachs', ...planProperties(planDetails) })
         trackPaymentCancelled(planDetails.code, 'User closed Bachs payment overlay')
         useToast().add({
           icon: 'i-heroicons-information-circle',
           title: 'Payment Cancelled',
-          description: 'If you approved the payment on your phone, Teams turns on as soon as it arrives.',
+          description: `If you approved the payment on your phone, ${planDetails.name} turns on as soon as it arrives.`,
           color: 'gray',
         })
         onCancel?.()
@@ -481,73 +566,36 @@ export const usePayment = () => {
   const preloadPaystack = (): Promise<any> => loadPaystack()
 
   /**
-   * Get plan details by plan type (used by Paystack / NGN flow)
-   */
-  const getPlanDetails = async (plan: PaymentPlan, currency: BillingCurrency = 'NGN'): Promise<PlanDetails | null> => {
-    if (subscriptionPlans.plans.value.length === 0) {
-      await subscriptionPlans.fetchPlans(currency)
-    }
-    const backendPlan = subscriptionPlans.getPlanByIntervalAndCurrency(plan, currency)
-    if (!backendPlan) {
-      console.error(`No plan found for ${plan} in ${currency}`)
-      return null
-    }
-    return {
-      code: backendPlan.planCode || '',
-      amount: backendPlan.amount || 0,
-      name: plan === 'yearly' ? 'Yearly' : 'Monthly',
-      discount: backendPlan.discount || undefined,
-      currency: backendPlan.currency,
-    }
-  }
-
-
-  /**
-   * Initiate Paystack payment (NGN)
+   * Initiate Paystack payment (NGN). The API opens the transaction, so the
+   * price, the offer and any credited days are its own; the popup only
+   * resumes it, which needs no public key in this build.
    */
   const initiatePaystackPayment = async (config: PaymentConfig) => {
-    const { plan, currency = 'NGN', onSuccess, onCancel, onError } = config
+    const { plan, tier = 'teams', currency = 'NGN', onSuccess, onCancel, onError } = config
 
-    if (!authStore.user?.email) {
-      const error = 'Please log in to upgrade your plan'
-      onError?.(error)
-      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Error', description: error, color: 'red' })
-      return
-    }
-
-    // A build without the key can't open Paystack at all (its SDK throws
-    // "Invalid transaction parameters"), so say where payment does work.
-    if (!PAYSTACK_PUBLIC_KEY) {
-      const error = 'Card payment isn\'t available in this version. Upgrade at app.cloudofworship.com instead.'
-      console.error('PAYSTACK_PUBLIC_KEY is missing from this build')
-      onError?.(error)
-      useToast().add({ icon: 'i-heroicons-exclamation-triangle', title: 'Payment unavailable', description: error, color: 'orange' })
-      return
-    }
+    if (!canStartPayment(onError)) return
 
     // Spinner shows from the first click — covers SDK load + plan fetch + iframe render.
     loading.value = true
 
     try {
-      // SDK load and plan lookup are independent — run them together.
-      const [PaystackPop, planDetails] = await Promise.all([
-        loadPaystack(),
-        getPlanDetails(plan, currency),
-      ])
-      if (!planDetails) throw new Error('Selected plan is not available')
-
-      const reference = `cow_${Date.now()}_${authStore.user._id}`
+      const planDetails = await resolvePlan(plan, currency, tier)
 
       usePosthogCapture('UPGRADE_BUTTON_CLICKED', {
         plan, planCode: planDetails.code, amount: planDetails.amount,
         currency: planDetails.currency, discount: planDetails.discount || 'none', provider: 'paystack',
+        ...planProperties(planDetails),
       })
       const { trackPaymentInitiated, trackPaymentCancelled } = useSendEvent()
       trackPaymentInitiated(planDetails.code, planDetails.amount, planDetails.currency)
 
-      const nameParts = authStore.user.fullname?.trim().split(/\s+/).filter(Boolean) ?? []
-      const firstName = nameParts[0] || authStore.user.email?.split('@')?.[0] || 'User'
-      const lastName = nameParts.slice(1).join(' ') || 'User'
+      // SDK load and checkout creation are independent — run them together.
+      const [PaystackPop, { checkoutUrl, checkoutReference, markChanged }] = await Promise.all([
+        loadPaystack(),
+        openCheckout(planDetails, 'paystack'),
+      ])
+      const accessCode = paystackAccessCode(checkoutUrl)
+      if (!accessCode) throw new Error('Unexpected checkout address. Please try again.')
 
       // Watchdog: if the checkout iframe never signals it loaded, recover instead of
       // leaving the user staring at a blank full-screen overlay indefinitely.
@@ -562,15 +610,7 @@ export const usePayment = () => {
       }, 15000)
 
       const popup = new PaystackPop()
-      popup.newTransaction({
-        key: PAYSTACK_PUBLIC_KEY,
-        email: authStore.user.email,
-        firstName,
-        lastName,
-        amount: planDetails.amount * 100,
-        currency: planDetails.currency,
-        plan: planDetails.code,
-        reference,
+      popup.resumeTransaction(accessCode, {
         // Iframe finished rendering — drop our spinner; Paystack's UI is now visible.
         onLoad: () => {
           settled = true
@@ -581,7 +621,7 @@ export const usePayment = () => {
           settled = true
           clearTimeout(watchdog)
           loading.value = false
-          usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'paystack' })
+          usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'paystack', ...planProperties(planDetails) })
           trackPaymentCancelled(planDetails.code, 'User closed payment modal')
           useToast().add({ icon: 'i-heroicons-information-circle', title: 'Payment Cancelled', description: 'You can upgrade anytime', color: 'gray' })
           onCancel?.()
@@ -598,13 +638,15 @@ export const usePayment = () => {
           settled = true
           clearTimeout(watchdog)
           loading.value = false
-          const txRef = transaction?.reference || reference
+          const txRef = transaction?.reference || checkoutReference
           usePosthogCapture('PAYMENT_SUCCESSFUL', {
             plan, amount: planDetails.amount, currency: planDetails.currency,
             reference: txRef, status: transaction?.status, provider: 'paystack',
+            ...planProperties(planDetails),
           })
           useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: txRef })
           successPlanName.value = planDetails.name
+          successTier.value = tier
           showSuccessModal.value = true
           onSuccess?.(txRef)
 
@@ -615,10 +657,8 @@ export const usePayment = () => {
             key: `paystack-confirm-${txRef}`,
           }).then(({ data: confirmData }) => {
             if (confirmData.value?.data?.status === 'active') {
-              if (authStore.church) {
-                authStore.setChurch({ ...authStore.church, subscriptionPlan: 'teams' })
-              }
-              authStore.clearSubscriptionDetails()
+              applyPlan(tier)
+              markChanged()
             }
           }).catch(err => {
             console.error('Failed to confirm Paystack subscription:', err)
@@ -655,10 +695,10 @@ export const usePayment = () => {
     awaitingConfirmation: readonly(awaitingConfirmation),
     showSuccessModal,
     successPlanName: readonly(successPlanName),
+    successTier: readonly(successTier),
     plansLoading: subscriptionPlans.loading,
     plansData: subscriptionPlans.plans,
     fetchPlans: subscriptionPlans.fetchPlans,
-    getPlanDetails,
     initiatePayment,
     preloadPaystack,
   }

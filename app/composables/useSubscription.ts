@@ -4,6 +4,7 @@ import { useFeatureFlags } from '~/composables/useFeatureFlags'
 import { useAppInfo } from '~/composables/useAppInfo'
 import type { Slide } from '~/types'
 import { appWideActions, quickActionsArr, slideTypes } from '~/utils/constants'
+import { PLAN_LIMITS, isAtLeast, planTierOf, type PlanTier } from '~/utils/planTier'
 
 export type SubscriptionPlan = 'free' | 'teams'
 
@@ -40,16 +41,24 @@ export const PLAN_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000
  * settings sub-features). At the time of writing the two agree everywhere, so
  * this changes no behaviour today.
  */
-const AUTHORED_TIER_MAP: Record<string, 'free' | 'teams'> = Object.fromEntries(
+const AUTHORED_TIER_MAP: Record<string, PlanTier> = Object.fromEntries(
   quickActionsArr
-    .filter((action) => action?.action && (action.tier === 'free' || action.tier === 'teams'))
-    .map((action) => [action.action, action.tier as 'free' | 'teams'])
+    .filter((action) => action?.action && action.tier)
+    .map((action) => [action.action, action.tier as PlanTier])
 )
+
+/** Going live on YouTube (or any RTMP server) from the desktop app. */
+export const DIRECT_STREAMING = 'direct-streaming'
 
 /**
  * Map action names/types to subscription tiers based on CSV features
  */
-const ACTION_TIER_MAP: Record<string, 'free' | 'teams'> = {
+const ACTION_TIER_MAP: Record<string, PlanTier> = {
+  // Teams Plus: sending the live output online from the app itself, to YouTube
+  // or any other server. Streaming through OBS or vMix ('livestream-url') stays
+  // on Teams, and so does recording to this computer.
+  [DIRECT_STREAMING]: 'teams_plus',
+
   // Teams tier features
   'new-templates': 'teams',
   'new-alert': 'teams',
@@ -145,7 +154,7 @@ export default function useSubscription() {
   const { isPaywallEnabled } = useAppInfo()
 
   // If the 'transcripts-free' flag is on, treat new-transcribe as a free feature
-  const effectiveTierMap = computed((): Record<string, 'free' | 'teams'> => {
+  const effectiveTierMap = computed((): Record<string, PlanTier> => {
     const base = { ...AUTHORED_TIER_MAP, ...ACTION_TIER_MAP }
 
     if (checkFlag('transcripts-free')) {
@@ -228,10 +237,27 @@ export default function useSubscription() {
   })
 
   /**
-   * Check if a feature/action requires Teams subscription
+   * The church's tier: free, Teams or Teams Plus. Same rules as
+   * getCurrentPlan, so an unknown or stale plan is free here too. A church
+   * cached before tiers existed reads as Teams until it is fetched again.
+   */
+  const currentTier = computed((): PlanTier =>
+    getCurrentPlan() === 'free' ? 'free' : planTierOf(authStore.church)
+  )
+
+  /** True when the church is on `required` or a higher plan. */
+  const hasPlanAtLeast = (required: PlanTier): boolean =>
+    isAtLeast(currentTier.value, required)
+
+  /** The plan a feature needs. Unlisted features are free. */
+  const requiredTierFor = (actionName: string): PlanTier =>
+    effectiveTierMap.value[actionName] ?? 'free'
+
+  /**
+   * Check if a feature/action needs a paid plan
    */
   const requiresTeams = (actionName: string): boolean => {
-    return effectiveTierMap.value[actionName] === 'teams'
+    return requiredTierFor(actionName) !== 'free'
   }
 
   /**
@@ -249,19 +275,7 @@ export default function useSubscription() {
     // Gating turned off app-wide from the admin dashboard.
     if (!isPaywallEnabled.value) return true
 
-    const tier = effectiveTierMap.value[actionName]
-
-    // If no tier is specified, assume it's available
-    if (!tier) return true
-
-    // Free features are always accessible
-    if (tier === 'free') return true
-
-    if (tier === 'teams') {
-      return isTeamsPlan.value
-    }
-
-    return true
+    return hasPlanAtLeast(requiredTierFor(actionName))
   }
 
   /**
@@ -273,7 +287,10 @@ export default function useSubscription() {
     if (hasAccessToFeature(actionName)) return true
 
     if (PREVIEWABLE_ACTIONS.has(actionName)) {
-      usePosthogCapture('TEAMS_FEATURE_PREVIEWED', { feature: actionName })
+      usePosthogCapture('TEAMS_FEATURE_PREVIEWED', {
+        feature: actionName,
+        requiredTier: requiredTierFor(actionName),
+      })
       return true
     }
 
@@ -339,8 +356,9 @@ export default function useSubscription() {
   }
 
   const showUpgradeFor = (actionName: string, stage: 'open' | 'commit') => {
-    useGlobalEmit(appWideActions.showUpgradeModal, { feature: actionName })
-    usePosthogCapture('TEAMS_FEATURE_BLOCKED', { feature: actionName, stage })
+    const requiredTier = requiredTierFor(actionName)
+    useGlobalEmit(appWideActions.showUpgradeModal, { feature: actionName, tier: requiredTier })
+    usePosthogCapture('TEAMS_FEATURE_BLOCKED', { feature: actionName, stage, requiredTier })
   }
 
   /**
@@ -369,24 +387,20 @@ export default function useSubscription() {
   })
 
   /**
-   * Get storage limit based on plan
+   * The church's cloud storage. With the paywall off the API gives everyone
+   * the Teams Plus limits, so the meter does too.
    */
-  const getStorageLimit = (): number => {
-    if (!isPaywallEnabled.value) return 5000
+  const storageLimit = computed(
+    () => PLAN_LIMITS[isPaywallEnabled.value ? currentTier.value : 'teams_plus']
+  )
 
-    const plan = getCurrentPlan()
-    switch (plan) {
-      case 'free':
-        return 100 // 100MB
-      case 'teams':
-        return 5000 // 5GB
-      default:
-        return 100
-    }
-  }
+  /** Storage limit in megabytes. */
+  const getStorageLimit = (): number => storageLimit.value.storageMb
 
   return {
     getCurrentPlan,
+    currentTier,
+    hasPlanAtLeast,
     isTeamsPlan,
     isFreePlan,
     isPlanKnown,
@@ -399,6 +413,7 @@ export default function useSubscription() {
     requireSlideAccess,
     hasAccessToSlide,
     getStorageLimit,
+    storageLimit,
     hasLapsedTeamsSubscription,
   }
 }
