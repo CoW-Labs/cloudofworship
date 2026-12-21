@@ -425,9 +425,19 @@ FEATURE_UPGRADE_COPY["stagestream-url"] =
   FEATURE_UPGRADE_COPY["open-stage-display"]!
 
 const lockedFeature = ref<string | undefined>()
-const featureCopy = computed(() =>
-  lockedFeature.value ? FEATURE_UPGRADE_COPY[lockedFeature.value] : undefined
-)
+const { isStreamingPlusOnly } = useAppInfo()
+const featureCopy = computed(() => {
+  if (!lockedFeature.value) return undefined
+  // Until an admin makes streaming from the app Plus only, it is a Teams feature.
+  if (lockedFeature.value === DIRECT_STREAMING && !isStreamingPlusOnly.value) {
+    return {
+      title: "Go live from the app with Teams",
+      description:
+        "Stream straight to YouTube with no other software. Streaming through OBS or vMix works on Teams too.",
+    }
+  }
+  return FEATURE_UPGRADE_COPY[lockedFeature.value]
+})
 const heading = computed(
   () =>
     featureCopy.value?.title ??

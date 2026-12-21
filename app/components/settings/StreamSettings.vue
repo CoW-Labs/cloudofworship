@@ -42,8 +42,12 @@
         v-if="!canStream"
         class="mb-3"
         :feature="DIRECT_STREAMING"
-        tier="teams_plus"
-        title="Streaming straight from the app is part of Teams Plus. OBS and vMix still work on Teams."
+        :tier="isStreamingPlusOnly ? 'teams_plus' : 'teams'"
+        :title="
+          isStreamingPlusOnly
+            ? 'Streaming straight from the app is part of Teams Plus. OBS and vMix still work on Teams.'
+            : 'Streaming straight from the app is part of Teams.'
+        "
       />
 
       <SettingsRow
@@ -319,10 +323,10 @@ const {
 } = useStreamOutput()
 
 // Use the same window creation and preflight sequence as the Go Live menu.
-const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const { hasAccessToFeature, requireStreamingAccess, isStreamingPlusOnly } = useSubscription()
 const canStream = computed(() => hasAccessToFeature(DIRECT_STREAMING))
-const startStream = () => {
-  if (!requireFeatureAccess(DIRECT_STREAMING)) return
+const startStream = async () => {
+  if (!(await requireStreamingAccess())) return
   if (streamSource.value === "test") return startSource()
   useGlobalEmit(appWideActions.goLive, { stream: true })
 }

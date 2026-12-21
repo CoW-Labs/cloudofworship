@@ -172,11 +172,11 @@ const { getToken } = useAuthToken()
 const windowRefs = shallowRef<any[]>([])
 const db = useIndexedDB()
 const localMedia = useLocalMediaStorage()
-const { appInfo, fetchAppInfo } = useAppInfo()
+const { appInfo, fetchAppInfo, refreshAppInfoSoon } = useAppInfo()
 const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
-const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess, requireStreamingAccess, isStreamingPlusOnly } = useSubscription()
 // Invites a free church typed in at signup go out once it can invite.
 const { sendHeldInvitesIfAllowed } = useHeldInvites()
 watch(
@@ -579,7 +579,7 @@ emitter.on("selected-schedule", (schedule: Schedule) => {
 emitter.on("go-live", async (options?: { stream?: boolean }) => {
   const { isTauri } = useTauri()
   // Asked to stream without Teams Plus: the upgrade modal, and nothing opens.
-  if (options?.stream && !requireFeatureAccess(DIRECT_STREAMING)) return
+  if (options?.stream && !(await requireStreamingAccess())) return
   // "Go live and stream" in the Go Live menu streams this once; the settings
   // toggle streams on every Go Live.
   pendingStreamGoLive = options?.stream === true
@@ -1326,14 +1326,15 @@ function tellStreamingNeedsPlus() {
   toldStreamingNeedsPlus = true
   useToast().add({
     title: "Live window opened, without the stream",
-    description:
-      "Streaming straight from the app is part of Teams Plus. You can still stream with OBS or vMix using your livestream link.",
+    description: isStreamingPlusOnly.value
+      ? "Streaming straight from the app is part of Teams Plus. You can still stream with OBS or vMix using your livestream link."
+      : "Streaming straight from the app is part of Teams. Upgrade to stream without other software.",
     icon: "i-bxs-award",
     color: "amber",
     timeout: 12000,
     actions: [
       {
-        label: "See Teams Plus",
+        label: isStreamingPlusOnly.value ? "See Teams Plus" : "See Teams",
         click: () => requireFeatureAccess(DIRECT_STREAMING),
       },
     ],
@@ -1347,12 +1348,19 @@ async function startYoutubeForLiveWindow() {
     skipStreamThisGoLive &&
     streamOutput.recordLocally.value &&
     useTauri().isTauri
-  if (!willStreamOnGoLive() && !recordOnly) return
+  const streaming = willStreamOnGoLive()
+  if (!streaming && !recordOnly) return
   const generation = liveGeneration
   // Let the freshly opened live window finish its full-screen transition
-  // before capturing it, so the capture picks up its final shape.
-  await new Promise((resolve) => setTimeout(resolve, 2000))
+  // before capturing it, so the capture picks up its final shape. The stream
+  // rule is re-read meanwhile, so a switch flipped since this window opened
+  // is seen without slowing Go Live.
+  await Promise.all([
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+    streaming ? refreshAppInfoSoon() : null,
+  ])
   if (generation !== liveGeneration || !windowRefs.value.length) return
+  if (!recordOnly && !willStreamOnGoLive()) return
   const status = await streamOutput.start({ recordOnly })
   if (status.phase === "error" && streamOutput.needsPicker.value) {
     offerStreamWindowPicker(status.error)

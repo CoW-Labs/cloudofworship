@@ -251,7 +251,7 @@ const {
 } = useLivestreamLink()
 const { canUseStageStreamLink, isStageLinkCopying, copyStageStreamURL } =
   useStageStreamLink()
-const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess, requireStreamingAccess } = useSubscription()
 const canStreamFromApp = computed(() => hasAccessToFeature(DIRECT_STREAMING))
 const canOpenStageDisplay = computed(() =>
   hasAccessToFeature(appWideActions.openStageDisplay)
@@ -262,10 +262,10 @@ const { streamOnGoLive, hasStreamKey: hasKey } = useStreamOutput()
 
 // One-off "go live and stream": opens the live window and starts the stream.
 // Without a key yet, take the operator to where they add one.
-const goLiveAndStream = () => {
+const goLiveAndStream = async () => {
   if (props.isLiveWindowActive) return
   secondaryActionPopoverOpen.value = false
-  if (!requireFeatureAccess(DIRECT_STREAMING)) return
+  if (!(await requireStreamingAccess())) return
   if (!hasKey.value) {
     useGlobalEmit(appWideActions.openSettings, "Live Stream Settings")
     return

@@ -151,11 +151,14 @@ export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
 export default function useSubscription() {
   const authStore = useAuthStore()
   const { checkFlag } = useFeatureFlags()
-  const { isPaywallEnabled } = useAppInfo()
+  const { isPaywallEnabled, isStreamingPlusOnly, refreshAppInfoSoon } = useAppInfo()
 
   // If the 'transcripts-free' flag is on, treat new-transcribe as a free feature
   const effectiveTierMap = computed((): Record<string, PlanTier> => {
     const base = { ...AUTHORED_TIER_MAP, ...ACTION_TIER_MAP }
+
+    // Going live from the app is Teams until an admin makes it Plus only.
+    if (!isStreamingPlusOnly.value) base[DIRECT_STREAMING] = 'teams'
 
     if (checkFlag('transcripts-free')) {
       return { ...base, 'new-transcribe': 'free' }
@@ -310,6 +313,16 @@ export default function useSubscription() {
   }
 
   /**
+   * The gate for starting a stream from the app. Which tier it needs is an
+   * admin switch, and an operator window can stay open for hours, so the
+   * config is re-read first.
+   */
+  const requireStreamingAccess = async (): Promise<boolean> => {
+    await refreshAppInfoSoon()
+    return requireFeatureAccess(DIRECT_STREAMING)
+  }
+
+  /**
    * The Teams action a slide was made with, or null for a slide that is free
    * to project. A slide made while on Teams stays in the schedule after the
    * plan lapses, so the gate has to look at the slide, not only at the button
@@ -406,10 +419,12 @@ export default function useSubscription() {
     isPlanKnown,
     isPlanCacheStale,
     isPaywallEnabled,
+    isStreamingPlusOnly,
     requiresTeams,
     hasAccessToFeature,
     openFeatureOrUpgrade,
     requireFeatureAccess,
+    requireStreamingAccess,
     requireSlideAccess,
     hasAccessToSlide,
     getStorageLimit,
