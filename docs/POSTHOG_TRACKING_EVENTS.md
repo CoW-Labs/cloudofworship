@@ -152,9 +152,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 |------------|-----------|-------------|---------|
 | `ACCOUNT_MENU_OPENED` | - | Avatar menu ("Account & settings") in the navbar opened; not fired on close | ✅ Exists |
 | `PROFILE_NUDGE_CLICKED` | `location` (`popover`) | "Finish your profile" row in the account menu clicked; opens Profile settings | ✅ Exists |
-| `PROFILE_FIELD_SAVED` | `scope` (`church` \| `personal`), `field` | One extended profile answer saved. Field name only, never the value | ✅ Exists |
+| `PROFILE_FIELD_SAVED` | `scope` (`church` \| `personal`), `field` | One profile answer saved, including `phone` (personal). Field name only, never the value | ✅ Exists |
 | `PROFILE_COMPLETED` | `scope` | A save took the viewer's profile from incomplete to complete (once per completion) | ✅ Exists |
-| `PROFILE_SAVE_FAILED` | `scope`, `field` | An extended profile answer failed to save | ✅ Exists |
+| `PROFILE_SAVE_FAILED` | `scope`, `field` | A profile answer, including the phone number, failed to save | ✅ Exists |
 | `OPEN_SETTINGS_MODAL` | - | Settings panel opened | ✅ Exists |
 | `SETTINGS_TAB_SWITCHED` | `page`, `from` | Tab changed inside the open settings modal (also fires when a search result opens another tab) | ✅ Exists |
 | `SETTINGS_SEARCH_RESULT_SELECTED` | `tab`, `kind` (`tab` \| `section` \| `setting`), `position`, `resultCount` | A settings search result picked (click or Enter); the modal opens that tab and flashes the setting | ✅ Exists |
