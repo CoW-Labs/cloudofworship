@@ -273,9 +273,7 @@ onMounted(async () => {
     return
   }
 
-  usePosthogCapture("EMAIL_VERIFICATION_PAGE_VIEWED", {
-    email: email.value,
-  })
+  usePosthogCapture("EMAIL_VERIFICATION_PAGE_VIEWED")
 
   // Fetch subscription plans and detect currency early
   const { fetchPlans, detectCurrency } = useSubscriptionPlans()
@@ -295,14 +293,18 @@ onMounted(async () => {
   resendCode()
 })
 
+// These endpoints answer with `msg`, but the rate limiter answers with `message`.
+const getErrorReason = (error: any, fallback: string): string =>
+  error?.data?.message || error?.data?.msg || fallback
+
 const verifyEmail = async () => {
+  // Enter still submits the form while the button is disabled or loading.
+  if (loading.value || verificationCode.value.length < 6) return
   const normalizedVerificationCode = verificationCode.value.toUpperCase()
   verificationCode.value = normalizedVerificationCode
   loading.value = true
 
-  usePosthogCapture("EMAIL_VERIFICATION_ATTEMPTED", {
-    email: email.value,
-  })
+  usePosthogCapture("EMAIL_VERIFICATION_ATTEMPTED")
 
   const { data, error } = await useAPIFetch("/auth/verify-email", {
     method: "POST",
@@ -313,20 +315,20 @@ const verifyEmail = async () => {
 
   // If error occurred
   if (error.value) {
-    usePosthogCapture("EMAIL_VERIFICATION_FAILED", {
-      email: email.value,
-      error: error.value?.data?.message,
-    })
+    const reason = getErrorReason(
+      error.value,
+      "We couldn't check that code. Please try again."
+    )
+    usePosthogCapture("EMAIL_VERIFICATION_FAILED", { error: reason })
 
     toast.add({
-      title: error.value?.data?.message,
+      title: reason,
       color: "red",
       icon: "i-bx-error",
     })
     loading.value = false
   } else {
     usePosthogCapture("EMAIL_VERIFICATION_SUCCESSFUL", {
-      email: email.value,
       hasPendingPlanId: !!pendingPlanId.value,
     })
 
@@ -362,7 +364,6 @@ const verifyEmail = async () => {
 
       usePosthogCapture("UPGRADE_MODAL_OPENED_AFTER_VERIFICATION", {
         planId,
-        email: email.value,
       })
 
       awaitingUpgradeChoice.value = true
@@ -382,7 +383,6 @@ const resendCode = async () => {
   resendLoading.value = true
 
   usePosthogCapture("EMAIL_VERIFICATION_CODE_RESEND_REQUESTED", {
-    email: email.value,
     attemptNumber: codeResentTimes.value + 1,
   })
 
@@ -394,7 +394,6 @@ const resendCode = async () => {
   })
   if (data.value) {
     usePosthogCapture("EMAIL_VERIFICATION_CODE_SENT", {
-      email: email.value,
       attemptNumber: codeResentTimes.value + 1,
     })
 
@@ -408,13 +407,14 @@ const resendCode = async () => {
   }
 
   if (error.value) {
-    usePosthogCapture("EMAIL_VERIFICATION_CODE_SEND_FAILED", {
-      email: email.value,
-      error: error.value?.data?.msg,
-    })
+    const reason = getErrorReason(
+      error.value,
+      "We couldn't send the code. Please try again."
+    )
+    usePosthogCapture("EMAIL_VERIFICATION_CODE_SEND_FAILED", { error: reason })
 
     toast.add({
-      title: error.value?.data?.msg,
+      title: reason,
       color: "red",
       icon: "i-bx-error",
     })

@@ -627,7 +627,6 @@ const createEmailAccount = async () => {
     const emailExists = error.value?.data?.error?.includes("E11000")
     usePosthogCapture("SIGNUP_CREATE_ACCOUNT_FAILED", {
       method: "email",
-      email: email.value,
       error: emailExists
         ? "Email already exists"
         : getErrorMessage(error.value),
@@ -652,20 +651,19 @@ const createEmailAccount = async () => {
   usePosthogCapture("SIGNUP_CREATE_ACCOUNT_COMPLETED", {
     method: "email",
     userId: newUser._id,
-    email: email.value,
     utmParams,
   })
   return newUser
 }
 
 const handleStep1 = async () => {
-  if (step1Disabled.value) return
+  // Holding Enter submits the form over and over, so ignore repeats in flight.
+  if (step1Disabled.value || loading.value) return
 
   signupMethod.value = "email"
   loading.value = true
   usePosthogCapture("SIGNUP_CREATE_ACCOUNT_ATTEMPTED", {
     method: "email",
-    email: email.value,
   })
 
   const newUser = await createEmailAccount()
@@ -717,7 +715,6 @@ const saveFullName = async (): Promise<boolean> => {
   usePosthogCapture("SIGNUP_ADD_FULL_NAME_COMPLETED", {
     method: signupMethod.value,
     userId: authStore.user._id,
-    fullName: fullNameValue,
   })
   loading.value = false
   return true
@@ -736,7 +733,6 @@ const handleStep3 = async () => {
   loading.value = true
   usePosthogCapture("SIGNUP_ADD_CHURCH_ATTEMPTED", {
     userId: authStore.user?._id,
-    churchName: entityName.value,
     churchType: churchType.value,
     hasChurchPastor: !!ministryHead.value,
     isNotAChurch: !creatingForChurch.value,
@@ -785,7 +781,6 @@ const handleStep3 = async () => {
     usePosthogCapture("SIGNUP_ADD_CHURCH_COMPLETED", {
       userId: authStore.user?._id,
       churchId: newChurch._id,
-      churchName: newChurch.name,
       emailVerified: authStore.user?.emailVerified,
     })
     step.value = 4
@@ -938,7 +933,6 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
     if (error.value) {
       usePosthogCapture("SIGNUP_CREATE_ACCOUNT_FAILED", {
         method: "google",
-        email: gUser?.email,
         error: error.value?.data?.error?.includes("E11000")
           ? "Email already exists"
           : error.value?.data?.message,
@@ -965,7 +959,6 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
         usePosthogCapture("LOGIN_SUCCESSFUL", {
           method: "google",
           userId: existingUser._id,
-          email: gUser?.email,
           emailVerified: existingUser.emailVerified,
           source: "signup",
         })
@@ -998,8 +991,6 @@ const handleGoogleSignUp = async (redirectResult?: UserCredential) => {
       usePosthogCapture("SIGNUP_CREATE_ACCOUNT_COMPLETED", {
         method: "google",
         userId: newUser._id,
-        email: gUser?.email,
-        fullName: fullName.value,
         utmParams,
       })
       step.value = fromGuest.value ? 3 : 2

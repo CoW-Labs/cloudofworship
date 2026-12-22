@@ -13,8 +13,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SIGNUP_STEP1_COMPLETED` | `signupMethod` | Step 1 (user creation) succeeds | ✅ Exists |
 | `SIGNUP_STEP1_FAILED` | `signupMethod`, `error` | Step 1 fails | ✅ Exists |
 | `SIGNUP_EXISTING_ACCOUNT_REDIRECTED` | `method` | Email already has an account; sent to log-in with it filled in | ✅ Exists |
-| `SIGNUP_STEP2_ATTEMPTED` | `churchName`, `churchType` | User creates church profile | ✅ Exists |
-| `SIGNUP_STEP2_COMPLETED` | `churchName`, `churchType` | Church profile created | ✅ Exists |
+| `SIGNUP_STEP2_ATTEMPTED` | `churchType` | User creates church profile | ✅ Exists |
+| `SIGNUP_STEP2_COMPLETED` | `churchType` | Church profile created | ✅ Exists |
 | `SIGNUP_STEP2_FAILED` | `error` | Church creation fails | ✅ Exists |
 | `SIGNUP_COMPLETE` | `signupMethod`, `hasVerifiedEmail` | Full signup completed | ✅ Exists |
 | `SIGNUP_COMPLETE_WITH_PLAN_ID` | `planId` | Signup with subscription intent | ✅ Exists |
@@ -24,7 +24,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LOGIN_SUCCESSFUL` | `loginMethod` | Login succeeds | ✅ Exists |
 | `LOGIN_FAILED` | `loginMethod`, `error` | Login fails | ✅ Exists |
 | `EMAIL_VERIFICATION_PAGE_VIEWED` | - | User lands on verification page | ✅ Exists |
-| `EMAIL_VERIFICATION_ATTEMPTED` | `code` | User submits verification code | ✅ Exists |
+| `EMAIL_VERIFICATION_ATTEMPTED` | - | User submits verification code | ✅ Exists |
 | `EMAIL_VERIFICATION_SUCCESSFUL` | - | Email verified | ✅ Exists |
 | `EMAIL_VERIFICATION_FAILED` | `error` | Verification fails | ✅ Exists |
 | `EMAIL_VERIFICATION_CODE_RESEND_REQUESTED` | - | User requests new code | ✅ Exists |

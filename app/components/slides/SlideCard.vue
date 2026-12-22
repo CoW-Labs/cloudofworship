@@ -405,7 +405,6 @@ const canRename = computed(() => !props.selectable && !isLocked.value)
 
 const onNameClick = () => {
   if (!canRename.value) return onCardClick()
-  clearPendingClick()
   nameAtRenameStart = props.slide?.name || ""
   renameValue.value = nameAtRenameStart
   isRenaming.value = true
