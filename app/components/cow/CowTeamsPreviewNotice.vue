@@ -4,7 +4,7 @@
     v-if="!isGuest && variant === 'text'"
     type="button"
     class="group inline-flex items-center gap-1.5 rounded text-sm font-medium text-[#E5675E] dark:text-[#FF8980] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8980]"
-    :aria-label="`${title}. Upgrade to Teams`"
+    :aria-label="`${title}. Upgrade to ${PLAN_NAMES[tier]}`"
     @click="upgrade"
   >
     <UIcon name="i-bxs-award" class="h-4 w-4 shrink-0" />
@@ -14,7 +14,7 @@
     v-else-if="!isGuest"
     type="button"
     class="cow-teams-preview-notice group block w-full rounded-2xl text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF8980]"
-    :aria-label="`${title}. Upgrade to Teams`"
+    :aria-label="`${title}. Upgrade to ${PLAN_NAMES[tier]}`"
     @click="upgrade"
   >
     <!-- #FF8980 is the Teams badge colour (see ActionCard), not a theme token. -->
@@ -49,14 +49,18 @@
 // Guests are already being asked to sign up; no Teams banner on top.
 const { isGuest } = useGuestMode()
 
-const props = defineProps<{
+import { PLAN_NAMES, type PaidTier } from "~/utils/planTier"
+
+const props = withDefaults(defineProps<{
   /** The action name, so the upgrade modal opens with that feature's copy. */
   feature: string
   /** Omit for a random line from PREVIEW_TITLES, picked once per mount. */
   title?: string
   /** "card" (default) is the tinted alert; "text" is a plain text button. */
   variant?: "card" | "text"
-}>()
+  /** The plan the feature needs. */
+  tier?: PaidTier
+}>(), { title: undefined, variant: "card", tier: "teams" })
 
 const PREVIEW_TITLES = [
   "No harm in looking. This one's on Teams.",
@@ -73,8 +77,8 @@ const randomTitle = pickOne(PREVIEW_TITLES)
 const title = computed(() => props.title ?? randomTitle)
 
 const upgrade = () => {
-  useGlobalEmit(appWideActions.showUpgradeModal, { feature: props.feature })
-  usePosthogCapture("TEAMS_PREVIEW_UPGRADE_CLICKED", { feature: props.feature })
+  useGlobalEmit(appWideActions.showUpgradeModal, { feature: props.feature, tier: props.tier })
+  usePosthogCapture("TEAMS_PREVIEW_UPGRADE_CLICKED", { feature: props.feature, requiredTier: props.tier })
 }
 </script>
 

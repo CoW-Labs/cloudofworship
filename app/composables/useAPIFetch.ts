@@ -4,6 +4,7 @@ import { useAuthStore } from "~/store/auth";
 import { useAppStore } from "~/store/app";
 import { isNetworkError } from "~/utils/apiErrors";
 import { useGuestMode, isGuestAllowedPath } from "~/composables/useGuestMode";
+import { appVersionHeaders } from "~/composables/useAppVersion";
 
 const mutationMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -152,6 +153,7 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
   options.baseURL = config.public.BASE_URL as string;
   options.headers = {
     ...options.headers,
+    ...appVersionHeaders(),
     Authorization: `Bearer ${tokenValue}`,
     ...(config.public.NODE_ENV === 'development' ? { "x-dev-token": config.public.DEV_TOKEN } : {})
   };

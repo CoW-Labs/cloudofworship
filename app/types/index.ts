@@ -1,10 +1,22 @@
 import type { Emitter, EventType } from "mitt"
 import type { User } from "~/store/auth"
 import type { BillingCurrency, BillingProvider } from "~/utils/billing"
+import type { PaidTier, PlanTier } from "~/utils/planTier"
 
 export interface SubscriptionActiveDetails {
   id: string
   plan: string
+  planTier?: PaidTier
+  // What the next renewal costs. Differs from what was paid on the 50% offer.
+  renewalAmount?: number | null
+  discounted?: boolean
+  // The plans this church can move to. Empty for admin-granted plans.
+  planChanges?: {
+    planAlias: string
+    tier: PaidTier
+    interval: "monthly" | "yearly"
+    direction: string
+  }[]
   status: "active" | "trialing" | "inactive" | "canceled" | "past-due"
   expiresAt: string | null
   lastPaidAt: string | null
@@ -37,6 +49,9 @@ export interface SubscriptionBillingRecord {
 export interface SubscriptionDetails {
   churchName: string
   subscriptionPlan: "free" | "teams"
+  planTier?: PaidTier | null
+  // The church keeps the Teams price from before the December 2026 change.
+  legacyTeamsPrice?: boolean
   isFreeTrial: boolean
   activeSubscription: SubscriptionActiveDetails | null
   billingHistory: SubscriptionBillingRecord[]
@@ -521,7 +536,7 @@ export interface QuickAction {
   countdownData?: Countdown
   searchableOnly?: boolean
   meta?: string
-  tier?: 'free' | 'teams' // Subscription tier required for this action
+  tier?: PlanTier // Subscription tier required for this action
   recentSearch?: boolean // Marks a recently opened item (e.g. recent Bible search), shows RecentClockIcon
   // The payload only fills in the panel this action opens (a search query, a
   // song title), so picking it is the preview step, not the commit step.

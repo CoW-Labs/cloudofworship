@@ -1,5 +1,6 @@
 import posthog from "posthog-js"
 import type { Church, User } from "~/store/auth"
+import { planTierOf } from "~/utils/planTier"
 
 /**
  * Tells PostHog who is signed in, along with their church and plan.
@@ -29,6 +30,8 @@ export const identifyPosthogUser = (
     church_id: church?._id,
     signup_date: user.createdAt,
     subscription_plan: church?.subscriptionPlan,
+    // free, teams or teams_plus. subscription_plan reads "teams" for both.
+    plan: church ? planTierOf(church) : undefined,
     is_saturday_church: user.isSaturdayChurch ?? false,
     is_teams: church ? church.subscriptionPlan === "teams" : undefined,
     appVersion,

@@ -208,10 +208,25 @@ const sendEmailInvite = async () => {
     // The API explains itself for the cases a user can act on — notably
     // SEAT_LIMIT, where the answer is "upgrade to Teams" rather than "retry".
     const reason = (error.value as any)?.data?.error
+    const requiredTier = (error.value as any)?.data?.requiredTier
     useToast().add({
       title: reason || "Error sending email.",
       color: "red",
       icon: "i-bx-error",
+      ...(requiredTier === "teams_plus"
+        ? {
+            actions: [
+              {
+                label: "See Teams Plus",
+                click: () =>
+                  useGlobalEmit(appWideActions.showUpgradeModal, {
+                    feature: "more-people",
+                    tier: "teams_plus",
+                  }),
+              },
+            ],
+          }
+        : {}),
     })
   } else {
     useToast().add({

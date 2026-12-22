@@ -77,6 +77,15 @@
           >
             Upgrade to Teams
           </CowButton>
+          <CowButton
+            v-else-if="canChangePlan"
+            variant="primary"
+            size="2xs"
+            class="!px-4 !py-2 text-xs shrink-0"
+            @click="changePlan"
+          >
+            {{ planTier === "teams" && plusOnSale ? "Move up to Teams Plus" : "Change plan" }}
+          </CowButton>
         </div>
       </div>
 
@@ -99,12 +108,12 @@
               v-if="pastDueKeepsTeams"
               class="text-sm text-red-700 dark:text-red-300 mt-1"
             >
-              Teams stays on until
+              {{ planName }} stays on until
               {{ formatDate(subscriptionData?.activeSubscription?.pastDue?.accessEndsAt ?? null) }}.
               Retry or update your card before then to keep it.
             </p>
             <p v-else class="text-sm text-red-700 dark:text-red-300 mt-1">
-              Your Teams features are paused. They come back as soon as a
+              Your {{ planName }} features are paused. They come back as soon as a
               payment succeeds<template
                 v-if="subscriptionData?.activeSubscription?.pastDue?.retryEndsAt"
                 >, if you fix it by
@@ -164,7 +173,7 @@
               Free Trial Active
             </h4>
             <p class="text-sm text-amber-700 dark:text-amber-300 mt-1">
-              You're currently on a free trial. Enjoy all Teams features during
+              You're currently on a free trial. Enjoy all {{ planName }} features during
               your trial period.
               <template v-if="subscriptionData?.activeSubscription?.expiresAt">
                 Trial ends on
@@ -202,12 +211,12 @@
               {{ subscriptionData.activeSubscription.status }}
             </UBadge>
           </div>
-          <div v-if="subscriptionData.activeSubscription.amount">
-            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">Amount</p>
+          <div v-if="renewalAmount">
+            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">Price</p>
             <p class="font-medium text-sm">
               {{
                 formatCurrency(
-                  subscriptionData.activeSubscription.amount,
+                  renewalAmount,
                   subscriptionData.activeSubscription.currency
                 )
               }}
@@ -217,6 +226,12 @@
                   ? "year"
                   : "month"
               }}
+            </p>
+            <p
+              v-if="keepsLegacyPrice"
+              class="text-xs text-gray-500 dark:text-[#9aa3b2]"
+            >
+              Your price stays the same while you're subscribed.
             </p>
           </div>
           <div v-if="subscriptionData.activeSubscription.expiresAt">
@@ -254,7 +269,7 @@
               variant="primary"
               size="2xs"
               class="!px-3.5 !py-1.5 text-xs"
-              @click="handleUpgrade"
+              @click="renewPlan"
             >
               Renew
             </CowButton>
@@ -283,7 +298,7 @@
               subscriptionData.activeSubscription.status === 'trialing'
                 ? 'You will keep access until your trial ends. You will not be charged.'
                 : renewsByHand
-                ? "This plan doesn't renew automatically. Renew before it ends to keep Teams; renewing early adds to the time you have left."
+                ? `This plan doesn't renew automatically. Renew before it ends to keep ${planName}; renewing early adds to the time you have left.`
                 : 'You will have access until the end of your current billing period.'
             }}
           </p>
@@ -374,7 +389,9 @@
       >
         <Icon name="i-bx-receipt" class="w-12 h-12 mx-auto mb-2 opacity-50" />
         <p>No billing history yet</p>
-        <p class="text-sm">Subscribe to Teams to unlock premium features.</p>
+        <p v-if="subscriptionData?.subscriptionPlan !== 'teams'" class="text-sm">
+          Subscribe to Teams to unlock premium features.
+        </p>
       </div>
     </div>
 
@@ -398,8 +415,12 @@
         </h3>
         <p class="text-sm text-gray-600 dark:text-[#9aa3b2] mb-5">
           Are you sure you want to cancel your subscription? You will continue
-          to have access to Teams features until the end of your current billing
+          to have access to {{ planName }} features until the end of your current billing
           period.
+          <template v-if="keepsLegacyPrice">
+            You'll also lose your current price: coming back later costs the new
+            price.
+          </template>
         </p>
         <div class="flex gap-3 justify-end">
           <CowButton
@@ -428,6 +449,7 @@
 <script setup lang="ts">
 import { useAuthStore } from "~/store/auth"
 import type { BillingTransaction, SubscriptionDetails } from "~/types"
+import { PLAN_NAMES, paidTierOf } from "~/utils/planTier"
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -448,6 +470,41 @@ const transactions = ref<BillingTransaction[]>([])
 const transactionsLoading = ref(true)
 
 const isFreeTrial = computed(() => subscriptionData.value?.isFreeTrial ?? false)
+
+// A past-due church can already be back on the free plan, so its subscription
+// knows the tier better than the church does.
+const planTier = computed(() =>
+  paidTierOf(
+    subscriptionData.value?.activeSubscription?.planTier ??
+      subscriptionData.value?.planTier
+  )
+)
+const planName = computed(() => PLAN_NAMES[planTier.value])
+
+const planChanges = computed(
+  () => subscriptionData.value?.activeSubscription?.planChanges ?? []
+)
+// Empty on an older API and for plans our team set up.
+const canChangePlan = computed(
+  () =>
+    subscriptionData.value?.subscriptionPlan === "teams" &&
+    planChanges.value.length > 0
+)
+const plusOnSale = computed(() =>
+  planChanges.value.some((change) => change.tier === "teams_plus")
+)
+
+const renewalAmount = computed(
+  () =>
+    subscriptionData.value?.activeSubscription?.renewalAmount ??
+    subscriptionData.value?.activeSubscription?.amount ??
+    0
+)
+const keepsLegacyPrice = computed(
+  () =>
+    subscriptionData.value?.legacyTeamsPrice === true &&
+    planTier.value === "teams"
+)
 
 // Mobile money, bank transfers and admin-granted plans: no card on file, so
 // the church pays again to keep Teams.
@@ -474,7 +531,7 @@ const currentPlanLabel = computed(() => {
     return "Free Trial"
   }
   if (subscriptionData.value?.subscriptionPlan === "teams") {
-    return `Teams Plan ${
+    return `${planName.value} Plan ${
       subscriptionData.value?.activeSubscription?.interval === "yearly"
         ? "(Annual)"
         : "(Monthly)"
@@ -485,7 +542,7 @@ const currentPlanLabel = computed(() => {
 
 const currentPlanDescription = computed(() => {
   if (isFreeTrial.value) {
-    return "Enjoy all Teams features during your trial period"
+    return `Enjoy all ${planName.value} features during your trial period`
   }
   if (subscriptionData.value?.subscriptionPlan === "teams") {
     return "Full access to all premium features"
@@ -566,11 +623,18 @@ const fetchSubscriptionDetails = async (showLoader = true) => {
     if (
       authStore.church &&
       newData.subscriptionPlan &&
-      authStore.church.subscriptionPlan !== newData.subscriptionPlan
+      (authStore.church.subscriptionPlan !== newData.subscriptionPlan ||
+        // An older API sends no tier, which is no reason to change it.
+        (newData.planTier !== undefined &&
+          (authStore.church.planTier ?? null) !== newData.planTier))
     ) {
       authStore.setChurch({
         ...authStore.church,
         subscriptionPlan: newData.subscriptionPlan,
+        planTier:
+          newData.planTier === undefined
+            ? authStore.church.planTier
+            : newData.planTier,
       })
     }
   }
@@ -631,6 +695,26 @@ const handleUpgrade = () => {
   emitter.emit("show-upgrade-modal")
 }
 
+/** Up, down, or between monthly and yearly. The modal shows the price first. */
+const changePlan = () => {
+  emitter.emit("show-upgrade-modal", { change: true })
+}
+
+const renewPlan = () => {
+  emitter.emit("show-upgrade-modal", { renew: true })
+}
+
+// Checkout clears the cached details once a payment is confirmed; this page
+// can be open behind it.
+watch(
+  () => authStore.subscriptionDetails,
+  (details) => {
+    if (details || !authStore.church) return
+    fetchSubscriptionDetails(false)
+    fetchTransactions()
+  }
+)
+
 /**
  * Payment requests must never be sent offline: useAPIFetch queues offline
  * POSTs and replays them on reconnect, which here would charge a card long
@@ -685,7 +769,7 @@ const pollForRecovery = (attempt = 1) => {
       toast.add({
         color: "green",
         title: "Payment successful",
-        description: "Your Teams features are back.",
+        description: `Your ${planName.value} features are back.`,
         icon: "i-bx-check-circle",
       })
       return
@@ -790,7 +874,7 @@ const retryPayment = async () => {
       toast.add({
         color: "green",
         title: "Payment successful",
-        description: "Your Teams features are back.",
+        description: `Your ${planName.value} features are back.`,
         icon: "i-bx-check-circle",
       })
       break
@@ -823,7 +907,7 @@ const retryPayment = async () => {
         toast.add({
           color: "amber",
           title: "Checking your payment",
-          description: "Your payment went through. Restoring your Teams features.",
+          description: `Your payment went through. Restoring your ${planName.value} features.`,
           icon: "i-bx-time-five",
         })
         pollForRecovery()
@@ -831,7 +915,7 @@ const retryPayment = async () => {
         toast.add({
           color: "green",
           title: "You're all paid up",
-          description: "Your Teams features are active.",
+          description: `Your ${planName.value} features are active.`,
           icon: "i-bx-check-circle",
         })
       }

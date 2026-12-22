@@ -12,6 +12,7 @@ import {
   type BillingRoute,
   type GeoResponse,
 } from '~/utils/billing'
+import { paidTierOf, type PaidTier } from '~/utils/planTier'
 
 export interface SubscriptionPlanFeature {
   feature: string
@@ -28,6 +29,12 @@ export interface SubscriptionPlan {
   currency: BillingCurrency
   interval: 'yearly' | 'monthly'
   discount: string | null
+  // Missing on an API older than Teams Plus, where every plan is Teams.
+  tier?: PaidTier
+  // The church keeps an older, lower Teams price.
+  legacyPrice?: boolean
+  // 50% off the first monthly Teams Plus period, for churches that can have it.
+  offer?: { percentOff: number; amountToday: number; fullAmount: number; fullPriceFrom: string } | null
 }
 
 export interface SubscriptionPlansResponse {
@@ -205,7 +212,8 @@ export const useSubscriptionPlans = () => {
     error.value = null
 
     try {
-      const queryParams = currency ? `?currency=${currency}` : ''
+      // Naming the tiers is what tells the API this build can sell Teams Plus.
+      const queryParams = `?tiers=teams,teams_plus${currency ? `&currency=${currency}` : ''}`
       const response = await useAPIFetch<SubscriptionPlansResponse>(
         `/billing/plans${queryParams}`,
         {
@@ -239,21 +247,23 @@ export const useSubscriptionPlans = () => {
   /**
    * Get plan by interval (yearly/monthly) for current currency
    */
-  const getPlanByInterval = (interval: 'yearly' | 'monthly'): SubscriptionPlan | undefined => {
-    return plans.value.find(
-      (plan) => plan.interval === interval && plan.currency === selectedCurrency.value
-    )
-  }
+  const getPlanByInterval = (interval: 'yearly' | 'monthly', tier: PaidTier = 'teams'): SubscriptionPlan | undefined =>
+    getPlanByIntervalAndCurrency(interval, selectedCurrency.value, tier)
 
   /**
-   * Get plan by interval for specific currency
+   * Get plan by interval for specific currency. Teams unless a tier is given:
+   * Teams and Teams Plus share an interval and a currency.
    */
   const getPlanByIntervalAndCurrency = (
     interval: 'yearly' | 'monthly',
-    currency: BillingCurrency
+    currency: BillingCurrency,
+    tier: PaidTier = 'teams'
   ): SubscriptionPlan | undefined => {
     return plans.value.find(
-      (plan) => plan.interval === interval && plan.currency === currency
+      (plan) =>
+        plan.interval === interval &&
+        plan.currency === currency &&
+        paidTierOf(plan.tier) === tier
     )
   }
 

@@ -625,7 +625,7 @@ export default function useSlideCreation() {
           }
 
           // 2c — Upload compressed image blobs to the cloud (every plan gets
-          // durable cross-device storage up to its quota — 100MB free, 5GB
+          // durable cross-device storage up to its quota — 500 MB free, 10 GB
           // Teams — the server rejects with a quota error once exceeded).
           // Promise.all ensures batchCreateSlides never fires until every image
           // upload has finished.
@@ -733,7 +733,7 @@ export default function useSlideCreation() {
                 : "Free cloud storage full",
               description: isTeamsPlan.value
                 ? "This media will only be available on this device until you free up cloud storage."
-                : "This media will only be available on this device. Upgrade to Teams for 5GB of synced cloud storage.",
+                : `This media will only be available on this device. ${STORAGE_UPSELL}`,
               icon: "i-bx-cloud",
               color: "amber",
             })
@@ -1063,7 +1063,7 @@ export default function useSlideCreation() {
               : "Free cloud storage full",
             description: isTeamsPlan.value
               ? "This presentation will only be available on this device until you free up cloud storage."
-              : "This presentation will only be available on this device. Upgrade to Teams for 5GB of synced cloud storage.",
+              : `This presentation will only be available on this device. ${STORAGE_UPSELL}`,
             icon: "i-bx-cloud",
             color: "amber",
           })

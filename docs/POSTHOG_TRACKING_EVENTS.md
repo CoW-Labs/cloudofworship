@@ -202,18 +202,21 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 💳 Monetization & Subscription
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `UPGRADE_MODAL_OPENED` | `source`, `feature` | Upgrade modal displayed | ✅ Exists |
+| `UPGRADE_MODAL_OPENED` | `source`, `feature`, `tier` (the plan it opened on), `currentTier` | Upgrade modal displayed | ✅ Exists |
 | `UPGRADE_MODAL_OPENED_AFTER_VERIFICATION` | `source` | Upgrade prompt post-verification | ✅ Exists |
 | `UPGRADE_PROMPT_SHOWN` | `feature`, `location`, `currentCount`, `limit` | Feature limit hit | ✅ Exists |
-| `TEAMS_FEATURE_PREVIEWED` | `feature`, `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
-| `UPGRADE_INITIATED` | `plan` | User clicks upgrade button | ✅ Exists |
-| `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
-| `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
-| `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider` | Payment completed | ✅ Exists |
+| `TEAMS_FEATURE_PREVIEWED` | `feature`, `requiredTier` (`teams`, `teams_plus`), `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
+| `UPGRADE_INITIATED` | `plan`, `tier` | User clicks upgrade button | ✅ Exists |
+| `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`), `tier`, `discounted` (50% Teams Plus offer), `legacyPrice` | Checkout initiated | ✅ Exists |
+| `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | User cancels checkout | ✅ Exists |
+| `PLAN_CHANGE_ATTEMPTED` | `from`, `to`, `direction`, `interval`, `provider`, `creditDays`, `legacyPrice` | A paying church opened a checkout for another plan or billing period | ✅ Added |
+| `PLAN_CHANGED` | same as `PLAN_CHANGE_ATTEMPTED` | The API confirmed the new plan while the app was open | ✅ Added |
+| `PLAN_CHANGE_FAILED` | `from`, `to`, `provider`, `legacyPrice`, `error` (the API's code) | The API would not open that checkout | ✅ Added |
+| `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Payment completed | ✅ Exists |
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
-| `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
+| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
-| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
+| `TEAMS_FEATURE_BLOCKED` | `feature`, `stage`, `requiredTier` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |
 | `SUBSCRIPTION_RENEWED` | `plan` | Auto-renewal successful | ⚠️ Missing |
 
