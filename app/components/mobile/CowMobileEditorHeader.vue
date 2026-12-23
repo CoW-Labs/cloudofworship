@@ -1,5 +1,5 @@
 <template>
-  <header class="mobile-editor-header flex shrink-0 items-center gap-1 px-2 text-[#d5dae3]">
+  <header class="mobile-editor-header flex shrink-0 items-center gap-1 px-2 text-gray-700 dark:text-[#d5dae3]">
     <UButton
       variant="ghost"
       color="gray"
@@ -9,7 +9,7 @@
     >
       <CloseIcon class="size-[22px]" aria-hidden="true" />
     </UButton>
-    <h2 class="min-w-0 flex-1 text-[17px] font-semibold text-white">
+    <h2 class="min-w-0 flex-1 text-[17px] font-semibold text-gray-900 dark:text-white">
       <button
         v-if="scripture"
         type="button"

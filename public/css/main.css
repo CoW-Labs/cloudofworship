@@ -1566,3 +1566,28 @@ html.cow-reduce-effects *::after {
 .template-canvas-frame .slide-box p {
   margin: 0;
 }
+
+/* The phone's slide editor, light and dark. The values are the app's own
+   surface pairs, named once so every part of the editor changes together. */
+:root {
+  --cow-m-page: #f3f4f6;
+  --cow-m-track: #ffffff;
+  --cow-m-surface: #ffffff;
+  --cow-m-raised: #e5e7eb;
+  --cow-m-ink: #111827;
+  --cow-m-body: #374151;
+  --cow-m-muted: #4b5563;
+  --cow-m-accent: #7e22ce;
+  --cow-m-live: #b91c1c;
+}
+html.dark {
+  --cow-m-page: #111722;
+  --cow-m-track: #171d2b;
+  --cow-m-surface: #222938;
+  --cow-m-raised: #2b3242;
+  --cow-m-ink: #ffffff;
+  --cow-m-body: #d5dae3;
+  --cow-m-muted: #a7afbd;
+  --cow-m-accent: #c084fc;
+  --cow-m-live: #fca5a5;
+}

@@ -86,7 +86,7 @@ defineEmits<{
 <style scoped>
 /* On the phone it has to read as a field you can type in. */
 .inline-verse-input {
-  background: #222938;
+  background: var(--cow-m-surface);
 }
 .inline-verse-input:focus-within {
   box-shadow: 0 0 0 2px #9333ea;

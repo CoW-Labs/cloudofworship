@@ -71,7 +71,7 @@
     <button
       v-if="compact && alternateVersion"
       type="button"
-      class="min-h-11 rounded-full bg-[#222938] px-4 text-sm font-semibold text-[#d5dae3] hover:bg-[#2b3242]"
+      class="min-h-11 rounded-full bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-200 dark:bg-[#222938] dark:text-[#d5dae3] dark:hover:bg-[#2b3242]"
       @click="bibleVersion = alternateVersion"
     >
       {{ alternateVersion }}
