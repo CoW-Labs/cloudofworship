@@ -36,6 +36,7 @@ mod keep_awake;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod mixer;
 mod quality;
+mod picture_delay;
 mod stats;
 mod uplink;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -126,11 +127,14 @@ pub struct MixerSettings {
   pub mic_muted: bool,
   pub app_gain: f32,
   pub app_muted: bool,
+  /// Lines the voice up with the picture: above zero the microphone is held
+  /// back this long, below zero the picture is.
+  pub audio_delay_ms: i32,
 }
 
 impl Default for MixerSettings {
   fn default() -> Self {
-    Self { mic_gain: 1.0, mic_muted: false, app_gain: 1.0, app_muted: false }
+    Self { mic_gain: 1.0, mic_muted: false, app_gain: 1.0, app_muted: false, audio_delay_ms: 0 }
   }
 }
 
@@ -401,6 +405,10 @@ impl StreamBridge {
       .as_mut()
       .and_then(|s| s.feed.as_mut())
     {
+      if let Some(mixer) = &mixer {
+        // Before the first frame, so the stream opens in step.
+        feed.counters.picture_delay_ms.store(mixer.picture_delay_ms(), Ordering::Relaxed);
+      }
       feed.mixer = mixer;
     }
 
@@ -576,13 +584,16 @@ impl StreamBridge {
         .spawn(move || {
           let mut buffer = vec![0u8; 64 * 1024];
           let mut recording_drops: u64 = 0;
+          let mut picture_delay = picture_delay::PictureDelay::default();
           loop {
             let read = match encoded.read(&mut buffer) {
               Ok(0) | Err(_) => break,
               Ok(n) => n,
             };
+            let chunk = picture_delay
+              .process(&buffer[..read], counters.picture_delay_ms.load(Ordering::Relaxed));
             if let Some(tx) = &recording_tx {
-              if tx.try_send(buffer[..read].to_vec()).is_err() {
+              if tx.try_send(chunk.to_vec()).is_err() {
                 if let Some(incomplete) = &incomplete { incomplete.store(true, Ordering::Release); }
                 recording_drops += 1;
                 if recording_drops == 1 {
@@ -595,7 +606,7 @@ impl StreamBridge {
                 }
               }
             }
-            if let Some(drops) = queue.push(&buffer[..read]) {
+            if let Some(drops) = queue.push(chunk) {
               counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
               counters.keyframe_wanted.store(true, Ordering::Release);
               log::warn!(
@@ -807,6 +818,14 @@ impl StreamBridge {
         .and_then(|session| session.feed.as_ref())
         .and_then(|feed| feed.restart.clone())
         .filter(|_| window_capture::hardware_encoder_disabled());
+      // What the operator changed while live, not what the stream opened with.
+      #[cfg(any(target_os = "macos", target_os = "windows"))]
+      let restart = restart.map(|mut restart| {
+        if let Some(mixer) = bridge.mixer() {
+          restart.mixer_settings = mixer.settings();
+        }
+        restart
+      });
       bridge.stop_locked();
       let mut message = message;
       if let Some(restart) = restart {
@@ -880,6 +899,14 @@ impl StreamBridge {
         mixer.stop();
       }
     }
+  }
+
+  fn set_audio_delay(&self, delay_ms: i32) {
+    let session = self.inner.session.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(feed) = session.as_ref().and_then(|s| s.feed.as_ref()) else { return };
+    let Some(mixer) = &feed.mixer else { return };
+    mixer.set_delay(delay_ms);
+    feed.counters.picture_delay_ms.store(mixer.picture_delay_ms(), Ordering::Relaxed);
   }
 
   fn mixer(&self) -> Option<MixerHandle> {
@@ -1849,6 +1876,15 @@ pub fn stream_mixer_set(
   }
   let _ = (state, source, gain, muted);
   Err("The audio mixer isn't running.".into())
+}
+
+/// Lines the voice up with the picture while live: above zero holds the
+/// microphone back, below zero the picture (and the app audio with it).
+#[tauri::command]
+pub fn stream_mixer_delay(state: State<'_, StreamBridge>, delay_ms: i32) {
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  state.set_audio_delay(delay_ms);
+  let _ = (state, delay_ms);
 }
 
 /// Turns the live level readings on while the panel is open and off after, so

@@ -9,7 +9,7 @@
 //! measurement on its own FFmpeg process.
 
 use std::io::{BufRead, BufReader, Read};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -56,6 +56,8 @@ pub struct Counters {
   /// Set when the stream needs a fresh keyframe (the pusher reconnected or the
   /// upload backlog was dropped); the pacer asks the encoder for one.
   pub keyframe_wanted: AtomicBool,
+  /// How long the picture is held back (see `picture_delay`).
+  pub picture_delay_ms: AtomicU32,
   audio_level: Mutex<Option<(f32, Instant)>>,
 }
 

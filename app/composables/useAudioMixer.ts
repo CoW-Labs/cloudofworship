@@ -33,12 +33,15 @@ export interface MixerLevels {
 const SETTINGS_KEY = "cow-audio-mixer"
 export const MIXER_MAX_PERCENT = 150
 export const MIXER_SILENT_DB = -60
+export const MIXER_MAX_DELAY_MS = 2000
 
 interface SavedLevels {
   micGain: number
   micMuted: boolean
   appGain: number
   appMuted: boolean
+  // Above zero holds the microphone back, below zero the picture.
+  audioDelayMs: number
 }
 
 const defaults = (): SavedLevels => ({
@@ -46,6 +49,7 @@ const defaults = (): SavedLevels => ({
   micMuted: false,
   appGain: 1,
   appMuted: false,
+  audioDelayMs: 0,
 })
 
 const readSaved = (): SavedLevels => {
@@ -133,6 +137,15 @@ export const useAudioMixer = () => {
     await invokeTauri("stream_mixer_set", { source, muted }).catch(() => undefined)
   }
 
+  const audioDelayMs = () => levels.value.audioDelayMs
+
+  // Sent once the choice is made, not along a drag: each change skips or adds a
+  // little sound on the stream.
+  const setAudioDelay = async (delayMs: number) => {
+    levels.value.audioDelayMs = delayMs
+    await invokeTauri("stream_mixer_delay", { delayMs }).catch(() => undefined)
+  }
+
   // Readings are only produced while someone is looking at them.
   const watchLevels = async () => {
     if (!isTauri) return () => undefined
@@ -156,6 +169,8 @@ export const useAudioMixer = () => {
     mutedOf,
     setGain,
     setMuted,
+    audioDelayMs,
+    setAudioDelay,
     settingsForStart,
     watchLevels,
   }

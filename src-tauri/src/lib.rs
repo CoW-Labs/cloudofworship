@@ -294,6 +294,7 @@ pub fn run() {
       stream::stream_status,
       stream::stream_mixer_state,
       stream::stream_mixer_set,
+      stream::stream_mixer_delay,
       stream::stream_mixer_levels,
       stream::stream_audio_devices,
       stream::stream_live_window_visible,

@@ -147,7 +147,7 @@
         >
           <CowButton variant="secondary" size="2xs" class="!px-3 !py-1 text-xs" aria-label="Open the audio mixer">
             <Icon name="i-ph-faders" class="h-3.5 w-3.5" />
-            Mixer
+            Audio mixer
           </CowButton>
           <template #panel>
             <div class="p-4">
@@ -293,7 +293,7 @@ const explain = computed(() => {
   else status = `On air for ${elapsed.value}, smooth as a well-rehearsed choir.`
 
   const audio = s.audioDb === null || s.audioDb <= SILENT_DB
-    ? "Silence, and not the reverent kind. Check the mixer."
+    ? "Silence, and not the reverent kind. Check the audio mixer."
     : s.audioDb > LOUD_DB
       ? `Peaking at ${Math.round(s.audioDb)} dB. Joyful noise, a bit too joyful. Turn it down.`
       : `Peaking at ${Math.round(s.audioDb)} dB. Loud enough to hear, quiet enough to enjoy.`

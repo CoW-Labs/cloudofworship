@@ -182,13 +182,14 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_THEME_APPLIED` | `themeName` | Pre-built theme applied | ⚠️ Missing |
 | `STREAM_QUALITY_CHANGED` | `quality`, `codec`, `height`, `fps` | Operator picked a stream quality tier (settings or the pre-flight check); only fires on a real change to an available tier | ✅ Added |
 | `STREAM_QUALITY_UPSCALE_WARNING_SHOWN` | `quality`, `sourceHeight` | The pre-flight check warned that the chosen tier is taller than the live window, so the stream is only an upscale | ✅ Added |
-| `STREAM_STARTED` | `source`, `quality`, `recordOnly`, `destination` | A live stream started (`quality` is the tier id; sources other than the live window always use the default; `recordOnly` is true when the live window is only being recorded and nothing is sent online; `destination` is `youtube`, `facebook` or `custom`) | ✅ Added |
+| `STREAM_STARTED` | `source`, `quality`, `recordOnly`, `destination`, `audioDelayMs` | A live stream started (`quality` is the tier id; sources other than the live window always use the default; `recordOnly` is true when the live window is only being recorded and nothing is sent online; `destination` is `youtube`, `facebook` or `custom`; `audioDelayMs` is the mixer delay the stream opened with: above 0 the voice is held back, below 0 the picture) | ✅ Added |
 | `STREAM_FAILED` | `source`, `quality`, `destination`, `error` | Starting a live stream failed; `error` is the first 120 characters of the app's own message | ✅ Added |
 | `STREAM_DESTINATION_CHANGED` | `destination` (`youtube`\|`facebook`\|`custom`) | Operator picked where the stream goes in Live Stream Settings; only fires on a real change. The custom server URL is never sent | ✅ Added |
 | `STREAM_KEY_UPDATE_LINK_CLICKED` | `from` | Operator clicked "Update stream key" in the pre-flight check; it closes the check and opens Live Stream Settings | ✅ Added |
 | `AUDIO_MIXER_OPENED` | none | Operator opened the audio mixer from the broadcast status bar | ✅ Added |
 | `AUDIO_MIXER_LEVEL_CHANGED` | `source` (`mic` or `app`), `percent` | Operator let go of a mixer slider (once per drag, not per step) | ✅ Added |
 | `AUDIO_MIXER_MUTE_CHANGED` | `source`, `muted` | Operator muted or unmuted the microphone or the app audio in the mixer | ✅ Added |
+| `AUDIO_MIXER_DELAY_CHANGED` | `delayMs` | Operator settled on a new delay in the mixer (-2000 to 2000). Above 0 the voice is held back, below 0 the picture. A run of button presses counts once | ✅ Added |
 | `STREAM_RECORDING_CHANGED` | `on` | Operator ticked or unticked "Also record this stream on this computer" in the pre-flight check | ✅ Added |
 | `STREAM_RECORDING_SAVED` | none | A local copy of a stream finished and was saved as an MP4 | ✅ Added |
 | `STREAM_RECORDING_REVEALED` | none | "Show in Finder / folder" was clicked on the recording-saved toast | ✅ Added |
