@@ -269,6 +269,7 @@ import type { PaymentPlan } from "~/composables/usePayment"
 import {
   describeQuote,
   providerForCurrency,
+  quoteForPlan,
   type BillingCurrency,
   type CheckoutQuote,
 } from "~/utils/billing"
@@ -502,10 +503,25 @@ const activeSubscription = computed(
 const planFor = (tier: PaidTier, currency = selectedCurrency.value) =>
   getPlanByIntervalAndCurrency(selectedPlan.value, currency, tier)
 
-/** What a plan costs today, with the 50% offer when the church has it. */
+// What the API would charge for the plan picked, on the provider picked.
+const quote = ref<CheckoutQuote | null>(null)
+const quoteFor = (tier: PaidTier, currency = selectedCurrency.value) =>
+  quoteForPlan(quote.value, { tier, interval: selectedPlan.value, currency })
+
+/**
+ * What a plan costs today, with the 50% offer when the church has it. The
+ * quote wins over the plan list: it knows what the provider can really charge.
+ */
 const priceToday = (tier: PaidTier, currency = selectedCurrency.value) => {
+  const quoted = quoteFor(tier, currency)
+  if (quoted) return quoted.amountToday
   const plan = planFor(tier, currency)
   return plan?.offer?.amountToday ?? getPlanPrice(plan)
+}
+
+const offerFor = (tier: PaidTier) => {
+  const quoted = quoteFor(tier)
+  return quoted ? quoted.offer : planFor(tier)?.offer
 }
 
 // Rolling/odometer-style animation for the prices when the billing interval
@@ -554,8 +570,8 @@ const tierDescriptions = computed<Record<PlanTier, string>>(() => ({
 
 const badgeFor = (tier: PlanTier): string | null => {
   if (tier !== "free") {
-    const plan = planFor(tier)
-    if (plan?.offer) return `${plan.offer.percentOff}% off the first month`
+    const offer = offerFor(tier)
+    if (offer) return `${offer.percentOff}% off the first month`
   }
   if (tier !== currentTier.value || tier === "free") return null
   return "Your plan"
@@ -571,7 +587,7 @@ const tierOptions = computed(() => {
   ]
   return tiers.map((tier) => {
     const price = tier === "free" ? 0 : displayedPrices[tier]
-    const offer = tier === "free" ? null : planFor(tier)?.offer
+    const offer = tier === "free" ? null : offerFor(tier)
     return {
       tier,
       name: PLAN_NAMES[tier],
@@ -590,7 +606,6 @@ const compact = computed(() => tierOptions.value.length > 2)
 
 // ─── What the API would charge for the plan picked ──────────────────────────
 
-const quote = ref<CheckoutQuote | null>(null)
 // Why this plan can't be bought now, in the API's words.
 const planNotice = ref<string | null>(null)
 const quoteText = computed(() => (quote.value ? describeQuote(quote.value) : null))

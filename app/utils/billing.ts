@@ -165,6 +165,18 @@ export interface CheckoutQuote {
   periodEnd: string | null
 }
 
+/** The quote, if it is for this exact plan. Null while it loads or for another card. */
+export const quoteForPlan = (
+  quote: CheckoutQuote | null,
+  plan: { tier: PaidTier; interval: string; currency: string }
+): CheckoutQuote | null =>
+  quote &&
+  quote.tier === plan.tier &&
+  quote.interval === plan.interval &&
+  quote.currency === plan.currency
+    ? quote
+    : null
+
 const shortDate = (value: string) =>
   new Date(value).toLocaleDateString("en", {
     day: "numeric",

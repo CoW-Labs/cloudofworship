@@ -6,7 +6,14 @@ const auth = reactive<any>({ user: null, church: null, planVerifiedAt: null })
 vi.mock("~/store/auth", () => ({ useAuthStore: () => auth }))
 vi.mock("~/store/app", () => ({ useAppStore: () => ({ pairForSlide: () => null }) }))
 const paywall = ref(true)
-vi.mock("~/composables/useAppInfo", () => ({ useAppInfo: () => ({ isPaywallEnabled: paywall }) }))
+const streamingPlusOnly = ref(true)
+vi.mock("~/composables/useAppInfo", () => ({
+  useAppInfo: () => ({
+    isPaywallEnabled: paywall,
+    isStreamingPlusOnly: streamingPlusOnly,
+    refreshAppInfoSoon: vi.fn(),
+  }),
+}))
 vi.mock("~/composables/useFeatureFlags", () => ({ useFeatureFlags: () => ({ checkFlag: () => false }) }))
 
 const emit = vi.fn()
@@ -47,6 +54,7 @@ describe("plan tiers", () => {
 describe("feature gates by tier", () => {
   beforeEach(() => {
     paywall.value = true
+    streamingPlusOnly.value = true
     emit.mockClear()
     capture.mockClear()
   })
@@ -69,6 +77,15 @@ describe("feature gates by tier", () => {
     expect(emit).toHaveBeenCalledWith("show-upgrade-modal", { feature: DIRECT_STREAMING, tier: "teams_plus" })
     expect(capture).toHaveBeenCalledWith("TEAMS_FEATURE_BLOCKED", expect.objectContaining({ requiredTier: "teams_plus" }))
     expect(sub.getStorageLimit()).toBe(10_000)
+  })
+
+  it("lets Teams stream from the app until an admin makes it Plus only", () => {
+    streamingPlusOnly.value = false
+    onPlan({ subscriptionPlan: "teams" })
+    const sub = useSubscription()
+    expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(true)
+    streamingPlusOnly.value = true
+    expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(false)
   })
 
   it("opens a Teams feature on Teams for a free church", () => {

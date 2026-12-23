@@ -585,6 +585,13 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   pendingStreamGoLive = options?.stream === true
   skipStreamThisGoLive = false
 
+  // A stream was asked for but the saved rule says no. Re-read it before
+  // anything below decides, in case an admin has since opened streaming up.
+  // Waits a moment at most, and only on this path.
+  if (isStreamRequested() && !hasAccessToFeature(DIRECT_STREAMING)) {
+    await refreshAppInfoSoon()
+  }
+
   // Check the connection and sound first, unless the operator turned that off.
   if (willStreamOnGoLive() && streamOutput.checkBeforeStreaming.value) {
     const choice = await streamOutput.requestPreflight()
@@ -1301,12 +1308,16 @@ async function startConfiguredNdiOutputs() {
 // and entered a key, start the broadcast once
 // the live window is open (it is captured by window ID; see useStreamOutput).
 function willStreamOnGoLive() {
+  return isStreamRequested() && hasAccessToFeature(DIRECT_STREAMING)
+}
+
+/** Whether this Go Live should stream, before asking if the plan allows it. */
+function isStreamRequested() {
   return (
     useTauri().isTauri &&
     !skipStreamThisGoLive &&
     (pendingStreamGoLive || streamOutput.streamOnGoLive.value) &&
-    streamOutput.hasStreamKey.value &&
-    hasAccessToFeature(DIRECT_STREAMING)
+    streamOutput.hasStreamKey.value
   )
 }
 

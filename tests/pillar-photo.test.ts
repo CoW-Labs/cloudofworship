@@ -5,6 +5,7 @@ import { prepareImage } from "../app/workers/pillarImage"
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const file = new File(["photo"], "private.jpg")
@@ -31,8 +32,11 @@ it("terminates a stalled worker, ignores late progress and allows retry", async 
   worker.onmessage({ data: { stage: "preview" } })
   expect(report).toHaveBeenLastCalledWith("decode", "timeout")
   const retry = preparePillarPhoto(file, signal, report)
-  worker.onmessage({ data: { preview } })
-  await expect(retry).resolves.toMatchObject({ data: "YWJj", mediaType: "image/jpeg", preview })
+  vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:full").mockReturnValueOnce("blob:thumb")
+  worker.onmessage({ data: { prepared: { preview, full: new Blob(["full"]), thumb: new Blob(["thumb"]) } } })
+  await expect(retry).resolves.toEqual({
+    data: "YWJj", mediaType: "image/jpeg", full: "blob:full", thumb: "blob:thumb",
+  })
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -65,9 +69,11 @@ it("requests a reduced bitmap and caps canvas size even if the decoder ignores r
   const decode = vi.fn(async () => ({ width: 8000, height: 6000, close }))
   vi.stubGlobal("createImageBitmap", decode)
   const sizes: number[][] = []
-  const encode = vi.fn().mockResolvedValueOnce({ size: 600000 }).mockResolvedValueOnce({ size: 400000 })
+  const full = { size: 400000 }
+  const thumb = { size: 9000 }
+  const encode = vi.fn().mockResolvedValueOnce({ size: 600000 }).mockResolvedValueOnce(full).mockResolvedValueOnce(thumb)
   vi.stubGlobal("OffscreenCanvas", class {
-    constructor(width: number, height: number) { sizes.push([width, height]) }
+    constructor(public width: number, public height: number) { sizes.push([width, height]) }
     getContext() { return { fillRect: vi.fn(), drawImage: vi.fn() } }
     convertToBlob = encode
   })
@@ -76,9 +82,10 @@ it("requests a reduced bitmap and caps canvas size even if the decoder ignores r
     onload!: () => void
     readAsDataURL() { this.onload() }
   })
-  await expect(prepareImage(jpeg, vi.fn())).resolves.toBe(preview)
+  await expect(prepareImage(jpeg, vi.fn())).resolves.toEqual({ preview, full, thumb })
   expect(decode).toHaveBeenCalledWith(jpeg, expect.objectContaining({ resizeWidth: 1600, resizeHeight: 1200 }))
-  expect(sizes).toEqual([[1600, 1200]])
+  expect(sizes).toEqual([[1600, 1200], [360, 270]])
   expect(close).toHaveBeenCalledOnce()
-  expect(encode).toHaveBeenCalledTimes(2)
+  // Two tries to get the photo under the limit, then the thumbnail.
+  expect(encode).toHaveBeenCalledTimes(3)
 })
