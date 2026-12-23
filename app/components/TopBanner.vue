@@ -86,7 +86,7 @@ const activate = () => {
   const banner = displayed.value
   if (!banner) return
   if ("daysLeft" in banner) {
-    useGlobalEmit(appWideActions.showUpgradeModal)
+    useGlobalEmit(appWideActions.showUpgradeModal, { renew: true })
     return
   }
 

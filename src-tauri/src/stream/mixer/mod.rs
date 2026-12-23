@@ -14,6 +14,12 @@
 //!   milliseconds at a time, and writes the result to the encoder over a
 //!   loopback socket as one steady stream.
 //!
+//! The microphone can be held back by up to two seconds. The camera usually
+//! reaches the computer later than the sound desk does, so without this the
+//! voice is heard before the lips move. When it's the voice that is late, the
+//! picture is held back instead (see `picture_delay`), and the app audio here
+//! with it, since it belongs to that picture.
+//!
 //! Because the mixer always writes a steady stream (silence when both sources
 //! are quiet), the encoder always has an audio track, which YouTube needs to
 //! show data and sound from the first second.
@@ -26,7 +32,7 @@ use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -65,6 +71,7 @@ const MAX_QUEUE_FRAMES: usize = 9_600;
 const LEVEL_EVERY_TICKS: u64 = 8;
 const SILENCE_DB: f32 = -90.0;
 const MAX_GAIN: f32 = 2.0;
+const MAX_DELAY_MS: i32 = 2_000;
 /// A stall up to this long is caught up on; a longer one restarts the clock.
 const MAX_CATCH_UP: Duration = Duration::from_secs(5);
 /// The encoder connects within a second; give up well after that.
@@ -120,6 +127,8 @@ impl Source {
 
 pub struct Mixer {
   sources: [Source; 2],
+  /// Above zero holds the microphone back, below zero the picture.
+  audio_delay_ms: AtomicI32,
   levels_on: AtomicBool,
   stop: AtomicBool,
   port: u16,
@@ -177,6 +186,7 @@ impl Mixer {
         Source::new(settings.mic_gain, settings.mic_muted),
         Source::new(settings.app_gain, settings.app_muted),
       ],
+      audio_delay_ms: AtomicI32::new(settings.audio_delay_ms.clamp(-MAX_DELAY_MS, MAX_DELAY_MS)),
       levels_on: AtomicBool::new(false),
       stop: AtomicBool::new(false),
       port,
@@ -245,6 +255,27 @@ impl Mixer {
     Ok(())
   }
 
+  pub fn set_delay(&self, delay_ms: i32) {
+    self.audio_delay_ms.store(delay_ms.clamp(-MAX_DELAY_MS, MAX_DELAY_MS), Ordering::Relaxed);
+  }
+
+  /// How long the picture should be held back.
+  pub fn picture_delay_ms(&self) -> u32 {
+    (-self.audio_delay_ms.load(Ordering::Relaxed)).max(0) as u32
+  }
+
+  /// The levels as they are now, to restart the stream with.
+  pub fn settings(&self) -> MixerSettings {
+    let [mic, app] = &self.sources;
+    MixerSettings {
+      mic_gain: mic.gain(),
+      mic_muted: mic.muted.load(Ordering::Relaxed),
+      app_gain: app.gain(),
+      app_muted: app.muted.load(Ordering::Relaxed),
+      audio_delay_ms: self.audio_delay_ms.load(Ordering::Relaxed),
+    }
+  }
+
   pub fn set_levels(&self, on: bool) {
     self.levels_on.store(on, Ordering::Relaxed);
   }
@@ -289,6 +320,33 @@ impl Mixer {
     let threads = std::mem::take(&mut *self.threads.lock().unwrap_or_else(|p| p.into_inner()));
     for thread in threads {
       let _ = thread.join();
+    }
+  }
+}
+
+/// Holds interleaved stereo audio back by a set number of frames.
+#[derive(Default)]
+struct DelayLine {
+  held: VecDeque<f32>,
+}
+
+impl DelayLine {
+  /// Swaps `chunk` for the audio from `delay_frames` ago. A longer delay
+  /// opens with that much extra silence; a shorter one skips ahead.
+  fn process(&mut self, chunk: &mut [f32], delay_frames: usize) {
+    if delay_frames == 0 && self.held.is_empty() {
+      return;
+    }
+    self.held.extend(chunk.iter().copied());
+    let wanted = delay_frames * 2 + chunk.len();
+    while self.held.len() < wanted {
+      self.held.push_front(0.0);
+    }
+    let excess = self.held.len() - wanted;
+    self.held.drain(..excess);
+    let len = chunk.len();
+    for (slot, sample) in chunk.iter_mut().zip(self.held.drain(..len)) {
+      *slot = sample;
     }
   }
 }
@@ -354,6 +412,7 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
 
   let mut current = [mixer.sources[MIC].target(), mixer.sources[APP].target()];
   let mut primed = [false; 2];
+  let mut delays = [DelayLine::default(), DelayLine::default()];
   let mut out = vec![0f32; TICK_FRAMES * 2];
   let mut chunk = vec![0f32; TICK_FRAMES * 2];
   let mut bytes = Vec::with_capacity(TICK_FRAMES * 2 * 4);
@@ -406,8 +465,20 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
       let target = source.target();
       let from = current[index];
       current[index] = target;
+      let delay_ms = mixer.audio_delay_ms.load(Ordering::Relaxed);
+      let delay_ms = if index == MIC { delay_ms } else { -delay_ms }.max(0) as usize;
+      let delay_frames = delay_ms * (SAMPLE_RATE as usize / 1_000);
+      // A held-back source still has sound to play after its input runs dry,
+      // and silence has to keep going in so the delay stays the same.
+      let delaying = delay_frames > 0 || !delays[index].held.is_empty();
       if !have {
-        continue;
+        if !delaying {
+          continue;
+        }
+        chunk.fill(0.0);
+      }
+      if delaying {
+        delays[index].process(&mut chunk, delay_frames);
       }
       let mut peak = 0f32;
       for frame in 0..TICK_FRAMES {
@@ -570,6 +641,22 @@ mod tests {
     let sample = [1, 2, 3, 4, 5, 6, 7, 8];
     write_slice(&mut writer, &sample, &AtomicBool::new(false)).unwrap();
     assert_eq!(writer.bytes, sample);
+  }
+
+  #[test]
+  fn delay_line_holds_audio_back_and_lets_it_go() {
+    let mut line = DelayLine::default();
+    let mut step = |value: f32, delay: usize| {
+      let mut chunk = [value; 4]; // two stereo frames
+      line.process(&mut chunk, delay);
+      chunk
+    };
+    assert_eq!(step(1.0, 0), [1.0; 4]); // off: untouched
+    assert_eq!(step(2.0, 2), [0.0; 4]); // opens with silence
+    assert_eq!(step(3.0, 2), [2.0; 4]); // two frames behind
+    assert_eq!(step(4.0, 1), [3.0, 3.0, 4.0, 4.0]); // shorter: skips ahead
+    assert_eq!(step(5.0, 0), [5.0; 4]); // off again: nothing left behind
+    assert!(line.held.is_empty());
   }
 
   #[test]

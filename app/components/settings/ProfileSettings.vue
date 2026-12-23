@@ -62,6 +62,7 @@ import { useAuthStore } from "~/store/auth"
 const authStore = useAuthStore()
 const toast = useToast()
 const { updateProfile } = useUser()
+const completion = useProfileCompletion()
 
 // A profile photo renders at avatar size everywhere, so a megabyte is plenty.
 const AVATAR_MAX_BYTES = 1024 * 1024
@@ -95,12 +96,22 @@ const save = async () => {
     return
   }
 
+  const wasComplete = completion.isComplete.value
   saving.value = true
   const updated = await updateProfile({
     fullname: fullName.value.trim(),
     phone: phone.value,
   })
   saving.value = false
+
+  // Only the field name is sent, never the number itself.
+  if (phoneChanged && phone.value) {
+    const event = updated ? "PROFILE_FIELD_SAVED" : "PROFILE_SAVE_FAILED"
+    usePosthogCapture(event, { scope: "personal", field: "phone" })
+    if (updated && !wasComplete && completion.isComplete.value) {
+      usePosthogCapture("PROFILE_COMPLETED", { scope: "personal" })
+    }
+  }
 
   if (updated) {
     fullName.value = updated.fullname

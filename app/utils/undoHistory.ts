@@ -11,9 +11,13 @@
  * are never recorded, so Cmd+Z only ever takes back what this operator did.
  */
 
+import { shallowRef } from "vue"
+
 export interface UndoStep {
   /** Named in the toast after an undo or redo, e.g. "Delete slide". */
   label: string
+  /** The slide an edit belongs to. Unset for adds, deletes and reorders. */
+  slideId?: string
   /**
    * Reverses the step. Returns false when there is nothing left to reverse
    * (a teammate deleted the slide in the meantime); the step is then dropped
@@ -44,6 +48,9 @@ const future: UndoStep[] = []
 // paths does not land in the history as a new step.
 let replaying = false
 
+// The stacks are plain arrays; this is what a button showing them watches.
+const revision = shallowRef(0)
+
 const discardAll = (steps: UndoStep[]) => {
   steps.splice(0).forEach((step) => step.discard?.())
 }
@@ -52,6 +59,7 @@ export function recordUndoStep(step: UndoStep) {
   if (replaying) return
   discardAll(future)
   past.push(step)
+  revision.value++
   if (past.length > MAX_UNDO_STEPS) {
     past.splice(0, past.length - MAX_UNDO_STEPS).forEach((old) => old.discard?.())
   }
@@ -62,8 +70,27 @@ export function isLatestUndoStep(step: UndoStep) {
   return past[past.length - 1] === step && !future.length
 }
 
-const replay = (from: UndoStep[], to: UndoStep[], run: "undo" | "redo") => {
+/**
+ * Whether the next undo and redo are edits to this slide. An editor open on
+ * one slide offers only those, so its button never deletes or moves another.
+ */
+export function slideHistory(slideId?: string) {
+  void revision.value
+  const isMine = (step?: UndoStep) => !!slideId && step?.slideId === slideId
+  return {
+    canUndo: isMine(past[past.length - 1]),
+    canRedo: isMine(future[future.length - 1]),
+  }
+}
+
+const replay = (
+  from: UndoStep[],
+  to: UndoStep[],
+  run: "undo" | "redo",
+  slideId?: string
+) => {
   while (from.length) {
+    if (slideId && from[from.length - 1]!.slideId !== slideId) return null
     const step = from.pop()!
     let applied = false
     replaying = true
@@ -83,19 +110,27 @@ const replay = (from: UndoStep[], to: UndoStep[], run: "undo" | "redo") => {
   return null
 }
 
-/** Undoes the latest step. Returns its label, or null when there was none. */
-export function undoLastStep() {
-  return replay(past, future, "undo")
+/**
+ * Undoes the latest step. Returns its label, or null when there was none.
+ * With a slide named, stops at the first step that is not an edit to it.
+ */
+export function undoLastStep(slideId?: string) {
+  const label = replay(past, future, "undo", slideId)
+  revision.value++
+  return label
 }
 
-/** Redoes the latest undone step. Returns its label, or null when there was none. */
-export function redoLastStep() {
-  return replay(future, past, "redo")
+/** Redoes the latest undone step. Same contract as `undoLastStep`. */
+export function redoLastStep(slideId?: string) {
+  const label = replay(future, past, "redo", slideId)
+  revision.value++
+  return label
 }
 
 export function clearUndoHistory() {
   discardAll(past)
   discardAll(future)
+  revision.value++
 }
 
 /**

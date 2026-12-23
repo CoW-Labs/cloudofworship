@@ -26,7 +26,14 @@ const getHymnIndex = async (): Promise<Map<string, Hymn> | null> => {
 
     const index = new Map<string, Hymn>()
     for (const hymn of hymns) {
-      if (hymn?.number !== undefined) index.set(String(hymn.number), hymn)
+      if (hymn?.number === undefined) continue
+      const number = String(hymn.number)
+      const firstVerse = hymn.verses?.[0]
+      // Older local libraries and the hymn API can still carry this typo.
+      const corrected = number === '410' && firstVerse?.startsWith('raise God,')
+        ? { ...hymn, verses: [`P${firstVerse}`, ...hymn.verses.slice(1)] }
+        : hymn
+      index.set(number, corrected)
     }
     hymnIndexCache = index
     return index

@@ -1,5 +1,5 @@
 <template>
-  <div class="add-song-main mb-4">
+  <div ref="panel" class="add-song-main mb-4">
     <CowTeamsPreviewNotice
       v-if="!hasAccessToFeature(appWideActions.newOverlay)"
       :feature="appWideActions.newOverlay"
@@ -128,7 +128,7 @@
     </div>
 
     <!-- EDITOR -->
-    <div class="flex items-center justify-between">
+    <div ref="editorHeading" class="flex items-center justify-between">
       <h2 class="text-sm font-medium text-gray-700 dark:text-[#a7afbd]">
         {{ isNew ? "New overlay" : "Edit overlay" }}
       </h2>
@@ -302,7 +302,7 @@
           :label="draft.type === 'alert' ? 'Your alert' : 'Your text'"
           :rows="3"
           autoresize
-          maxlength="280"
+          :maxlength="OVERLAY_TEXT_MAX"
         />
         <p
           v-if="draft.type === 'text'"
@@ -539,6 +539,7 @@ import {
   MAX_LIVE_OVERLAYS,
   OVERLAY_OUTPUTS,
   OVERLAY_STYLES,
+  OVERLAY_TEXT_MAX,
   OVERLAY_TYPES,
   OVERLAY_ZONES,
   OVERLAY_LOGO_ACCEPT,
@@ -546,6 +547,7 @@ import {
   newOverlay,
   overlayLogoIsVideo,
   overlayHasContent,
+  overlayTextFromLine,
   overlayTitle,
   overlayTypeLabel,
 } from "~/utils/overlays"
@@ -555,6 +557,9 @@ const props = defineProps<{
   initialType?: OverlayType
   /** Where the panel was opened from, for analytics. */
   source?: string
+  /** A transcript line to start a text overlay with. A new object each time,
+   *  so sending the same line twice still fills it in. */
+  prefill?: { text: string }
 }>()
 defineEmits(["close"])
 
@@ -589,9 +594,12 @@ const draft = ref<Overlay>(newOverlay(props.initialType ?? "text", useID()))
 const editing = ref<Overlay | null>(null)
 const isNew = computed(() => !editing.value)
 const uploading = ref(false)
+// Whether the overlay being made started from a transcript line, for analytics.
+const fromTranscript = ref(false)
 
 const startNew = (type: OverlayType) => {
   editing.value = null
+  fromTranscript.value = false
   draft.value = newOverlay(type, useID())
 }
 
@@ -730,6 +738,7 @@ const commitDraft = async (shown: boolean) => {
     usePosthogCapture("OVERLAY_CREATED", {
       type: overlay.type,
       style: overlay.style,
+      ...(fromTranscript.value ? { from: "transcript" } : {}),
       ...(overlay.type === "logo"
         ? { removeBg: overlay.content.removeBg ?? "off" }
         : {}),
@@ -823,6 +832,26 @@ watch(
     if (type && isNew.value && draft.value.type !== type) startNew(type)
   }
 )
+
+// A transcript line fills the text. A new text overlay already being set up
+// keeps its style and place; anything else gives way to a fresh one.
+const panel = ref<HTMLElement | null>(null)
+const editorHeading = ref<HTMLElement | null>(null)
+const applyPrefill = async (prefill?: { text: string }) => {
+  if (!prefill) return
+  if (!isNew.value || draft.value.type !== "text") startNew("text")
+  draft.value.content.text = overlayTextFromLine(prefill.text)
+  fromTranscript.value = true
+  // A long library can push the editor out of sight. Only the panel scrolls:
+  // scrollIntoView would also shift the columns while it slides in.
+  await nextTick()
+  if (panel.value && editorHeading.value)
+    panel.value.scrollTop +=
+      editorHeading.value.getBoundingClientRect().top -
+      panel.value.getBoundingClientRect().top
+}
+watch(() => props.prefill, applyPrefill)
+onMounted(() => applyPrefill(props.prefill))
 </script>
 
 <style scoped>

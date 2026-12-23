@@ -54,6 +54,67 @@
       </li>
     </ul>
 
+    <!-- Lines the voice up with the picture. Right holds the microphone back,
+         left holds the picture (and the app audio with it). -->
+    <div
+      v-if="state.mic?.present"
+      class="mt-4 border-t border-gray-200 pt-3 dark:border-white/10"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-medium text-gray-900 dark:text-white">Delay</span>
+        <div class="flex items-center gap-1">
+          <UButton
+            v-if="delayMs !== 0"
+            color="gray"
+            variant="ghost"
+            size="2xs"
+            label="Reset"
+            @click="applyDelay(0)"
+          />
+          <UButton
+            color="gray"
+            variant="ghost"
+            size="2xs"
+            icon="i-ph-minus"
+            :disabled="delayMs <= -MIXER_MAX_DELAY_MS"
+            aria-label="10 milliseconds towards a later picture"
+            @click="applyDelay(delayMs - DELAY_STEP_MS)"
+          />
+          <span class="w-14 text-center text-xs tabular-nums text-gray-500 dark:text-[#9aa3b2]">
+            {{ Math.abs(delayMs) }} ms
+          </span>
+          <UButton
+            color="gray"
+            variant="ghost"
+            size="2xs"
+            icon="i-ph-plus"
+            :disabled="delayMs >= MIXER_MAX_DELAY_MS"
+            aria-label="10 milliseconds towards a later voice"
+            @click="applyDelay(delayMs + DELAY_STEP_MS)"
+          />
+        </div>
+      </div>
+      <CoWSlider
+        class="mt-2"
+        centered
+        :model-value="delayMs"
+        :min="-MIXER_MAX_DELAY_MS"
+        :max="MIXER_MAX_DELAY_MS"
+        :step="DELAY_STEP_MS"
+        aria-label="Delay"
+        :aria-valuetext="delayText"
+        @update:model-value="(value: number) => (delayMs = value)"
+        @change="(event: Event) => applyDelay((event.target as HTMLInputElement).valueAsNumber)"
+      />
+      <div class="mt-1.5 flex justify-between text-xs">
+        <span :class="delayMs < 0 ? SIDE_ON : SIDE_OFF">Picture later</span>
+        <span :class="delayMs > 0 ? SIDE_ON : SIDE_OFF">Voice later</span>
+      </div>
+      <p class="mt-1.5 text-xs text-gray-500 dark:text-[#9aa3b2]">
+        Voice beating the lips? Go right. Trailing them? Go left.
+      </p>
+    </div>
+
     <div class="mt-4 border-t border-gray-200 pt-3 dark:border-white/10">
       <div class="flex items-center justify-between text-xs text-gray-500 dark:text-[#9aa3b2]">
         <span>On the stream</span>
@@ -72,12 +133,15 @@
 
 <script setup lang="ts">
 // The audio mixer panel: one level, mute and meter per source (the
-// microphone, and the sound this app plays), plus the mix that goes out.
+// microphone, and the sound this app plays), the delay between voice and
+// picture, plus the mix that goes out.
 // It sits in a popover on the broadcast status bar. The meters only run while
 // it is open: the desktop app sends no level readings otherwise.
+import { useDebounceFn } from "@vueuse/core"
 import {
   useAudioMixer,
   MIXER_MAX_PERCENT,
+  MIXER_MAX_DELAY_MS,
   MIXER_SILENT_DB,
   type MixerSourceName,
 } from "~/composables/useAudioMixer"
@@ -100,6 +164,35 @@ onBeforeUnmount(() => {
   closed = true
   stopWatching?.()
 })
+
+const DELAY_STEP_MS = 10
+const SIDE_ON = "font-medium text-gray-900 dark:text-white"
+const SIDE_OFF = "text-gray-500 dark:text-[#9aa3b2]"
+
+// What the slider shows while it is dragged; applied when let go.
+const delayMs = ref(mixer.audioDelayMs())
+const delayText = computed(() => {
+  if (delayMs.value === 0) return "No delay"
+  return `${delayMs.value > 0 ? "Voice" : "Picture"} ${Math.abs(delayMs.value)} milliseconds later`
+})
+
+// A run of button presses is one choice. The timer has no Nuxt context of its
+// own, so it borrows this one.
+const nuxtApp = useNuxtApp()
+let reportedDelay = mixer.audioDelayMs()
+const reportDelay = useDebounceFn(() => {
+  const value = mixer.audioDelayMs()
+  if (value === reportedDelay) return
+  reportedDelay = value
+  nuxtApp.runWithContext(() => usePosthogCapture("AUDIO_MIXER_DELAY_CHANGED", { delayMs: value }))
+}, 1000)
+
+const applyDelay = (value: number) => {
+  delayMs.value = Math.min(MIXER_MAX_DELAY_MS, Math.max(-MIXER_MAX_DELAY_MS, value))
+  if (delayMs.value === mixer.audioDelayMs()) return
+  void mixer.setAudioDelay(delayMs.value)
+  void reportDelay()
+}
 
 const percent = (db: number | null) => {
   if (db === null || db <= MIXER_SILENT_DB) return 0

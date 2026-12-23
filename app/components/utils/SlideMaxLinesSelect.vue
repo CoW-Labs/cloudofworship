@@ -1,7 +1,8 @@
 <template>
   <div class="select-menu-ctn w-[120px]">
     <CowSelectMenu
-      class="absolute border-0 shadow-none top-[6px]"
+      class="border-0 shadow-none"
+      :class="inline ? 'w-full' : 'absolute top-[6px]'"
       select-class="border-0 shadow-none outline-none text-center w-[120px] rounded-full bg-gray-100 dark:bg-[#222938] dark:text-white"
       size="md"
       :options="['1', '2', '3', '4', '5', '6']"
@@ -44,6 +45,7 @@
 import { useAppStore } from "~/store/app"
 
 const props = defineProps<{
+  inline?: boolean
   size?: string
   selectedLine?: number
   disabled?: boolean

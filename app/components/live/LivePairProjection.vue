@@ -5,7 +5,10 @@
     :class="[
       { 'bg-black': !transparentPairOutput },
       fullScreen ? 'h-[100vh]' : 'h-full min-h-[120px] rounded-2xl',
-      { 'live-pair-projection--still': !animationsOn },
+      {
+        'live-pair-projection--still': !animationsOn,
+        'live-pair-projection--fade': transition === 'fade',
+      },
     ]"
     :style="motionVars"
     @dblclick="activateFullScreen"
@@ -69,6 +72,7 @@
           :full-screen="fullScreen"
           :slide="members[role]"
           :slide-label="false"
+          :pair-transition="transition"
           :slide-styles="slideStyles"
           :transparent-output="transparentOutput"
           :audio-muted="isMemberMuted(members[role]!)"
@@ -139,6 +143,7 @@ import {
   pairAudioOwner,
   pairBackgroundOf,
   pairRoles,
+  pairTransitionOf,
 } from "~/utils/slidePairs"
 import { holdMediaPosition } from "~/composables/useMediaHandoff"
 import {
@@ -179,9 +184,13 @@ const route = useRoute()
 const { currentState } = storeToRefs(appStore)
 
 const stamp = computed(() => props.slides[0]?.livePair)
-const layout = computed<SlidePairLayout>(
+const transition = computed(() => pairTransitionOf(stamp.value))
+const targetLayout = computed<SlidePairLayout>(
   () => stamp.value?.layout || "side-by-side"
 )
+// The arrangement being drawn. The pair's own, except during a fade, where it
+// changes once the moving members have faded out (see "Fade" below).
+const layout = ref<SlidePairLayout>(targetLayout.value)
 const members = computed(() => pairRoles(props.slides))
 const activeMember = computed(() => activeMemberOf(props.slides))
 
@@ -266,9 +275,11 @@ const hiddenRole = computed<Role | null>(() => {
   if (members.value.text?.id === hiddenId) return "text"
   return null
 })
-const soloRole = computed<Role | null>(() =>
+const targetSolo = computed<Role | null>(() =>
   hiddenRole.value ? (hiddenRole.value === "frame" ? "text" : "frame") : null
 )
+// Drawn alongside `layout`, and held back with it during a fade.
+const soloRole = ref<Role | null>(targetSolo.value)
 
 const transparentPairOutput = computed(
   () =>
@@ -308,10 +319,16 @@ watch(
 )
 onBeforeUnmount(() => ROLES.forEach((role) => clearTimeout(unmountTimers[role])))
 
-const placement = (role: Role) =>
-  soloRole.value === role
+const placementIn = (
+  role: Role,
+  inLayout: SlidePairLayout,
+  solo: Role | null
+) =>
+  solo === role
     ? { box: { top: 0, left: 0, width: 100, height: 100 }, card: undefined, z: 1 }
-    : PAIR_LAYOUT_GEOMETRY[layout.value][role]
+    : PAIR_LAYOUT_GEOMETRY[inLayout][role]
+const placement = (role: Role) =>
+  placementIn(role, layout.value, soloRole.value)
 
 const regionStyle = (role: Role) => {
   const { box, z } = placement(role)
@@ -465,12 +482,14 @@ const curveFn = ([x1, y1, x2, y2]: Curve) => {
 const moveEase = curveFn(MOVE_CURVE)
 
 const animationsOn = computed(
-  () => currentState.value.settings.animations !== false
+  () =>
+    currentState.value.settings.animations !== false &&
+    transition.value !== "cut"
 )
 const motionVars = computed(() => ({
   containerType: "inline-size",
   "--pair-move-ease": cssCurve(MOVE_CURVE),
-  "--pair-move-ms": `${MOVE_MS}ms`,
+  "--pair-move-ms": `${transition.value === "fade" ? FADE_MS : MOVE_MS}ms`,
   "--pair-exit-ease": cssCurve(EXIT_CURVE),
   "--pair-exit-ms": `${EXIT_MS}ms`,
   "--pair-fade-ease": cssCurve(FADE_CURVE),
@@ -513,13 +532,24 @@ const play = (
     running.delete(el)
     el.style.willChange = ""
   }
-  animation.onfinish = release
+  // One that holds its end stays on record, so the next run cancels it.
+  if (options.fill !== "both") animation.onfinish = release
   animation.oncancel = release
 }
 
-// Enter: the frame rises and settles in, the words follow a beat behind.
+// Enter: the frame rises and settles in, the words follow a beat behind. A
+// fade brings the pair up whole, in place.
 onMounted(() => {
   if (!motionAllowed()) return
+  if (transition.value === "fade") {
+    if (root.value) {
+      play(root.value, [{ opacity: 0 }, { opacity: 1 }], {
+        duration: FADE_MS,
+        easing: cssCurve(FADE_CURVE),
+      })
+    }
+    return
+  }
   const frame = regions.get("frame")
   const text = regions.get("text")
   const easing = cssCurve(ENTER_CURVE)
@@ -545,7 +575,82 @@ onMounted(() => {
   }
 })
 
-// Layout change: FLIP. Each region's box is read before the new layout lands
+// Fade: a member that has to move fades out where it is, the arrangement
+// changes while it is out of sight, and it fades in at its new place. A member
+// that stays put is left alone, so a full-screen camera never dips. Smooth and
+// cut change the arrangement straight away.
+const HALF_FADE_MS = FADE_MS / 2
+let arrangeTimer: ReturnType<typeof setTimeout> | undefined
+const arrange = () => {
+  layout.value = targetLayout.value
+  soloRole.value = targetSolo.value
+}
+const movingRoles = () =>
+  ROLES.filter((role) => {
+    if (role === hiddenRole.value) return false
+    const from = placement(role).box
+    const to = placementIn(role, targetLayout.value, targetSolo.value).box
+    return (
+      from.top !== to.top ||
+      from.left !== to.left ||
+      from.width !== to.width ||
+      from.height !== to.height
+    )
+  })
+const fadeRegion = (role: Role, to: 0 | 1) => {
+  const el = regions.get(role)
+  if (!el) return
+  play(
+    el,
+    [{ opacity: to ? 0 : getComputedStyle(el).opacity }, { opacity: to }],
+    {
+      duration: HALF_FADE_MS,
+      easing: cssCurve(FADE_CURVE),
+      // Held out of sight until the fade in takes over.
+      fill: to ? "backwards" : "both",
+    }
+  )
+}
+watch(
+  [targetLayout, targetSolo, transition],
+  () => {
+    if (transition.value !== "fade" || !motionAllowed()) {
+      // Also ends a fade that was under way.
+      if (arrangeTimer) {
+        clearTimeout(arrangeTimer)
+        arrangeTimer = undefined
+        regions.forEach((el) => running.get(el)?.cancel())
+      }
+      arrange()
+      return
+    }
+    // Already fading out: it lands on the newest arrangement.
+    if (arrangeTimer) return
+    const leaving = movingRoles()
+    if (!leaving.length) {
+      arrange()
+      return
+    }
+    leaving.forEach((role) => fadeRegion(role, 0))
+    arrangeTimer = setTimeout(async () => {
+      arrangeTimer = undefined
+      const entering = new Set([...leaving, ...movingRoles()])
+      arrange()
+      await nextTick()
+      entering.forEach((role) => {
+        const el = regions.get(role)
+        // Hidden since: its own style keeps it out of sight.
+        if (role === hiddenRole.value) {
+          if (el) running.get(el)?.cancel()
+        } else fadeRegion(role, 1)
+      })
+    }, HALF_FADE_MS)
+  },
+  { flush: "pre" }
+)
+onBeforeUnmount(() => clearTimeout(arrangeTimer))
+
+// Smooth layout change: FLIP. Each region's box is read before the new layout lands
 // and again after; it then starts at the old box (as a transform) and plays
 // back to its new one.
 //
@@ -638,7 +743,7 @@ const layoutKey = () =>
 watch(
   layoutKey,
   () => {
-    firstRects = motionAllowed()
+    firstRects = motionAllowed() && transition.value === "smooth"
       ? new Map([...regions].map(([role, el]) => [role, visibleRect(el)]))
       : null
   },
@@ -692,6 +797,9 @@ const activateFullScreen = () => {
 .pair-card__clip {
   transition: border-radius var(--pair-move-ms) var(--pair-move-ease);
 }
+/* A fade changes the card while it is out of sight. */
+.live-pair-projection--fade .pair-card,
+.live-pair-projection--fade .pair-card__clip,
 .live-pair-projection--still .pair-backdrop,
 .live-pair-projection--still .pair-region,
 .live-pair-projection--still .pair-card,
@@ -735,6 +843,14 @@ const activateFullScreen = () => {
 .cow-pair-leave-to .pair-region--text {
   transform: scale(0.97);
   opacity: 0;
+}
+/* Fade: the pair goes as one, in place. */
+.cow-pair-leave-active.live-pair-projection--fade .pair-region {
+  transition: none;
+}
+.cow-pair-leave-to.live-pair-projection--fade .pair-region {
+  transform: none;
+  opacity: 1;
 }
 .cow-pair-leave-active.live-pair-projection--still,
 .cow-pair-leave-active.live-pair-projection--still .pair-region {

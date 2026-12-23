@@ -11,8 +11,8 @@ import type {
 
 /**
  * The starter templates. They ship in the app, so the gallery needs no network
- * and no database, works offline and costs the API nothing. This file is
- * loaded only when the gallery opens (see `useTemplateGallery`).
+ * and no database, works offline and costs the API nothing. This file is part
+ * of the operator's bundle (see `useTemplates`), so keep it small.
  *
  * Sizes are written in cqw, the unit a slide's text is drawn in (a text slide's
  * base is 3cqw). `box()` turns that into what a slide stores: a box size of 40
@@ -206,9 +206,9 @@ export const starterTemplates: Template[] = [
   }),
   make({
     key: "poster-verse",
-    name: "Verse on purple",
+    name: "Poster verse",
     category: "sermon",
-    description: "Bold and bright, in the app's own purple. Reads from the back of the room.",
+    description: "Bold and bright. Reads from the back of the room.",
     design: { ...bg("posterverse"), textColor: NIGHT },
     transition: "breathe",
     looks: ["scripture", "song", "text"],
@@ -221,7 +221,7 @@ export const starterTemplates: Template[] = [
     key: "point",
     name: "Sermon point",
     category: "sermon",
-    description: "A big numeral in a gold panel, the point beside it, one line of support.",
+    description: "A big numeral in a bright panel, the point beside it, one line of support.",
     design: { ...bg("point") },
     transition: "cascade",
     boxes: [
@@ -357,7 +357,7 @@ export const starterTemplates: Template[] = [
     key: "aurora-verse",
     name: "Aurora",
     category: "worship",
-    description: "Soft purple light drifting behind the words. For scripture and slow songs.",
+    description: "Soft light drifting behind the words. For scripture and slow songs.",
     design: { ...bg("welcome") },
     transition: "drift",
     motion: "aurora",
@@ -371,7 +371,7 @@ export const starterTemplates: Template[] = [
     key: "orbit-verse",
     name: "Orbit",
     category: "sermon",
-    description: "Bold purple with slow turning rings. Reads from the back of the room.",
+    description: "Bold colour with slow turning rings. Reads from the back of the room.",
     design: { ...bg("series", "series-base"), textColor: NIGHT },
     transition: "breathe",
     motion: "orbit",
@@ -385,7 +385,7 @@ export const starterTemplates: Template[] = [
     key: "quiet-night",
     name: "Quiet night",
     category: "prayer",
-    description: "Deep blue with rings that breathe. For prayer songs and scripture.",
+    description: "A dark sky with rings that breathe. For prayer songs and scripture.",
     design: { ...bg("prayer") },
     transition: "breathe",
     motion: "breathe",
@@ -399,7 +399,7 @@ export const starterTemplates: Template[] = [
     key: "warm-paper",
     name: "Warm paper",
     category: "worship",
-    description: "A sheet of cream paper with a folded corner. For hymns and long verses.",
+    description: "A sheet of paper with a folded corner. For hymns and long verses.",
     design: { ...bg("paper"), textColor: NIGHT },
     transition: "drift",
     looks: ["scripture", "song", "text"],
@@ -412,7 +412,7 @@ export const starterTemplates: Template[] = [
     key: "side-panel",
     name: "Side panel",
     category: "sermon",
-    description: "The reference in a purple panel, the words beside it. The ring pings on the next verse.",
+    description: "The reference in a bright panel, the words beside it. The ring pings on the next verse.",
     design: { ...bg("sidepanel", "sidepanel-base") },
     transition: "cascade",
     motion: "ping",
@@ -440,7 +440,7 @@ export const starterTemplates: Template[] = [
     key: "celebration",
     name: "Celebration",
     category: "worship",
-    description: "Confetti on pink. For praise songs and thanksgiving.",
+    description: "Confetti all over. For praise songs and thanksgiving.",
     design: { ...bg("celebrate"), textColor: NIGHT },
     transition: "drift",
     motion: "confetti",

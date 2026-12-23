@@ -1,8 +1,9 @@
 <template>
   <div class="settings-ctn h-[100%] overflow-y-auto p-1">
     <!-- Loading State -->
-    <div v-if="loading" class="flex items-center justify-center h-[200px]">
-      <Icon name="i-lucide-loader-2" class="w-8 h-8 animate-spin" />
+    <div v-if="loading" aria-busy="true" aria-label="Loading your plan">
+      <CowSkeleton variant="block" :count="1" :height="132" />
+      <CowSkeleton variant="block" :count="3" :height="56" />
     </div>
 
     <!-- Error State -->
@@ -17,73 +18,73 @@
         variant="secondary"
         size="2xs"
         class="mt-3 !px-3.5 !py-1.5 text-xs"
-        @click="fetchSubscriptionDetails"
+        @click="fetchSubscriptionDetails()"
       >
         Retry
       </CowButton>
     </div>
 
     <!-- Subscription Content -->
-    <div v-else>
-      <!-- Current Plan Section -->
+    <div v-else class="flex flex-col gap-2">
+      <!-- The plan, what it costs, and the one thing to do next -->
       <div
-        class="current-plan-section rounded-2xl bg-white dark:bg-[#131a27] ring-1 ring-gray-200 dark:ring-white/10 p-4 mb-4"
+        class="current-plan-section rounded-2xl bg-white dark:bg-[#131a27] ring-1 ring-inset ring-gray-900/[0.07] dark:ring-slate-400/[0.07] p-4"
       >
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3 min-w-0">
-            <div
-              class="icon-wrapper w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
-              :class="
-                isFreeTrial || subscriptionData?.subscriptionPlan === 'free'
-                  ? 'bg-amber-100 dark:bg-amber-900'
-                  : 'bg-primary-100 dark:bg-primary-900'
-              "
-            >
-              <Icon
-                :name="
-                  isFreeTrial
-                    ? 'i-bx-gift'
-                    : subscriptionData?.subscriptionPlan === 'teams'
-                    ? 'i-bxs-award'
-                    : 'i-bx-user'
-                "
-                class="w-6 h-6"
-                :class="
-                  isFreeTrial || subscriptionData?.subscriptionPlan === 'free'
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-primary-600 dark:text-primary-400'
-                "
-              />
-            </div>
-            <div class="min-w-0">
-              <h3 class="font-semibold text-base truncate">
-                {{ currentPlanLabel }}
-              </h3>
-              <p class="text-sm text-gray-500 dark:text-[#9aa3b2]">
-                {{ currentPlanDescription }}
-              </p>
-            </div>
+        <div class="flex items-start justify-between gap-4">
+          <div class="min-w-0">
+            <h3 class="text-xl leading-7 font-bold text-gray-900 dark:text-white">
+              {{ currentPlanLabel }}
+            </h3>
+            <p class="text-sm leading-5 text-gray-500 dark:text-[#9aa3b2]">
+              {{ planStatus }}
+            </p>
           </div>
+          <div v-if="onPaidPlan && renewalAmount" class="shrink-0 text-right">
+            <p
+              class="text-xl leading-7 font-bold tabular-nums text-gray-900 dark:text-white"
+            >
+              {{
+                formatCurrency(
+                  renewalAmount,
+                  subscriptionData?.activeSubscription?.currency ?? null
+                )
+              }}
+            </p>
+            <p class="text-sm leading-5 text-gray-500 dark:text-[#9aa3b2]">
+              {{
+                subscriptionData?.activeSubscription?.interval === "yearly"
+                  ? "a year"
+                  : "a month"
+              }}
+            </p>
+          </div>
+        </div>
+
+        <div v-if="planActions.length" class="flex flex-wrap gap-2.5 mt-4">
           <CowButton
-            v-if="
-              subscriptionData?.subscriptionPlan === 'free' &&
-              !isFreeTrial &&
-              !isPastDue
-            "
-            variant="primary"
+            v-for="(action, index) in planActions"
+            :key="action.label"
+            :variant="index === 0 && action.lead ? 'primary' : 'secondary'"
             size="2xs"
-            class="!px-4 !py-2 text-xs shrink-0"
-            @click="handleUpgrade"
+            class="!px-4 !py-2 text-xs"
+            @click="action.run"
           >
-            Upgrade to Teams
+            {{ action.label }}
           </CowButton>
         </div>
+
+        <p
+          v-if="planNote"
+          class="mt-4 text-xs leading-relaxed text-gray-500 dark:text-[#9aa3b2]"
+        >
+          {{ planNote }}
+        </p>
       </div>
 
       <!-- Payment Failed Banner -->
       <div
         v-if="isPastDue"
-        class="payment-failed-banner rounded-2xl bg-red-50 dark:bg-red-900/25 p-4 mb-4"
+        class="payment-failed-banner rounded-2xl bg-red-50 dark:bg-red-900/25 p-4"
         role="alert"
       >
         <div class="flex items-start gap-3">
@@ -99,12 +100,12 @@
               v-if="pastDueKeepsTeams"
               class="text-sm text-red-700 dark:text-red-300 mt-1"
             >
-              Teams stays on until
+              {{ planName }} stays on until
               {{ formatDate(subscriptionData?.activeSubscription?.pastDue?.accessEndsAt ?? null) }}.
               Retry or update your card before then to keep it.
             </p>
             <p v-else class="text-sm text-red-700 dark:text-red-300 mt-1">
-              Your Teams features are paused. They come back as soon as a
+              Your {{ planName }} features are paused. They come back as soon as a
               payment succeeds<template
                 v-if="subscriptionData?.activeSubscription?.pastDue?.retryEndsAt"
                 >, if you fix it by
@@ -149,233 +150,100 @@
         </div>
       </div>
 
-      <!-- Free Trial Banner -->
-      <div
-        v-if="isFreeTrial"
-        class="free-trial-banner rounded-2xl bg-amber-50 dark:bg-amber-900/30 ring-1 ring-amber-200 dark:ring-amber-500/20 p-4 mb-4"
+      <SettingsRow
+        v-if="canUpdateCard"
+        label="Payment method"
+        description="The card your plan renews on."
       >
-        <div class="flex items-start gap-3">
-          <Icon
-            name="i-bx-time-five"
-            class="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0"
-          />
-          <div>
-            <h4 class="font-semibold text-sm text-amber-800 dark:text-amber-200">
-              Free Trial Active
-            </h4>
-            <p class="text-sm text-amber-700 dark:text-amber-300 mt-1">
-              You're currently on a free trial. Enjoy all Teams features during
-              your trial period.
-              <template v-if="subscriptionData?.activeSubscription?.expiresAt">
-                Trial ends on
-                {{ formatDate(subscriptionData.activeSubscription.expiresAt) }}.
-              </template>
-            </p>
-            <CowButton
-              variant="secondary"
-              size="2xs"
-              class="mt-3 !px-3.5 !py-1.5 text-xs"
-              @click="handleUpgrade"
-            >
-              Subscribe to continue access
-            </CowButton>
-          </div>
-        </div>
-      </div>
+        <CowButton
+          variant="secondary"
+          size="2xs"
+          class="!px-4 !py-2 text-xs"
+          :loading="openingPaymentMethod"
+          @click="updatePaymentMethod"
+        >
+          Update card
+        </CowButton>
+      </SettingsRow>
 
-      <!-- Active Subscription Details -->
-      <div
-        v-if="
-          subscriptionData?.activeSubscription &&
-          subscriptionData?.subscriptionPlan === 'teams'
-        "
-        class="subscription-details rounded-2xl bg-[#f1f3f6] dark:bg-[#1b212e] p-4 mb-4"
+      <SettingsRow
+        v-if="canCancel"
+        label="Cancel subscription"
+        :description="cancelNote"
       >
-        <div class="grid grid-cols-3 gap-4">
-          <div>
-            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">Status</p>
-            <UBadge
-              :color="getStatusColor(subscriptionData.activeSubscription.status)"
-              size="sm"
-              :ui="{ rounded: 'rounded-full' }"
-            >
-              {{ subscriptionData.activeSubscription.status }}
-            </UBadge>
-          </div>
-          <div v-if="subscriptionData.activeSubscription.amount">
-            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">Amount</p>
-            <p class="font-medium text-sm">
-              {{
-                formatCurrency(
-                  subscriptionData.activeSubscription.amount,
-                  subscriptionData.activeSubscription.currency
-                )
-              }}
-              /
-              {{
-                subscriptionData.activeSubscription.interval === "yearly"
-                  ? "year"
-                  : "month"
-              }}
-            </p>
-          </div>
-          <div v-if="subscriptionData.activeSubscription.expiresAt">
-            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">
-              {{
-                subscriptionData.activeSubscription.status === "canceled"
-                  ? "Access Until"
-                  : renewsByHand
-                  ? "Paid Until"
-                  : "Next Billing Date"
-              }}
-            </p>
-            <p class="font-medium text-sm">
-              {{ formatDate(subscriptionData.activeSubscription.expiresAt) }}
-            </p>
-          </div>
-          <div v-if="subscriptionData.activeSubscription.lastPaidAt">
-            <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">
-              Last Payment
-            </p>
-            <p class="font-medium text-sm">
-              {{ formatDate(subscriptionData.activeSubscription.lastPaidAt) }}
-            </p>
-          </div>
-        </div>
-
-        <!-- Cancel Subscription -->
-        <div
-          v-if="subscriptionData.activeSubscription.status === 'active' || subscriptionData.activeSubscription.status === 'trialing'"
-          class="mt-6"
+        <button
+          type="button"
+          class="rounded-full px-3 py-2 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
+          @click="showCancelConfirm = true"
         >
-          <div class="flex flex-wrap gap-2">
-            <CowButton
-              v-if="renewsByHand"
-              variant="primary"
-              size="2xs"
-              class="!px-3.5 !py-1.5 text-xs"
-              @click="handleUpgrade"
-            >
-              Renew
-            </CowButton>
-            <CowButton
-              v-if="subscriptionData.activeSubscription.canUpdatePaymentMethod"
-              variant="secondary"
-              size="2xs"
-              class="!px-3.5 !py-1.5 text-xs"
-              :loading="openingPaymentMethod"
-              @click="updatePaymentMethod"
-            >
-              Update payment method
-            </CowButton>
-            <CowButton
-              variant="danger"
-              size="2xs"
-              class="!px-3.5 !py-1.5 text-xs"
-              :loading="canceling"
-              @click="showCancelConfirm = true"
-            >
-              Cancel Subscription
-            </CowButton>
-          </div>
-          <p class="text-xs text-gray-500 dark:text-[#9aa3b2] mt-2">
-            {{
-              subscriptionData.activeSubscription.status === 'trialing'
-                ? 'You will keep access until your trial ends. You will not be charged.'
-                : renewsByHand
-                ? "This plan doesn't renew automatically. Renew before it ends to keep Teams; renewing early adds to the time you have left."
-                : 'You will have access until the end of your current billing period.'
-            }}
-          </p>
-        </div>
+          Cancel plan
+        </button>
+      </SettingsRow>
 
-        <!-- Already Canceled Notice -->
-        <div
-          v-else-if="subscriptionData.activeSubscription.status === 'canceled'"
-          class="mt-6 pt-4 border-t border-gray-200 dark:border-white/5"
-        >
-          <div
-            class="rounded-xl bg-amber-50 dark:bg-amber-900/30 p-3 flex items-start gap-2"
-          >
-            <Icon
-              name="i-bx-info-circle"
-              class="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0"
-            />
-            <p class="text-sm text-amber-800 dark:text-amber-200">
-              Your subscription has been canceled. You will have access until
-              {{ formatDate(subscriptionData.activeSubscription.expiresAt) }}.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <!-- Billing History Section -->
-      <div
+      <!-- Billing history: the last few, the rest on request -->
+      <SettingsGroup
         v-if="transactions.length > 0"
-        class="billing-history-section rounded-2xl bg-white dark:bg-[#131a27] ring-1 ring-gray-200 dark:ring-white/10 p-4"
+        title="Billing history"
+        class="mt-5"
       >
-        <h4 class="font-semibold text-sm mb-3">Billing History</h4>
-        <div class="overflow-x-auto">
-          <table class="table-auto w-full text-sm">
-            <thead>
-              <tr
-                class="border-b border-gray-200 dark:border-white/10 text-left"
+        <template v-if="transactions.length > HISTORY_PREVIEW" #actions>
+          <button
+            type="button"
+            class="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+            :aria-expanded="showAllHistory"
+            @click="showAllHistory = !showAllHistory"
+          >
+            {{ showAllHistory ? "Show less" : `Show all ${transactions.length}` }}
+          </button>
+        </template>
+        <ul
+          class="rounded-2xl bg-white dark:bg-[#131a27] ring-1 ring-inset ring-gray-900/[0.07] dark:ring-slate-400/[0.07] px-4 divide-y divide-gray-100 dark:divide-white/5"
+        >
+          <li
+            v-for="transaction in shownTransactions"
+            :key="transaction._id"
+            class="flex items-center justify-between gap-4 py-3 text-sm"
+          >
+            <div class="min-w-0">
+              <p class="font-medium text-gray-900 dark:text-white">
+                {{ formatDate(transaction.occurredAt) }}
+              </p>
+              <p class="text-xs text-gray-500 dark:text-[#9aa3b2]">
+                {{ formatTransactionKind(transaction.kind) }}
+              </p>
+            </div>
+            <div class="shrink-0 text-right">
+              <p
+                class="font-medium tabular-nums"
+                :class="
+                  transaction.status === 'successful'
+                    ? 'text-gray-900 dark:text-white'
+                    : 'text-gray-500 dark:text-[#9aa3b2]'
+                "
               >
-                <th class="py-2 px-2 font-medium">Date</th>
-                <th class="py-2 px-2 font-medium">Type</th>
-                <th class="py-2 px-2 font-medium">Amount</th>
-                <th class="py-2 px-2 font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="transaction in transactions"
-                :key="transaction._id"
-                class="border-b border-gray-100 dark:border-white/5 last:border-0"
-              >
-                <td class="py-3 px-2">
-                  {{ formatDate(transaction.occurredAt) }}
-                </td>
-                <td class="py-3 px-2">
-                  {{ formatTransactionKind(transaction.kind) }}
-                </td>
-                <td class="py-3 px-2">
-                  <template v-if="transaction.amount">
-                    {{
-                      formatCurrency(
+                {{
+                  transaction.amount
+                    ? formatCurrency(
                         parseFloat(transaction.amount),
                         transaction.currency
                       )
-                    }}
-                  </template>
-                  <template v-else>
-                    <span class="text-gray-400">-</span>
-                  </template>
-                </td>
-                <td class="py-3 px-2">
-                  <UBadge
-                    :color="getStatusColor(transaction.status)"
-                    size="xs"
-                    :ui="{ rounded: 'rounded-full' }"
-                  >
-                    {{ transaction.status }}
-                  </UBadge>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+                    : "-"
+                }}
+              </p>
+              <p class="text-xs" :class="TRANSACTION_STATUS[transaction.status]?.color">
+                {{ TRANSACTION_STATUS[transaction.status]?.label ?? transaction.status }}
+              </p>
+            </div>
+          </li>
+        </ul>
+      </SettingsGroup>
 
-      <!-- No Billing History -->
-      <div
+      <p
         v-else-if="!transactionsLoading"
-        class="no-billing-history text-center py-8 text-gray-500 dark:text-[#9aa3b2]"
+        class="py-8 text-center text-sm text-gray-500 dark:text-[#9aa3b2]"
       >
-        <Icon name="i-bx-receipt" class="w-12 h-12 mx-auto mb-2 opacity-50" />
-        <p>No billing history yet</p>
-        <p class="text-sm">Subscribe to Teams to unlock premium features.</p>
-      </div>
+        No payments yet.
+      </p>
     </div>
 
     <!-- Cancel Confirmation Modal -->
@@ -394,12 +262,14 @@
         class="rounded-2xl bg-white dark:bg-[#171d2b] border border-white/80 dark:border-[#202838] overflow-hidden p-6"
       >
         <h3 class="font-semibold text-lg mb-2 text-gray-900 dark:text-white">
-          Cancel Subscription?
+          Cancel {{ planName }}?
         </h3>
         <p class="text-sm text-gray-600 dark:text-[#9aa3b2] mb-5">
-          Are you sure you want to cancel your subscription? You will continue
-          to have access to Teams features until the end of your current billing
-          period.
+          {{ cancelNote }}
+          <template v-if="keepsLegacyPrice">
+            You'll also lose your current price. Coming back later costs the
+            new one.
+          </template>
         </p>
         <div class="flex gap-3 justify-end">
           <CowButton
@@ -408,7 +278,7 @@
             class="!px-4 !py-2 text-xs"
             @click="showCancelConfirm = false"
           >
-            Keep Subscription
+            Keep plan
           </CowButton>
           <CowButton
             variant="danger"
@@ -417,7 +287,7 @@
             :loading="canceling"
             @click="cancelSubscription"
           >
-            Yes, Cancel
+            Yes, cancel
           </CowButton>
         </div>
       </div>
@@ -428,6 +298,8 @@
 <script setup lang="ts">
 import { useAuthStore } from "~/store/auth"
 import type { BillingTransaction, SubscriptionDetails } from "~/types"
+import { formatPrice } from "~/utils/billing"
+import { PLAN_NAMES, paidTierOf } from "~/utils/planTier"
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -449,6 +321,41 @@ const transactionsLoading = ref(true)
 
 const isFreeTrial = computed(() => subscriptionData.value?.isFreeTrial ?? false)
 
+// A past-due church can already be back on the free plan, so its subscription
+// knows the tier better than the church does.
+const planTier = computed(() =>
+  paidTierOf(
+    subscriptionData.value?.activeSubscription?.planTier ??
+      subscriptionData.value?.planTier
+  )
+)
+const planName = computed(() => PLAN_NAMES[planTier.value])
+
+const planChanges = computed(
+  () => subscriptionData.value?.activeSubscription?.planChanges ?? []
+)
+// Empty on an older API and for plans our team set up.
+const canChangePlan = computed(
+  () =>
+    subscriptionData.value?.subscriptionPlan === "teams" &&
+    planChanges.value.length > 0
+)
+const plusOnSale = computed(() =>
+  planChanges.value.some((change) => change.tier === "teams_plus")
+)
+
+const renewalAmount = computed(
+  () =>
+    subscriptionData.value?.activeSubscription?.renewalAmount ??
+    subscriptionData.value?.activeSubscription?.amount ??
+    0
+)
+const keepsLegacyPrice = computed(
+  () =>
+    subscriptionData.value?.legacyTeamsPrice === true &&
+    planTier.value === "teams"
+)
+
 // Mobile money, bank transfers and admin-granted plans: no card on file, so
 // the church pays again to keep Teams.
 const renewsByHand = computed(() =>
@@ -469,29 +376,90 @@ const pastDueKeepsTeams = computed(
     !!subscriptionData.value?.activeSubscription?.pastDue?.accessEndsAt
 )
 
-const currentPlanLabel = computed(() => {
-  if (isFreeTrial.value) {
-    return "Free Trial"
-  }
-  if (subscriptionData.value?.subscriptionPlan === "teams") {
-    return `Teams Plan ${
-      subscriptionData.value?.activeSubscription?.interval === "yearly"
-        ? "(Annual)"
-        : "(Monthly)"
-    }`
-  }
-  return "Free Plan"
+const onPaidPlan = computed(
+  () => subscriptionData.value?.subscriptionPlan === "teams"
+)
+
+const currentPlanLabel = computed(() =>
+  onPaidPlan.value || isFreeTrial.value ? planName.value : PLAN_NAMES.free
+)
+
+/** Where the plan stands, in one line. */
+const planStatus = computed(() => {
+  const active = subscriptionData.value?.activeSubscription
+  const until = active?.expiresAt ? formatDate(active.expiresAt) : null
+  if (isPastDue.value) return "Payment due"
+  if (isFreeTrial.value) return until ? `Free trial until ${until}` : "Free trial"
+  if (!onPaidPlan.value) return "The basics, for a single steward"
+  if (!until) return "Active"
+  if (active?.status === "canceled") return `Canceled. Yours until ${until}`
+  return renewsByHand.value ? `Paid until ${until}` : `Renews on ${until}`
 })
 
-const currentPlanDescription = computed(() => {
+const isRunning = computed(() =>
+  ["active", "trialing"].includes(
+    subscriptionData.value?.activeSubscription?.status ?? ""
+  )
+)
+const canCancel = computed(() => onPaidPlan.value && isRunning.value)
+const canUpdateCard = computed(
+  () =>
+    canCancel.value &&
+    !!subscriptionData.value?.activeSubscription?.canUpdatePaymentMethod
+)
+
+/** The buttons on the plan card. Only the first can lead, so nothing competes. */
+const planActions = computed(() => {
+  const actions: { label: string; run: () => void; lead: boolean }[] = []
   if (isFreeTrial.value) {
-    return "Enjoy all Teams features during your trial period"
+    actions.push({ label: `Keep ${planName.value}`, run: handleUpgrade, lead: true })
+  } else if (canCancel.value && renewsByHand.value) {
+    actions.push({ label: "Renew", run: renewPlan, lead: true })
+  } else if (!onPaidPlan.value && !isPastDue.value) {
+    actions.push({ label: "Upgrade to Teams", run: handleUpgrade, lead: true })
   }
-  if (subscriptionData.value?.subscriptionPlan === "teams") {
-    return "Full access to all premium features"
+  if (canChangePlan.value) {
+    const movesUp = planTier.value === "teams" && plusOnSale.value
+    actions.push({
+      label: movesUp ? "Move up to Teams Plus" : "Change plan",
+      run: changePlan,
+      // A failed payment comes first.
+      lead: movesUp && !isPastDue.value,
+    })
   }
-  return "Basic features for getting started"
+  return actions
 })
+
+const planNote = computed(() =>
+  [
+    canCancel.value && renewsByHand.value && !isFreeTrial.value
+      ? "This plan doesn't renew itself. Renew early and you keep the days you have left."
+      : null,
+    canCancel.value && keepsLegacyPrice.value
+      ? "Your price stays the same while you're subscribed."
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
+)
+
+const cancelNote = computed(() => {
+  const active = subscriptionData.value?.activeSubscription
+  const until = active?.expiresAt
+    ? formatDate(active.expiresAt)
+    : "the end of this billing period"
+  return active?.status === "trialing"
+    ? `You keep ${planName.value} until ${until}, and you won't be charged.`
+    : `You keep ${planName.value} until ${until}.`
+})
+
+const HISTORY_PREVIEW = 4
+const showAllHistory = ref(false)
+const shownTransactions = computed(() =>
+  showAllHistory.value
+    ? transactions.value
+    : transactions.value.slice(0, HISTORY_PREVIEW)
+)
 
 const formatDate = (dateString: string | null) => {
   if (!dateString) return "-"
@@ -502,41 +470,27 @@ const formatDate = (dateString: string | null) => {
   })
 }
 
-const formatCurrency = (amount: number, currency: string | null) => {
-  const currencyCode = currency || "USD"
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: currencyCode,
-  }).format(amount)
-}
+const formatCurrency = (amount: number, currency: string | null) =>
+  formatPrice(amount, currency || "USD", { keepDecimals: true })
 
-const getStatusColor = (status: string) => {
-  switch (status) {
-    case "active":
-    case "successful":
-      return "green"
-    case "canceled":
-    case "pending":
-      return "amber"
-    case "failed":
-    case "reversed":
-    case "past-due":
-      return "red"
-    case "inactive":
-      return "gray"
-    default:
-      return "gray"
-  }
+const TRANSACTION_STATUS: Record<
+  BillingTransaction["status"],
+  { label: string; color: string }
+> = {
+  successful: { label: "Paid", color: "text-gray-500 dark:text-[#9aa3b2]" },
+  pending: { label: "Pending", color: "text-amber-700 dark:text-amber-400" },
+  failed: { label: "Failed", color: "text-red-600 dark:text-red-400" },
+  reversed: { label: "Reversed", color: "text-red-600 dark:text-red-400" },
 }
 
 const formatTransactionKind = (kind: BillingTransaction["kind"]) => {
   switch (kind) {
     case "initial_payment":
-      return "Initial Payment"
+      return "First payment"
     case "renewal":
       return "Renewal"
     default:
-      return "Other"
+      return "Payment"
   }
 }
 
@@ -566,11 +520,18 @@ const fetchSubscriptionDetails = async (showLoader = true) => {
     if (
       authStore.church &&
       newData.subscriptionPlan &&
-      authStore.church.subscriptionPlan !== newData.subscriptionPlan
+      (authStore.church.subscriptionPlan !== newData.subscriptionPlan ||
+        // An older API sends no tier, which is no reason to change it.
+        (newData.planTier !== undefined &&
+          (authStore.church.planTier ?? null) !== newData.planTier))
     ) {
       authStore.setChurch({
         ...authStore.church,
         subscriptionPlan: newData.subscriptionPlan,
+        planTier:
+          newData.planTier === undefined
+            ? authStore.church.planTier
+            : newData.planTier,
       })
     }
   }
@@ -631,6 +592,26 @@ const handleUpgrade = () => {
   emitter.emit("show-upgrade-modal")
 }
 
+/** Up, down, or between monthly and yearly. The modal shows the price first. */
+const changePlan = () => {
+  emitter.emit("show-upgrade-modal", { change: true })
+}
+
+const renewPlan = () => {
+  emitter.emit("show-upgrade-modal", { renew: true })
+}
+
+// Checkout clears the cached details once a payment is confirmed; this page
+// can be open behind it.
+watch(
+  () => authStore.subscriptionDetails,
+  (details) => {
+    if (details || !authStore.church) return
+    fetchSubscriptionDetails(false)
+    fetchTransactions()
+  }
+)
+
 /**
  * Payment requests must never be sent offline: useAPIFetch queues offline
  * POSTs and replays them on reconnect, which here would charge a card long
@@ -685,7 +666,7 @@ const pollForRecovery = (attempt = 1) => {
       toast.add({
         color: "green",
         title: "Payment successful",
-        description: "Your Teams features are back.",
+        description: `Your ${planName.value} features are back.`,
         icon: "i-bx-check-circle",
       })
       return
@@ -790,7 +771,7 @@ const retryPayment = async () => {
       toast.add({
         color: "green",
         title: "Payment successful",
-        description: "Your Teams features are back.",
+        description: `Your ${planName.value} features are back.`,
         icon: "i-bx-check-circle",
       })
       break
@@ -823,7 +804,7 @@ const retryPayment = async () => {
         toast.add({
           color: "amber",
           title: "Checking your payment",
-          description: "Your payment went through. Restoring your Teams features.",
+          description: `Your payment went through. Restoring your ${planName.value} features.`,
           icon: "i-bx-time-five",
         })
         pollForRecovery()
@@ -831,7 +812,7 @@ const retryPayment = async () => {
         toast.add({
           color: "green",
           title: "You're all paid up",
-          description: "Your Teams features are active.",
+          description: `Your ${planName.value} features are active.`,
           icon: "i-bx-check-circle",
         })
       }
@@ -861,5 +842,6 @@ onMounted(() => {
 <style scoped>
 .settings-ctn {
   max-height: 550px;
+  padding-bottom: 1.5rem;
 }
 </style>

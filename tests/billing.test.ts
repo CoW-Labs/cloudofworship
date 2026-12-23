@@ -7,6 +7,7 @@ import {
   providerForCurrency,
   readTestCountry,
   resolveBillingRoute,
+  quoteForPlan,
 } from "~/utils/billing"
 
 describe("resolveBillingRoute", () => {
@@ -152,5 +153,34 @@ describe("bachsCheckoutOrigin", () => {
     expect(bachsCheckoutOrigin("https://checkout.bachs.io.evil.net/c/AbC123")).toBeNull()
     expect(bachsCheckoutOrigin("http://checkout.bachs.io/c/AbC123")).toBeNull()
     expect(bachsCheckoutOrigin("not a url")).toBeNull()
+  })
+})
+
+describe("quoteForPlan", () => {
+  const quote = {
+    kind: "new" as const,
+    direction: null,
+    planAlias: "teams-plus-monthly-usd",
+    tier: "teams_plus" as const,
+    interval: "monthly" as const,
+    currency: "USD",
+    amountToday: 19.99,
+    renewalAmount: 19.99,
+    legacyPrice: false,
+    offer: null,
+    creditDays: 0,
+    periodEnd: null,
+  }
+  const plan = { tier: "teams_plus" as const, interval: "monthly", currency: "USD" }
+
+  it("uses a full-price quote for the plan it was made for", () => {
+    expect(quoteForPlan(quote, plan)).toBe(quote)
+  })
+
+  it("ignores it for another plan, period or currency, and while it loads", () => {
+    expect(quoteForPlan(quote, { ...plan, tier: "teams" })).toBeNull()
+    expect(quoteForPlan(quote, { ...plan, interval: "yearly" })).toBeNull()
+    expect(quoteForPlan(quote, { ...plan, currency: "KES" })).toBeNull()
+    expect(quoteForPlan(null, plan)).toBeNull()
   })
 })

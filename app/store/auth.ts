@@ -62,6 +62,9 @@ export interface Church {
   users: User[]
   storageUsed?: number
   subscriptionPlan: 'free' | 'teams'
+  // The paid tier bought. Missing on a church cached before Teams Plus existed,
+  // which reads as Teams: see planTierOf.
+  planTier?: 'teams' | 'teams_plus' | null
   trialEligible: boolean
   // True when the church has held a real (non-trial) Teams subscription at any
   // point. Set by GET /church/:churchId.

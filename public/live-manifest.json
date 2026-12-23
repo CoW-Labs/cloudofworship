@@ -1,8 +1,10 @@
 {
+  "id": "/live",
   "name": "CoW Live",
   "short_name": "CoW",
   "description": "Cloud of Worship",
   "theme_color": "#a855f7",
+  "background_color": "#000000",
   "start_url": "/live",
   "display": "fullscreen",
   "icons": [

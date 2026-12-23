@@ -788,6 +788,8 @@ export const useStreamOutput = () => {
         destination: destination.value,
         source: source.value,
         quality: source.value === "live-window" ? quality.value : DEFAULT_STREAM_QUALITY,
+        // Only the live window stream runs through the mixer.
+        audioDelayMs: recordOnly || source.value === "live-window" ? mixer.settingsForStart().audioDelayMs : 0,
       })
     } catch (error) {
       if (generation !== captureGeneration) return status.value

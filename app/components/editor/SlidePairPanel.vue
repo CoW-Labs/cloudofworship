@@ -76,6 +76,36 @@
       </div>
     </section>
 
+    <!-- TRANSITION — how the pair comes on, leaves and changes layout. -->
+    <section class="flex flex-col gap-2">
+      <h4 class="text-xs font-semibold text-gray-700 dark:text-[#c3cad6]">
+        Transition
+      </h4>
+      <div class="grid grid-cols-3 gap-2">
+        <CowTooltip
+          v-for="option in SLIDE_PAIR_TRANSITIONS"
+          :key="option.value"
+          :text="option.hint"
+        >
+          <button
+            type="button"
+            class="w-full rounded-xl px-3 py-2.5 text-xs font-medium text-center transition-shadow bg-white dark:bg-[#131a27]"
+            :class="optionRing(transition === option.value)"
+            :aria-pressed="transition === option.value"
+            @click="setTransition(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        </CowTooltip>
+      </div>
+      <p
+        v-if="appStore.currentState.settings.animations === false"
+        class="text-xs text-gray-500 dark:text-[#9BA3B2]"
+      >
+        Slide transitions are off in Settings, so pairs always cut.
+      </p>
+    </section>
+
     <CowButton
       variant="secondary"
       size="xs"
@@ -90,12 +120,14 @@
 
 <script setup lang="ts">
 import { useAppStore } from "~/store/app"
-import type { Slide, SlidePairLayout } from "~/types"
+import type { Slide, SlidePairLayout, SlidePairTransition } from "~/types"
 import { editingMemberOf } from "~/composables/useSlidePairs"
 import { appWideActions } from "~/utils/constants"
 import {
   SLIDE_PAIR_LAYOUTS,
+  SLIDE_PAIR_TRANSITIONS,
   isCameraSlide,
+  pairTransitionOf,
 } from "~/utils/slidePairs"
 
 /**
@@ -138,5 +170,12 @@ const setLayout = (layout: SlidePairLayout) => {
   if (!pair.value || pair.value.layout === layout) return
   void updatePair(pair.value.id, { layout })
   usePosthogCapture("SLIDE_PAIR_LAYOUT_CHANGED", { layout })
+}
+
+const transition = computed(() => pairTransitionOf(pair.value))
+const setTransition = (next: SlidePairTransition) => {
+  if (!pair.value || transition.value === next) return
+  void updatePair(pair.value.id, { transition: next })
+  usePosthogCapture("SLIDE_PAIR_TRANSITION_CHANGED", { transition: next })
 }
 </script>

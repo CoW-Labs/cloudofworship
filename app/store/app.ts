@@ -21,6 +21,7 @@ import type {
 import type { Emitter, EventType } from "mitt"
 import { bibleVersionObjects } from "~/utils/constants"
 import { defaultStageTimerState } from "~/utils/stageTimer"
+import { DEFAULT_PAIR_BACKGROUND } from "~/utils/slidePairs"
 import { clearUndoHistory } from "~/utils/undoHistory"
 import { writeWithoutSharing } from "~/utils/sharedStateSync"
 import posthog from "posthog-js"
@@ -196,6 +197,7 @@ export const useAppStore = defineStore("app", {
           verseTransitionInterval: 0.3,
           footnotes: false,
           songAndHymnLabelsVisibility: false,
+          bibleVerseNumbers: true,
           liveWindowFullscreen: false,
           closeLiveWindowWithOperator: false, // Default: live window stays open when operator tab closes
           ndiEnabled: false,
@@ -882,6 +884,14 @@ export const useAppStore = defineStore("app", {
       }
       usePosthogCapture("SONG_AND_HYMN_LABELS_SETTINGS_CHANGED")
     },
+    setBibleVerseNumbers(on: boolean) {
+      if ((this.currentState.settings.bibleVerseNumbers !== false) === on) return
+      this.currentState.settings = {
+        ...this.currentState.settings,
+        bibleVerseNumbers: on,
+      }
+      usePosthogCapture("BIBLE_VERSE_NUMBERS_CHANGED", { on })
+    },
     setUploadVideosToCloud(uploadVideosToCloud: boolean) {
       this.currentState.settings = {
         ...this.currentState.settings,
@@ -1000,6 +1010,9 @@ export const useAppStore = defineStore("app", {
       // so enabling it does not unexpectedly change the slide background.
       const source = current?.custom === false
         ? current
+        : // Pairs don't follow "All slides": they start from their own grey.
+        slideTypeKey === "pair"
+        ? current || DEFAULT_PAIR_BACKGROUND
         : backgrounds?.default || current
       if (!source) return
 
@@ -1085,6 +1098,7 @@ export const useAppStore = defineStore("app", {
         } as SlideStyle,
         bibleVersions: bibleVersionObjects, // Check app.vue for bible versions array in a list
         songAndHymnLabelsVisibility: false,
+        bibleVerseNumbers: true,
         transcriptionAutoActions: true,
         transcriptionVoiceBibleVersionCommands: true,
       })

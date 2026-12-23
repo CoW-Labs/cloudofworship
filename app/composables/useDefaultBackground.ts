@@ -37,6 +37,12 @@ export const slideBackgroundGroups: Array<{
     description: "Free text slides.",
     icon: "i-bx-text",
   },
+  {
+    key: "pair",
+    label: "Slide pairs",
+    description: "Behind new slide pairs. Side by side shows it. Plain grey until you choose one.",
+    icon: "i-tabler-layout-columns",
+  },
 ]
 
 /**

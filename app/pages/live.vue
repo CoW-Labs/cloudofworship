@@ -67,7 +67,7 @@
     </Transition>
     <!-- A single slide fades out over a pair taking its place, instead of
          cutting to black first. -->
-    <Transition name="cow-single">
+    <Transition name="cow-single" :css="!pairCuts(livePairSlides)">
       <LiveProjectionOnly
         v-if="!livePairSlides"
         :content-visible="true"
@@ -106,6 +106,7 @@ import type {
 import { resolveLiveSlideBroadcast } from "~/composables/useBroadcastPost"
 import {
   continueAsSolo,
+  pairCuts,
   isCameraSlide,
   isPairPayload,
   liveSlideIds,

@@ -1,10 +1,12 @@
 import type {
+  CameraSlideData,
   ExtendedFileT,
   LivePayload,
   Slide,
   SlidePair,
   SlidePairBackground,
   SlidePairLayout,
+  SlidePairTransition,
 } from "~/types"
 import { backgroundTypes, slideTypes } from "~/utils/constants"
 
@@ -40,6 +42,27 @@ export const SLIDE_PAIR_LAYOUTS: {
     hint: "The picture full screen, the words in a box across the bottom",
   },
 ]
+
+export const SLIDE_PAIR_TRANSITIONS: {
+  value: SlidePairTransition
+  label: string
+  hint: string
+}[] = [
+  { value: "smooth", label: "Smooth", hint: "Slides glide into place" },
+  { value: "fade", label: "Fade", hint: "Slides fade out, then in" },
+  { value: "cut", label: "Cut", hint: "Straight there, no animation" },
+]
+
+/** A pair's transition; smooth when missing or from a newer version. */
+export const pairTransitionOf = (
+  source: { transition?: SlidePairTransition | null } | null | undefined
+): SlidePairTransition =>
+  SLIDE_PAIR_TRANSITIONS.find((option) => option.value === source?.transition)
+    ?.value ?? "smooth"
+
+/** Whether these live pair members come on with a cut. */
+export const pairCuts = (slides: readonly Slide[] | null | undefined) =>
+  pairTransitionOf(slides?.[0]?.livePair) === "cut"
 
 /**
  * What a pair shows behind the side-by-side layout when it has no background
@@ -199,6 +222,53 @@ export const pairAudioOwner = (
 export const isCameraSlide = (slide: Slide | null | undefined) =>
   slide?.type === slideTypes.camera
 
+/** The camera a slide shows; two slides of one camera share it. */
+const cameraKeyOf = (slide: Slide) => {
+  const data = slide.data as Partial<CameraSlideData> | null | undefined
+  return data?.deviceId || data?.deviceLabel || ""
+}
+
+/**
+ * The Bible slide a heard scripture goes into: the live one, then one paired
+ * with a camera that is on screen (so the camera stays up), then the first in
+ * the schedule.
+ */
+export const bibleSlideForScripture = (
+  slides: readonly Slide[],
+  context: {
+    isLive: (slideId: string) => boolean
+    pairFor: (slideId: string) => SlidePair | undefined
+  }
+): Slide | undefined => {
+  const bibles = slides.filter((slide) => slide.type === slideTypes.bible)
+  const live = bibles.find((slide) => context.isLive(slide.id))
+  if (live) return live
+
+  const camerasOnScreen = new Set(
+    slides
+      .filter(
+        (slide) =>
+          isCameraSlide(slide) &&
+          context.isLive(slide.id) &&
+          context.pairFor(slide.id)?.hiddenSlideId !== slide.id
+      )
+      .map(cameraKeyOf)
+  )
+  const besideLiveCamera =
+    camerasOnScreen.size > 0
+      ? bibles.find((bible) => {
+          const memberIds = context.pairFor(bible.id)?.slideIds ?? []
+          return slides.some(
+            (slide) =>
+              memberIds.includes(slide.id) &&
+              isCameraSlide(slide) &&
+              camerasOnScreen.has(cameraKeyOf(slide))
+          )
+        })
+      : undefined
+  return besideLiveCamera ?? bibles[0]
+}
+
 /** Every pair holds at least one camera slide. */
 export const pairHasCamera = (slides: readonly (Slide | null | undefined)[]) =>
   slides.some(isCameraSlide)
@@ -230,6 +300,7 @@ export const drivenMemberId = (
  */
 export const livePairChanged = (before: SlidePair, after: SlidePair) =>
   before.layout !== after.layout ||
+  pairTransitionOf(before) !== pairTransitionOf(after) ||
   (before.hiddenSlideId ?? null) !== (after.hiddenSlideId ?? null) ||
   (before.audioSlideId ?? null) !== (after.audioSlideId ?? null) ||
   before.slideIds.join("|") !== after.slideIds.join("|") ||
@@ -327,6 +398,7 @@ export const stampPairForLive = (
     livePair: {
       pairId: pair.id,
       layout: pair.layout,
+      transition: pairTransitionOf(pair),
       audioSlideId: pair.audioSlideId ?? null,
       hiddenSlideId,
       activeSlideId,

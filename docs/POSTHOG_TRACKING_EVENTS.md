@@ -13,8 +13,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SIGNUP_STEP1_COMPLETED` | `signupMethod` | Step 1 (user creation) succeeds | ✅ Exists |
 | `SIGNUP_STEP1_FAILED` | `signupMethod`, `error` | Step 1 fails | ✅ Exists |
 | `SIGNUP_EXISTING_ACCOUNT_REDIRECTED` | `method` | Email already has an account; sent to log-in with it filled in | ✅ Exists |
-| `SIGNUP_STEP2_ATTEMPTED` | `churchName`, `churchType` | User creates church profile | ✅ Exists |
-| `SIGNUP_STEP2_COMPLETED` | `churchName`, `churchType` | Church profile created | ✅ Exists |
+| `SIGNUP_STEP2_ATTEMPTED` | `churchType` | User creates church profile | ✅ Exists |
+| `SIGNUP_STEP2_COMPLETED` | `churchType` | Church profile created | ✅ Exists |
 | `SIGNUP_STEP2_FAILED` | `error` | Church creation fails | ✅ Exists |
 | `SIGNUP_COMPLETE` | `signupMethod`, `hasVerifiedEmail` | Full signup completed | ✅ Exists |
 | `SIGNUP_COMPLETE_WITH_PLAN_ID` | `planId` | Signup with subscription intent | ✅ Exists |
@@ -24,7 +24,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LOGIN_SUCCESSFUL` | `loginMethod` | Login succeeds | ✅ Exists |
 | `LOGIN_FAILED` | `loginMethod`, `error` | Login fails | ✅ Exists |
 | `EMAIL_VERIFICATION_PAGE_VIEWED` | - | User lands on verification page | ✅ Exists |
-| `EMAIL_VERIFICATION_ATTEMPTED` | `code` | User submits verification code | ✅ Exists |
+| `EMAIL_VERIFICATION_ATTEMPTED` | - | User submits verification code | ✅ Exists |
 | `EMAIL_VERIFICATION_SUCCESSFUL` | - | Email verified | ✅ Exists |
 | `EMAIL_VERIFICATION_FAILED` | `error` | Verification fails | ✅ Exists |
 | `EMAIL_VERIFICATION_CODE_RESEND_REQUESTED` | - | User requests new code | ✅ Exists |
@@ -66,6 +66,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `CANVAS_BOX_DELETED` | `slideType` | A custom text box was deleted | ✅ Added |
 | `CANVAS_BOX_STYLED` | `slideType`, `property` (`alignment`, `fontSizePercent`, `color`, `bold`, `uppercase`, `outlined`, `linesBackground` or `font`) | A toolbar text style change was applied to the selected text box | ✅ Added |
 | `SLIDE_TEXT_COLOR_CHANGED` | `slideType` | A text colour was picked for a song, hymn, setlist or Bible slide; a pick while a text box is selected is `CANVAS_BOX_STYLED` instead | ✅ Added |
+| `ANNOTATE_OPENED` | `slideType` | "Annotate" clicked on a selected text box | ✅ Added |
+| `ANNOTATION_ADDED` | `slideType`, `color` (`yellow`, `green`, `pink`, `blue`), `wordCount`, `isLive` | Words in a text box were highlighted; one event per drag or click. `isLive` is whether that slide was on screen. The words are never sent | ✅ Added |
+| `ANNOTATION_REMOVED` | `slideType`, `method` (`click` for one highlight, `clear` for all in the box), `isLive` | Highlights were removed from a text box | ✅ Added |
 | `CANVAS_LAYOUT_RESET` | `slideType` | A slide's text boxes were removed, returning it to its own layout | ✅ Added |
 | `SLIDE_RENAME_OPENED` | `slideType` | The name on a schedule grid card was clicked, opening the rename field | ✅ Added |
 | `SLIDE_RENAMED` | `slideType`, `reset` | A new name was saved from the grid card (Enter or leaving the field). The name then survives later edits. `reset: true` means the field was emptied, so the slide went back to its automatic name. Escape or an unchanged name sends nothing | ✅ Added |
@@ -124,7 +127,19 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `BACKGROUND_UPLOAD_COMPLETED` | `kind`, `source`, `durationMs` | The background file reached the cloud and the slide was saved with its cloud URL | ✅ Added |
 | `BACKGROUND_UPLOAD_FAILED` | `kind`, `source`, `reason` | The background stayed on this device or could not be saved. `reason`: `save-failed`, `offline`, `quota`, `upload-error`. `source` is also `picker` for the background list's own upload | ✅ Added |
 | `BACKGROUND_UPLOAD_RETRIED` | `outcome` | Retry tapped on a slide card whose background stayed behind. `outcome`: `completed`, `failed`, `no-files` | ✅ Added |
-| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser` | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser`, `installed` (opened from the home screen, the only sign of an iPhone install) | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_EDITOR_OPENED` | `slideType` | A slide opens in the mobile editor | ✅ Added |
+| `MOBILE_EDITOR_TAB_SELECTED` | `tab` | The operator opens a mobile editor tab or the Scripture picker | ✅ Added |
+| `MOBILE_VERSE_SELECTED` | `slideType` | The operator taps a verse or Chorus in the mobile editor | ✅ Added |
+| `MOBILE_SLIDE_SWIPED` | `slideType`, `direction` (`next`, `previous`) | A swipe on the mobile editor's preview moved the slide on or back. The arrows send nothing | ✅ Added |
+| `MOBILE_EDIT_UNDO_USED` | `action` (`undo`, `redo`), `slideType` | The mobile editor's undo or redo button took back, or put back, an edit to the open slide | ✅ Added |
+| `INSTALL_PROMPT_SHOWN` | `source` (`mobile-card`), `method` (`prompt`, `api`, `guide`) | The install card appeared on `/mobile`, once per page load | ✅ Added |
+| `INSTALL_PROMPT_DISMISSED` | `method` | The install card was closed; it does not come back on that device | ✅ Added |
+| `INSTALL_PROMPT_ANSWERED` | `source` (`mobile-card`, `account-menu`), `method` (`prompt`, `api`), `outcome` (`accepted`, `dismissed`) | The browser's own install dialog was answered | ✅ Added |
+| `INSTALL_PROMPT_FAILED` | `source`, `method`, `error` | The browser refused to open the install dialog | ✅ Added |
+| `INSTALL_GUIDE_OPENED` | `source` | iPhone or iPad opened the Add to Home Screen steps | ✅ Added |
+| `APP_INSTALLED` | - | The browser finished installing the app, from our button or its own menu. iPhones never report this; use `installed` on `MOBILE_APP_OPENED` | ✅ Added |
+| `LINK_SHARED` | `linkType` (`schedule`, `livestream`, `stagestream`) | A link was sent through the phone's share sheet. Without one the link is copied instead | ✅ Added |
 | `MOBILE_FIRST_RUN_SHOWN` | - | First-Sunday card shown to a new phone signup, once per device | ✅ Added |
 | `MOBILE_FIRST_RUN_STEP_COMPLETED` | `step` (`schedule`, `song`, `scripture`) | A first-run step done: service named, or a song / scripture slide added from the panel it opened | ✅ Added |
 | `MOBILE_FIRST_RUN_SKIPPED` | `step`, `closed` (true when the card was closed rather than one step skipped) | A first-run step skipped, or the card closed before the end | ✅ Added |
@@ -152,9 +167,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 |------------|-----------|-------------|---------|
 | `ACCOUNT_MENU_OPENED` | - | Avatar menu ("Account & settings") in the navbar opened; not fired on close | ✅ Exists |
 | `PROFILE_NUDGE_CLICKED` | `location` (`popover`) | "Finish your profile" row in the account menu clicked; opens Profile settings | ✅ Exists |
-| `PROFILE_FIELD_SAVED` | `scope` (`church` \| `personal`), `field` | One extended profile answer saved. Field name only, never the value | ✅ Exists |
+| `PROFILE_FIELD_SAVED` | `scope` (`church` \| `personal`), `field` | One profile answer saved, including `phone` (personal). Field name only, never the value | ✅ Exists |
 | `PROFILE_COMPLETED` | `scope` | A save took the viewer's profile from incomplete to complete (once per completion) | ✅ Exists |
-| `PROFILE_SAVE_FAILED` | `scope`, `field` | An extended profile answer failed to save | ✅ Exists |
+| `PROFILE_SAVE_FAILED` | `scope`, `field` | A profile answer, including the phone number, failed to save | ✅ Exists |
 | `OPEN_SETTINGS_MODAL` | - | Settings panel opened | ✅ Exists |
 | `SETTINGS_TAB_SWITCHED` | `page`, `from` | Tab changed inside the open settings modal (also fires when a search result opens another tab) | ✅ Exists |
 | `SETTINGS_SEARCH_RESULT_SELECTED` | `tab`, `kind` (`tab` \| `section` \| `setting`), `position`, `resultCount` | A settings search result picked (click or Enter); the modal opens that tab and flashes the setting | ✅ Exists |
@@ -170,25 +185,29 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LIVE_WINDOW_FULLSCREEN_SETTINGS_CHANGED` | - | Fullscreen setting toggled | ✅ Exists |
 | `LINES_PER_SLIDE_SETTINGS_CHANGED` | - | Lines per slide updated | ✅ Exists |
 | `ANIMATIONS_SETTINGS_CHANGED` | - | Animation preferences changed | ✅ Exists |
+| `BIBLE_VERSIONS_LIST_EXPANDED` | `versionCount` | "See more" clicked under Available Versions in Bible Slide Settings | ✅ Added |
+| `BIBLE_VERSE_NUMBERS_CHANGED` | `on` | "Show verse numbers" toggled in Bible Slide Settings | ✅ Added |
 | `FOOTNOTES_SETTINGS_CHANGED` | - | Footnote display toggled | ✅ Exists |
 | `SONG_AND_HYMN_LABELS_SETTINGS_CHANGED` | - | Label display preferences changed | ✅ Exists |
 | `TRANSITION_INTERVAL_SETTINGS_CHANGED` | - | Slide transition timing updated | ✅ Exists |
 | `SLIDE_TRANSITION_CHANGED` | `transitionType`, `scope` (`global` or `slide`) | The slide transition style was changed in settings or for one slide (`default` when a slide goes back to following settings) | ✅ Added |
+| `SLIDE_PAIR_TRANSITION_CHANGED` | `transition` (`smooth`, `fade` or `cut`) | How a slide pair comes on, leaves and changes layout was changed | ✅ Added |
 | `DISPLAY_ROLE_CHANGED` | `role` (`Live display`, `Stage display`, `Slides-only display` or `none`), `previousRole` | A screen was given or lost a role in Display settings | ✅ Added |
 | `WINDOW_PADDING_SETTINGS_CHANGED` | - | Display padding adjusted | ✅ Exists |
-| `DEFAULT_BACKGROUND_SETTINGS_CHANGED` | - | Default slide background set | ✅ Exists |
+| `DEFAULT_BACKGROUND_SETTINGS_CHANGED` | `slide_type` (includes `pair`), `enabled`, `cleared` | Default slide or slide pair background set (also from the editor's Pair background tab) | ✅ Exists |
 | `TOGGLE_DARK_MODE` | `darkMode` | Theme toggled | ✅ Exists |
 | `DEFAULT_FONT_CHANGED` | `fontFamily` | Default font updated | ⚠️ Missing |
 | `SLIDE_THEME_APPLIED` | `themeName` | Pre-built theme applied | ⚠️ Missing |
 | `STREAM_QUALITY_CHANGED` | `quality`, `codec`, `height`, `fps` | Operator picked a stream quality tier (settings or the pre-flight check); only fires on a real change to an available tier | ✅ Added |
 | `STREAM_QUALITY_UPSCALE_WARNING_SHOWN` | `quality`, `sourceHeight` | The pre-flight check warned that the chosen tier is taller than the live window, so the stream is only an upscale | ✅ Added |
-| `STREAM_STARTED` | `source`, `quality`, `recordOnly`, `destination` | A live stream started (`quality` is the tier id; sources other than the live window always use the default; `recordOnly` is true when the live window is only being recorded and nothing is sent online; `destination` is `youtube`, `facebook` or `custom`) | ✅ Added |
+| `STREAM_STARTED` | `source`, `quality`, `recordOnly`, `destination`, `audioDelayMs` | A live stream started (`quality` is the tier id; sources other than the live window always use the default; `recordOnly` is true when the live window is only being recorded and nothing is sent online; `destination` is `youtube`, `facebook` or `custom`; `audioDelayMs` is the mixer delay the stream opened with: above 0 the voice is held back, below 0 the picture) | ✅ Added |
 | `STREAM_FAILED` | `source`, `quality`, `destination`, `error` | Starting a live stream failed; `error` is the first 120 characters of the app's own message | ✅ Added |
 | `STREAM_DESTINATION_CHANGED` | `destination` (`youtube`\|`facebook`\|`custom`) | Operator picked where the stream goes in Live Stream Settings; only fires on a real change. The custom server URL is never sent | ✅ Added |
 | `STREAM_KEY_UPDATE_LINK_CLICKED` | `from` | Operator clicked "Update stream key" in the pre-flight check; it closes the check and opens Live Stream Settings | ✅ Added |
 | `AUDIO_MIXER_OPENED` | none | Operator opened the audio mixer from the broadcast status bar | ✅ Added |
 | `AUDIO_MIXER_LEVEL_CHANGED` | `source` (`mic` or `app`), `percent` | Operator let go of a mixer slider (once per drag, not per step) | ✅ Added |
 | `AUDIO_MIXER_MUTE_CHANGED` | `source`, `muted` | Operator muted or unmuted the microphone or the app audio in the mixer | ✅ Added |
+| `AUDIO_MIXER_DELAY_CHANGED` | `delayMs` | Operator settled on a new delay in the mixer (-2000 to 2000). Above 0 the voice is held back, below 0 the picture. A run of button presses counts once | ✅ Added |
 | `STREAM_RECORDING_CHANGED` | `on` | Operator ticked or unticked "Also record this stream on this computer" in the pre-flight check | ✅ Added |
 | `STREAM_RECORDING_SAVED` | none | A local copy of a stream finished and was saved as an MP4 | ✅ Added |
 | `STREAM_RECORDING_REVEALED` | none | "Show in Finder / folder" was clicked on the recording-saved toast | ✅ Added |
@@ -202,18 +221,21 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 ## 💳 Monetization & Subscription
 | Event Name | Properties | Description | Status |
 |------------|-----------|-------------|---------|
-| `UPGRADE_MODAL_OPENED` | `source`, `feature` | Upgrade modal displayed | ✅ Exists |
+| `UPGRADE_MODAL_OPENED` | `source`, `feature`, `tier` (the plan it opened on), `currentTier` | Upgrade modal displayed | ✅ Exists |
 | `UPGRADE_MODAL_OPENED_AFTER_VERIFICATION` | `source` | Upgrade prompt post-verification | ✅ Exists |
 | `UPGRADE_PROMPT_SHOWN` | `feature`, `location`, `currentCount`, `limit` | Feature limit hit | ✅ Exists |
-| `TEAMS_FEATURE_PREVIEWED` | `feature`, `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
-| `UPGRADE_INITIATED` | `plan` | User clicks upgrade button | ✅ Exists |
-| `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`) | Checkout initiated | ✅ Exists |
-| `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider` | User cancels checkout | ✅ Exists |
-| `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider` | Payment completed | ✅ Exists |
+| `TEAMS_FEATURE_PREVIEWED` | `feature`, `requiredTier` (`teams`, `teams_plus`), `location` (optional, `signup` for the signup invite step) | A free church opened a Teams panel to try it | ✅ Exists |
+| `UPGRADE_INITIATED` | `plan`, `tier` | User clicks upgrade button | ✅ Exists |
+| `UPGRADE_BUTTON_CLICKED` | `plan`, `planCode`, `amount`, `currency`, `discount`, `provider` (`paystack`, `dodo`, `bachs`), `tier`, `discounted` (50% Teams Plus offer), `legacyPrice` | Checkout initiated | ✅ Exists |
+| `PAYMENT_CANCELLED` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | User cancels checkout | ✅ Exists |
+| `PLAN_CHANGE_ATTEMPTED` | `from`, `to`, `direction`, `interval`, `provider`, `creditDays`, `legacyPrice` | A paying church opened a checkout for another plan or billing period | ✅ Added |
+| `PLAN_CHANGED` | same as `PLAN_CHANGE_ATTEMPTED` | The API confirmed the new plan while the app was open | ✅ Added |
+| `PLAN_CHANGE_FAILED` | `from`, `to`, `provider`, `legacyPrice`, `error` (the API's code) | The API would not open that checkout | ✅ Added |
+| `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Payment completed | ✅ Exists |
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
-| `PAYMENT_PENDING` | `plan`, `currency`, `provider` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
+| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
-| `TEAMS_FEATURE_BLOCKED` | `source` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
+| `TEAMS_FEATURE_BLOCKED` | `feature`, `stage`, `requiredTier` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |
 | `SUBSCRIPTION_RENEWED` | `plan` | Auto-renewal successful | ⚠️ Missing |
 
@@ -225,10 +247,11 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `MEDIA_UPLOADED` | `mediaType`, `fileSize`, `source` | User uploads image/video | ⚠️ Missing |
 | `YOUTUBE_VIDEO_ADDED` | `videoUrl` | YouTube video embedded | ⚠️ Missing |
 | `VIMEO_VIDEO_ADDED` | `videoUrl` | Vimeo video embedded | ⚠️ Missing |
+| `TEMPLATE_THEME_CHANGED` | `themeId` (`default` for the original colours), `from`, `slideType`? | A colour theme was picked for slide templates; `from` is `gallery` (recolours the cards) or `editor` (recolours the slide, with its `slideType`) | ✅ Added |
 | `TEMPLATES_PAGE_OPENED` | `hasAccess`, `mode` | Slide Templates gallery opened; `mode` is `new-slide`, `look` when restyling a verse or song, or `text-line` when opened from a transcript line | ✅ Added |
-| `NEW_TEMPLATE_SLIDE_CREATED` | `templateId`, `source`, `category`, `from`? | A template was used to make a new slide; `source` is `starter` or `church`; `from` is `transcript` when made from a sermon transcript line | ✅ Added |
+| `NEW_TEMPLATE_SLIDE_CREATED` | `templateId`, `source`, `category`, `themeId`, `from`? | A template was used to make a new slide; `themeId` is `default` in its original colours; `source` is `starter` or `church`; `from` is `transcript` when made from a sermon transcript line | ✅ Added |
 | `TRANSCRIPT_LINE_TEMPLATE_OPENED` | none | The palette on a sermon transcript line was clicked, opening the gallery with that line as the text | ✅ Added |
-| `TEMPLATE_LOOK_APPLIED` | `templateId`, `source`, `look` | A verse or song slide took a template's look and kept its words; `look` is `scripture` or `song` | ✅ Added |
+| `TEMPLATE_LOOK_APPLIED` | `templateId`, `source`, `look`, `themeId` | A verse or song slide took a template's look and kept its words; `look` is `scripture` or `song` | ✅ Added |
 | `SAVE_AS_TEMPLATE_OPENED` | `slideType`, `hasBoxes` | "Save as Template" opened on a slide; `hasBoxes` is false when the slide has no free layout yet | ✅ Added |
 | `TEMPLATE_SAVED` | `category`, `slideType`, `keptText`, `boxCount` | A church saved a slide as its own template | ✅ Added |
 | `TEMPLATE_SAVE_FAILED` | `error` | Saving a template failed | ✅ Added |
@@ -249,8 +272,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `NEW_ALERT_SENT` | - | Alert sent from the old alert panel. Stops once `overlays-v2` is on for everyone (alerts become an overlay type) | ✅ Exists (legacy) |
 | `SLIDE_OVERLAY_SHOWN` | `slideId`, `slideType` | Old overlay slide shown. Stops with `overlays-v2` | ✅ Exists (legacy) |
 | `SLIDE_OVERLAY_CLEARED` | - | Old overlay slide taken down. Since Dec 2026 it fires only when one was showing and the operator cleared it; before that it also fired on every schedule switch | ✅ Exists (legacy) |
-| `OVERLAY_PANEL_OPENED` | `source` (`quick_action`, `alert_action`, `tray`, `duplicate`) | The Add overlay panel opened | ✅ Exists |
-| `OVERLAY_CREATED` | `type`, `style`, `source?`, `removeBg?` (logos: `off`, `auto`, `black`, `white`, `green`) | A new overlay saved to the church's library | ✅ Exists |
+| `OVERLAY_PANEL_OPENED` | `source` (`quick_action`, `alert_action`, `tray`, `duplicate`, `transcript`) | The Add overlay panel opened | ✅ Exists |
+| `TRANSCRIPT_LINE_OVERLAY_OPENED` | none | The overlay button on a sermon transcript line was clicked, opening the overlay panel with that line as the text | ✅ Added |
+| `OVERLAY_CREATED` | `type`, `style`, `from?`, `removeBg?` (logos: `off`, `auto`, `black`, `white`, `green`) | A new overlay saved to the church's library; `from` is `transcript` when it started from a sermon transcript line | ✅ Exists |
 | `OVERLAY_CHANGED` | `type`, `setting` (`position`, `size`, `style`, `outputs`, `auto_hide`, `remove_bg`, `content`) | One setting of a saved overlay changed; one event per setting | ✅ Exists |
 | `OVERLAY_SHOWN` | `type`, `style`, `zone`, `outputs`, `autoHide`, `source`, `activeCount` | An overlay went on screen | ✅ Exists |
 | `OVERLAY_HIDDEN` | `type`, `reason` (`manual`, `auto`, `deleted`) | One overlay came off screen | ✅ Exists |

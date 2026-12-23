@@ -7,6 +7,7 @@ import {
   pickSlideFields,
   recordUndoStep,
   redoLastStep,
+  slideHistory,
   undoLastStep,
   type UndoStep,
 } from "~/utils/undoHistory"
@@ -24,6 +25,22 @@ const counter = (label: string) => {
 afterEach(() => clearUndoHistory())
 
 describe("undo history", () => {
+  it("offers a slide only its own latest edit", () => {
+    const deleted = counter("Delete slide")
+    const edit = counter("Edit slide")
+    recordUndoStep(deleted.step)
+    recordUndoStep({ ...edit.step, slideId: "a" })
+
+    expect(slideHistory("b")).toEqual({ canUndo: false, canRedo: false })
+    expect(slideHistory("a")).toEqual({ canUndo: true, canRedo: false })
+    expect(undoLastStep("a")).toBe("Edit slide")
+    expect(slideHistory("a")).toEqual({ canUndo: false, canRedo: true })
+    // The delete underneath is not this slide's to undo.
+    expect(undoLastStep("a")).toBeNull()
+    expect(deleted.state.value).toBe(1)
+    expect(redoLastStep("a")).toBe("Edit slide")
+  })
+
   it("undoes and redoes in order", () => {
     const a = counter("A")
     const b = counter("B")

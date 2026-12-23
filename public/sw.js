@@ -18,6 +18,18 @@ const CACHE_PREFIX = "app-cache-"
 const CACHE_HISTORY_LIMIT = 3
 const NAVIGATION_FALLBACK_URLS = ["/", "/login"]
 
+// How long to wait for the network before using a saved copy.
+// Church Wi-Fi often stays "connected" while nothing gets through.
+const NETWORK_TIMEOUT_MS = 4000
+// Once one request has hung, the rest of the page's files would each wait just
+// as long. For a short while after, saved copies step in almost at once.
+const STALLED_TIMEOUT_MS = 300
+const STALLED_FOR_MS = 30_000
+let stalledUntil = 0
+// The dev server's /_nuxt/ files are not content-hashed; a build's are. Only a
+// build replaces the marker above, so only a build may trust them forever.
+const HAS_HASHED_ASSETS = !BUILD_ID.startsWith("__")
+
 // IndexedDB helpers
 function openDB() {
   return new Promise((resolve, reject) => {
@@ -122,49 +134,106 @@ self.addEventListener("activate", (event) => {
   )
 })
 
+async function saveResponse(req, response) {
+  if (!response.ok || response.status !== 200) return
+  // A page served in place of a missing script must never be saved as one.
+  if (
+    new URL(req.url).pathname.startsWith("/_nuxt/") &&
+    (response.headers.get("content-type") || "").includes("text/html")
+  ) {
+    return
+  }
+  const cache = await caches.open(await getCacheName())
+  await cache.put(req, response)
+}
+
+async function matchSaved(req, { fallbackToShell = false, exact = false } = {}) {
+  const savedCaches = await getFallbackCaches(await getCacheName())
+  for (const cache of savedCaches) {
+    const cachedResp = exact
+      ? await cache.match(req)
+      : await matchCachedResponse(cache, req)
+    if (cachedResp) return cachedResp
+  }
+  if (!fallbackToShell) return undefined
+  for (const cache of savedCaches) {
+    const shell = await matchNavigationFallback(cache)
+    if (shell) return shell
+  }
+}
+
+// Files whose address changes whenever their contents do: hashed build files,
+// and stylesheets carrying the build id (`/css/main.css?v=<build>`).
+function isVersioned(url) {
+  return (
+    HAS_HASHED_ASSETS &&
+    (url.pathname.startsWith("/_nuxt/") ||
+      (url.pathname.startsWith("/css/") && url.searchParams.has("v")))
+  )
+}
+
+// Versioned files never change under the same name, so a saved copy is
+// always right and there is no reason to wait for the network.
+async function respondFromSavedFirst(event) {
+  const req = event.request
+  const currentCache = await caches.open(await getCacheName())
+  const current = await currentCache.match(req)
+  if (current) return current
+
+  const older = await matchSaved(req, { exact: true })
+  if (older) {
+    // Still used by this build: carry it over so it outlives the old cache.
+    event.waitUntil(currentCache.put(req, older.clone()).catch(() => {}))
+    return older
+  }
+
+  return respondFromNetworkFirst(event)
+}
+
+async function respondFromNetworkFirst(event) {
+  const req = event.request
+  const network = fetch(req)
+  // Keeps saving in the background even when the saved copy answered first.
+  event.waitUntil(
+    network.then((response) => saveResponse(req, response.clone())).catch(() => {})
+  )
+
+  let timer
+  const timedOut = new Promise((resolve) => {
+    const stalled = Date.now() < stalledUntil
+    timer = setTimeout(() => {
+      stalledUntil = Date.now() + STALLED_FOR_MS
+      resolve(undefined)
+    }, stalled ? STALLED_TIMEOUT_MS : NETWORK_TIMEOUT_MS)
+  })
+  const first = await Promise.race([network.catch(() => undefined), timedOut])
+  clearTimeout(timer)
+  if (first) return first
+
+  const saved = await matchSaved(req, { fallbackToShell: req.mode === "navigate" })
+  // Nothing saved: a slow answer, or the real error, still beats nothing.
+  return saved || network
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request
   const url = new URL(req.url)
   if (req.method !== "GET") return
+  if (url.origin !== self.location.origin) return
 
-  // Only handle same-origin requests, and never the version file: serving a
-  // cached copy of it would tell a stale tab it is up to date, which is the one
-  // answer that keeps it stale. Letting it fail while offline is correct — the
-  // page treats "could not check" as "assume fresh".
-  if (
-    url.origin === self.location.origin &&
-    url.pathname !== VERSION_ENDPOINT &&
-    !url.pathname.endsWith("/api/v1/health")
-  ) {
-    event.respondWith(
-      (async () => {
-        const cacheKey = await getCacheName()
-        try {
-          const networkResp = await fetch(req)
-          if (networkResp.ok && networkResp.status === 200) {
-            const cache = await caches.open(cacheKey)
-            cache.put(req, networkResp.clone())
-          }
-          return networkResp
-        } catch (e) {
-          // Network failed, try cache
-          const fallbackCaches = await getFallbackCaches(cacheKey)
-          for (const cache of fallbackCaches) {
-            const cachedResp = await matchCachedResponse(cache, req)
-            if (cachedResp) return cachedResp
-          }
+  // Never the version file: serving a cached copy of it would tell a stale tab
+  // it is up to date, which is the one answer that keeps it stale. Letting it
+  // fail while offline is correct — the page treats "could not check" as
+  // "assume fresh".
+  if (url.pathname === VERSION_ENDPOINT) return
+  if (url.pathname.endsWith("/api/v1/health")) return
+  // Google sign-in's own pages. Swapping the app in for a slow one would break
+  // the sign-in.
+  if (url.pathname.startsWith("/__/")) return
 
-          if (req.mode === "navigate") {
-            for (const cache of fallbackCaches) {
-              const fallbackResp = await matchNavigationFallback(cache)
-              if (fallbackResp) return fallbackResp
-            }
-          }
-
-          throw e
-        }
-      })()
-    )
-  }
-  // else: do not intercept
+  event.respondWith(
+    isVersioned(url)
+      ? respondFromSavedFirst(event)
+      : respondFromNetworkFirst(event)
+  )
 })

@@ -92,6 +92,7 @@ export const settingsSearchIndex: SettingsSearchEntry[] = [
   // Bible
   { tab: "Bible Slide Settings", label: "Default Bible version", keywords: "translation kjv niv scripture" },
   { tab: "Bible Slide Settings", label: "Available Versions", group: true, keywords: "translation download scripture" },
+  { tab: "Bible Slide Settings", label: "Show verse numbers", keywords: "superscript scripture reference" },
   { tab: "Bible Slide Settings", label: "Default Bible Theme", group: true, keywords: "scripture look style" },
 
   // Storage

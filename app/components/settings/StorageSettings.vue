@@ -211,7 +211,7 @@
             <h3 class="text-lg font-semibold">
               {{ formatMegabytes(cloudStorageUsed) }}
               <span class="text-sm font-normal"
-                >of {{ formatMegabytes(maxCloudStorage) }} used in cloud</span
+                >of {{ storageLimit.storage }} used in cloud</span
               >
             </h3>
           </div>
@@ -447,7 +447,7 @@ const getTypeLabel = (mime: string, name: string): string => {
   return subtype ? subtype.toUpperCase() : "FILE"
 }
 
-const { getStorageLimit } = useSubscription()
+const { getStorageLimit, storageLimit } = useSubscription()
 const maxCloudStorage = computed(() => getStorageLimit())
 const cloudStorageUsed = computed(() => {
   return Math.max(0, (authStore.church?.storageUsed || 0) / 1024 / 1024)

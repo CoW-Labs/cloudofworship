@@ -8,6 +8,7 @@
     ref="root"
     class="template-motion"
     :class="{ paused: !visible }"
+    :style="{ '--ring': glass('#c084fc'), '--ray': glass('#8a41c9', 0.15) }"
     aria-hidden="true"
     :data-kind="kind"
   >
@@ -15,17 +16,17 @@
       <div class="art">
         <!-- AURORA: two glows wander behind the words -->
         <template v-if="kind === 'aurora'">
-          <div class="l a-driftA" :style="blob('left:-18%;top:52%;width:62%', 'rgba(168,85,247,.7)', 'rgba(107,33,168,.2)')" />
-          <div class="l a-driftB" :style="blob('right:-12%;top:-48%;width:52%', 'rgba(255,137,128,.42)', 'rgba(255,137,128,0)')" />
+          <div class="l a-driftA" :style="blob('left:-18%;top:52%;width:62%', glass('#a855f7', .7), glass('#6b21a8', .2))" />
+          <div class="l a-driftB" :style="blob('right:-12%;top:-48%;width:52%', glass('#ff8980', .42), glass('#ff8980', 0))" />
         </template>
 
         <!-- ORBIT: the circles of the series picture, each moving very slowly -->
         <template v-else-if="kind === 'orbit'">
-          <div class="l" :style="ring(5, 106.67, 50)"><i class="fill a-drift" style="background: #8a41c9; opacity: 0.6; --t: 26s" /></div>
+          <div class="l" :style="ring(5, 106.67, 50)"><i class="fill a-drift" :style="`background:${paint('#8a41c9')};opacity: 0.6; --t: 26s`" /></div>
           <div class="l" :style="ring(80, 48.89, 77.5)"><i class="fill a-gentle line" style="--c: rgba(12, 15, 25, 0.1); --t: 16s" /></div>
           <div class="l" :style="ring(80, 48.89, 60)"><i class="fill a-spinBack dash" style="--c: rgba(12, 15, 25, 0.16); --t: 220s" /></div>
           <div class="l" :style="ring(80, 48.89, 42.5)"><i class="fill a-spin dash" style="--c: rgba(12, 15, 25, 0.22); --t: 160s" /></div>
-          <div class="l" :style="ring(80, 48.89, 27.5)"><i class="fill a-gentle" style="background: #c084fc; --t: 12s" /></div>
+          <div class="l" :style="ring(80, 48.89, 27.5)"><i class="fill a-gentle" :style="`background:${paint('#c084fc')};--t: 12s`" /></div>
         </template>
 
         <!-- RAYS: light turns slowly out of the corner sun -->
@@ -42,20 +43,20 @@
 
         <!-- CANDLE: a warm glow flickers while embers rise -->
         <template v-else-if="kind === 'candle'">
-          <div class="l a-flicker" :style="blob('left:-12%;top:46%;width:124%', 'rgba(255,148,58,.42)', 'rgba(150,62,24,.14)')" />
+          <div class="l a-flicker" :style="blob('left:-12%;top:46%;width:124%', glass('#ff943a', .42), glass('#963e18', .14))" />
         </template>
 
         <!-- RISE: two coloured glows sway while motes drift up -->
         <template v-else-if="kind === 'rise'">
-          <div class="l a-sway" style="--t: 19s; left: -10%; top: 78%; width: 70%; height: 40%; border-radius: 50%; background: radial-gradient(closest-side, rgba(168, 85, 247, 0.34), transparent)" />
-          <div class="l a-sway rev" style="--t: 25s; left: 34%; top: 82%; width: 76%; height: 44%; border-radius: 50%; background: radial-gradient(closest-side, rgba(96, 165, 250, 0.22), transparent)" />
+          <div class="l a-sway" :style="`--t: 19s; left: -10%; top: 78%; width: 70%; height: 40%; border-radius: 50%; background: radial-gradient(closest-side, ${glass('#a855f7', 0.34)}, transparent)`" />
+          <div class="l a-sway rev" :style="`--t: 25s; left: 34%; top: 82%; width: 76%; height: 44%; border-radius: 50%; background: radial-gradient(closest-side, ${glass('#60a5fa', 0.22)}, transparent)`" />
         </template>
 
         <!-- PULSE: the circles in the corners and along the edge swell and settle -->
         <template v-else-if="kind === 'pulse'">
-          <div class="l" :style="ring(7.5, 106.67, 50)"><i class="fill a-swell" style="background: #bfe6cb; --t: 11s" /></div>
-          <div class="l" :style="ring(92.5, 11.11, 30)"><i class="fill a-swell" style="background: #cdeed8; --t: 8s; --d: -3s" /></div>
-          <div class="l" :style="ring(97.5, 93.33, 20)"><i class="fill a-swell" style="background: #cdeed8; --t: 9.5s; --d: -6s" /></div>
+          <div class="l" :style="ring(7.5, 106.67, 50)"><i class="fill a-swell" :style="`background:${paint('#bfe6cb')};--t: 11s`" /></div>
+          <div class="l" :style="ring(92.5, 11.11, 30)"><i class="fill a-swell" :style="`background:${paint('#cdeed8')};--t: 8s; --d: -3s`" /></div>
+          <div class="l" :style="ring(97.5, 93.33, 20)"><i class="fill a-swell" :style="`background:${paint('#cdeed8')};--t: 9.5s; --d: -6s`" /></div>
         </template>
 
         <!-- PING: the panel's ring sends a ring outward when the verse changes -->
@@ -68,8 +69,8 @@
 
         <!-- SETTLE: the sun and the corner circle drift inside two turning rings -->
         <template v-else-if="kind === 'settle'">
-          <div class="l" :style="ring(11.25, 108.9, 52.5)"><i class="fill a-drift" style="background: #8a41c9; opacity: 0.6; --t: 28s" /></div>
-          <div class="l" :style="ring(82.5, 20, 57.5)"><i class="fill a-bobSoft" style="background: #c084fc; opacity: 0.6" /></div>
+          <div class="l" :style="ring(11.25, 108.9, 52.5)"><i class="fill a-drift" :style="`background:${paint('#8a41c9')};opacity: 0.6; --t: 28s`" /></div>
+          <div class="l" :style="ring(82.5, 20, 57.5)"><i class="fill a-bobSoft" :style="`background:${paint('#c084fc')};opacity: 0.6`" /></div>
           <div class="l" :style="ring(82.5, 20, 37.5)"><i class="fill a-spin dash" style="--c: rgba(12, 15, 25, 0.25); --t: 100s" /></div>
           <div class="l" :style="ring(82.5, 20, 70)"><i class="fill a-spinBack dash" style="--c: rgba(12, 15, 25, 0.14); --t: 150s" /></div>
         </template>
@@ -82,8 +83,8 @@
             <i class="fill a-glint" :style="`background:#fff;--t:${5 + i * 1.3}s;--d:${-i * 1.7}s;--x:${i % 2 ? -0.7 : 0.7}cqw;--y:${i % 3 ? 0.5 : -0.5}cqw`" />
           </div>
           <svg class="hills" viewBox="0 0 160 90" preserveAspectRatio="none">
-            <path d="M0 74 Q40 62 80 72 T160 70 V90 H0Z" fill="#2a1143" />
-            <path d="M0 80 Q50 70 100 80 T160 78 V90 H0Z" fill="#14091f" />
+            <path d="M0 74 Q40 62 80 72 T160 70 V90 H0Z" :fill="paint('#2a1143')" />
+            <path d="M0 80 Q50 70 100 80 T160 78 V90 H0Z" :fill="paint('#14091f')" />
           </svg>
         </template>
 
@@ -116,16 +117,26 @@
 
 <script setup lang="ts">
 import type { TemplateMotion } from "~/types"
+import { painterFor } from "~/utils/templates/themes"
 import { motionPieces, surgePeak } from "~/utils/templates/motion"
 import { lightsBokeh, lightsFairy, lightsGlow } from "~/utils/templates/lightsArt.mjs"
 
 const props = defineProps<{
   kind: TemplateMotion
+  /** The slide's background, which says the colour theme to draw in. */
+  background?: string
   /** Goes up whenever the slide's words change, to react to the change. */
   pulse?: number
   /** When that last happened (performance.now), so a fresh slide reacts too. */
   pulseAt?: number
 }>()
+
+const paint = computed(() => painterFor(props.background))
+/** A theme colour, see-through. */
+const glass = (hex: string, alpha = 1) => {
+  const n = parseInt(paint.value(hex).slice(1), 16)
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${alpha})`
+}
 
 const root = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
@@ -164,8 +175,8 @@ const pieceStyle = (
   if (props.kind === "aurora")
     return `${base}top:${(p.left * 0.9).toFixed(1)}%;height:${p.size}cqw;border-radius:50%;background:#fff;`
   if (props.kind === "confetti")
-    return `${base}top:-6cqh;height:${(p.size * 0.5).toFixed(2)}cqw;background:${CONFETTI[i % CONFETTI.length]};`
-  return `${base}bottom:-3cqh;height:${p.size}cqw;border-radius:50%;background:${props.kind === "candle" ? "#ffb066" : "#d8c2ff"};`
+    return `${base}top:-6cqh;height:${(p.size * 0.5).toFixed(2)}cqw;background:${paint.value(CONFETTI[i % CONFETTI.length]!)};`
+  return `${base}bottom:-3cqh;height:${p.size}cqw;border-radius:50%;background:${paint.value(props.kind === "candle" ? "#ffb066" : "#d8c2ff")};`
 }
 
 // ── Shapes ──
@@ -335,7 +346,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(12, 15, 25, 0.25);
 }
 .halo.lilac {
-  border-color: rgba(192, 132, 252, var(--o, 0.4));
+  border-color: color-mix(in srgb, var(--ring) calc(var(--o, 0.4) * 100%), transparent);
 }
 .panel {
   position: absolute;
@@ -370,7 +381,7 @@ onBeforeUnmount(() => {
 .rays {
   border-radius: 0;
   background: repeating-conic-gradient(
-    rgba(138, 65, 201, 0.15) 0 5deg,
+    var(--ray) 0 5deg,
     transparent 5deg 15deg
   );
   mask-image: radial-gradient(closest-side, #000 10%, transparent 100%);

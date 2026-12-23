@@ -136,8 +136,8 @@ useOperatorSession()
  * for the plan to be knowable first, and give up on the wait after a moment so
  * a slow (or failed) church fetch doesn't swallow the link entirely.
  */
-const openUpgradeFromDeeplink = async (planId?: string) => {
-  const { isTeamsPlan, isPlanKnown } = useSubscription()
+const openUpgradeFromDeeplink = async (planId?: string, tier?: PaidTier) => {
+  const { isTeamsPlan, isPlanKnown, hasPlanAtLeast } = useSubscription()
 
   await Promise.all([
     // UpgradePlanModal only registers its emitter listener after it has
@@ -151,16 +151,22 @@ const openUpgradeFromDeeplink = async (planId?: string) => {
     ]),
   ])
 
-  if (isPlanKnown.value && isTeamsPlan.value) return
+  // A Teams church has nothing to buy here unless the link is for Teams Plus.
+  if (
+    isPlanKnown.value &&
+    (tier === "teams_plus" ? hasPlanAtLeast(tier) : isTeamsPlan.value)
+  )
+    return
 
   usePosthogCapture("UPGRADE_MODAL_OPENED_FROM_DEEPLINK", {
     planId,
     hasPlanId: !!planId,
+    tier,
   })
 
   useGlobalEmit(
     appWideActions.showUpgradeModal,
-    planId ? { planId } : undefined
+    planId || tier ? { planId, tier } : undefined
   )
 }
 
@@ -197,7 +203,11 @@ onMounted(async () => {
     const { upgrade: _upgrade, plan_id: _planId, ...restQuery } = route.query
     router.replace({ query: restQuery })
 
-    openUpgradeFromDeeplink(deeplinkPlanId)
+    // `/?upgrade=teams_plus`, or a Teams Plus plan id (TEAMS_PLUS_MONTHLY_NGN).
+    const wantsPlus =
+      route.query.upgrade === "teams_plus" ||
+      !!deeplinkPlanId?.startsWith("TEAMS_PLUS")
+    openUpgradeFromDeeplink(deeplinkPlanId, wantsPlus ? "teams_plus" : undefined)
   }
 
   // Deeplink — `/?subscription_settings=1` opens Settings on the Subscription

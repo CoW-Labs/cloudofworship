@@ -6,6 +6,7 @@ import { safeDBGet } from './useIndexedDB'
 import useURLFriendlyString from './useURLFriendlyString'
 import { SECTION_LABEL } from '~/utils/songTranslation'
 import { splitSongIntoVerses } from '~/utils/songVerses'
+import { bundledScheduleSong } from '~/utils/scheduleTemplates'
 
 const addIdToReturnedSongs = (songs: Array<Song>) => {
   return songs?.map((song) => ({
@@ -47,7 +48,11 @@ const useSong = async (
       // If [song] param comes as an ID, retrieve song obj from local backend first, if it's not ObjectID string
       const db = useIndexedDB()
       const data = await safeDBGet(db.library, song)
-      song = (data?.content as Song)
+      const localSong = data?.content as Song | undefined
+      const bundled = localSong ? undefined : bundledScheduleSong(song)
+      const resolvedSong = localSong ?? (bundled && { ...bundled })
+      if (!resolvedSong) throw new Error('Song not found')
+      song = resolvedSong
     } else if (typeof song === 'string') {
       // If [song] param comes as an ID, retrieve song obj from remote backend first
       const { data, error } = await useAPIFetch(`/church/${authStore?.user?.churchId}/songs/${song}`)

@@ -1,5 +1,6 @@
 // Billing helpers shared by the upgrade modal, checkout and subscription
 // settings. The API decides who pays where; these only read its answers.
+import type { PaidTier } from "~/utils/planTier"
 
 export const BILLING_CURRENCIES = [
   "NGN",
@@ -147,6 +148,78 @@ export const needsManualRenewal = (
 ): boolean =>
   subscription?.status === "active" &&
   subscription.canUpdatePaymentMethod !== true
+
+/** What a checkout charges, worked out by the API (the client never decides a price). */
+export interface CheckoutQuote {
+  kind: "new" | "change" | "renewal"
+  direction: string | null
+  planAlias: string
+  tier: PaidTier
+  interval: "monthly" | "yearly"
+  currency: string
+  amountToday: number
+  renewalAmount: number
+  legacyPrice: boolean
+  offer: { percentOff: number; fullAmount: number; fullPriceFrom: string } | null
+  creditDays: number
+  periodEnd: string | null
+}
+
+/** The quote, if it is for this exact plan. Null while it loads or for another card. */
+export const quoteForPlan = (
+  quote: CheckoutQuote | null,
+  plan: { tier: PaidTier; interval: string; currency: string }
+): CheckoutQuote | null =>
+  quote &&
+  quote.tier === plan.tier &&
+  quote.interval === plan.interval &&
+  quote.currency === plan.currency
+    ? quote
+    : null
+
+const shortDate = (value: string) =>
+  new Date(value).toLocaleDateString("en", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  })
+
+/**
+ * The price in words, shown before the church pays: "$9.99 today, then $19.99
+ * a month from 15 Jan 2027". Null for an ordinary first purchase, where the
+ * price on the plan already says it all (and a trial may charge nothing today).
+ */
+export const describeQuote = (
+  quote: CheckoutQuote
+): { price: string; credit: string | null } | null => {
+  if (quote.kind === "new" && !quote.offer) return null
+  const today = formatPrice(quote.amountToday, quote.currency)
+  const renewal = formatPrice(quote.renewalAmount, quote.currency)
+  const from = quote.offer?.fullPriceFrom ?? quote.periodEnd
+  const period = quote.interval === "yearly" ? "a year" : "a month"
+  return {
+    price: from
+      ? `${today} today, then ${renewal} ${period} from ${shortDate(from)}.`
+      : `${today} today, then ${renewal} ${period}.`,
+    credit:
+      quote.creditDays > 0
+        ? `That includes ${quote.creditDays} extra ${
+            quote.creditDays === 1 ? "day" : "days"
+          } for the unused time on your current plan.`
+        : null,
+  }
+}
+
+/** The access code in a Paystack checkout URL, for opening it in the app. */
+export const paystackAccessCode = (checkoutUrl: string): string | null => {
+  try {
+    const { protocol, hostname, pathname } = new URL(checkoutUrl)
+    if (protocol !== "https:" || hostname !== "checkout.paystack.com") return null
+    return pathname.split("/").filter(Boolean).pop() ?? null
+  } catch {
+    return null
+  }
+}
 
 /**
  * The API sends the period end as `currentPeriodEnd`; the app reads

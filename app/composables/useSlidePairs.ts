@@ -17,6 +17,7 @@ import {
   drivenMemberId,
   isCameraSlide,
   livePairChanged,
+  pairBackgroundOf,
   replacePairMember,
   revertPairMember,
   stampPairForLive,
@@ -395,6 +396,10 @@ export default function useSlidePairs() {
       layout: options.layout || "side-by-side",
       audioSlideId: null,
     }
+    const preset = appStore.currentState.settings.defaultBackground?.pair
+    if (preset?.custom) {
+      Object.assign(pair, pairBackgroundOf(preset as SlidePairBackground))
+    }
     pair.activeSlideId =
       drivenMemberId(pair.slideIds, (id) =>
         slides.find((slide) => slide.id === id)
@@ -441,7 +446,7 @@ export default function useSlidePairs() {
   }
 
   type PairChanges = Partial<
-    Pick<SlidePair, "layout" | "audioSlideId" | "slideIds" | "hiddenSlideId">
+    Pick<SlidePair, "layout" | "transition" | "audioSlideId" | "slideIds" | "hiddenSlideId">
   > &
     SlidePairBackground
 

@@ -2,34 +2,193 @@
   <div
     ref="editorRoot"
     data-cow-popover-boundary
-    class="main relative h-full min-h-0 flex flex-col rounded-xl bg-[#f1f3f6] dark:bg-[#222938] p-1"
+    class="main relative h-full min-h-0 flex flex-col bg-[#f1f3f6] dark:bg-[#222938]"
+    :class="mobile ? 'mobile-editor dark cow-dark-surface' : 'rounded-xl p-1'"
     @dragenter="onBgDragEnter"
     @dragover="onBgDragOver"
     @dragleave="onBgDragLeave"
     @drop="onBgDrop"
   >
+    <DefineEditorPanel v-slot="{ panelKey }">
+      <GotoScripture
+        v-if="panelKey === 'scripture'"
+        :verse="verse"
+        :version="selectedBibleVersion"
+        @goto-verse="onScriptureGoto"
+        @close="closeEditorPanel()"
+        @resize="scripturePopoverSize = $event"
+      />
+      <SlideBackgroundPanel
+        v-else-if="panelKey === 'background'"
+        :slide="slide"
+        :inline="mobile"
+        :class="{ 'min-h-60 flex-1': mobile }"
+        show-transparency
+        @select="onSelectBackground"
+        @select-theme="onSelectTemplateTheme"
+        @update:transparent-background="onUpdateTransparentBackground"
+        @loading-change="onBgPanelLoading"
+        @upload-files="onPanelUploadFiles"
+        @resize="backgroundPopoverSize = $event"
+        @close="closeEditorPanel()"
+      />
+      <InterludeBackgroundPanel
+        v-else-if="panelKey === 'interlude'"
+        :slide="slide"
+        :inline="mobile"
+        @select="onSelectInterludeVariant"
+        @save-texts="onSaveInterludeTexts"
+        @save-style="patchInterlude"
+        @resize="interludePopoverSize = $event"
+        @close="closeEditorPanel()"
+      />
+      <div
+        v-else-if="panelKey === 'pair' && slidePair"
+        class="h-full min-h-0 flex flex-col"
+      >
+        <div
+          :class="mobile ? 'shrink-0' : 'shrink-0 px-3 pt-3'"
+          :style="{ height: `${PAIR_TABS_HEIGHT}px` }"
+        >
+          <CowMobileEditorTabs v-if="mobile" v-model="pairSection" label="Pair settings" :items="pairSections" secondary />
+          <UTabs v-else v-model="pairSection" :items="pairSections" />
+        </div>
+        <div
+          v-if="pairSection === 0"
+          class="flex-1 min-h-0 overflow-y-auto px-3 pb-3 pt-5"
+        >
+          <div
+            :ref="(el: any) => (pairPanelContent = el ?? null)"
+          >
+            <SlidePairPanel :pair-id="slidePair.id" />
+          </div>
+        </div>
+        <!-- The pair's own backdrop. Writes to the pair only;
+             the Background tab still edits this slide's. -->
+        <SlideBackgroundPanel
+          v-else
+          class="flex-1 min-h-0 mt-4"
+          :slide="pairBackgroundSlide"
+          :inline="mobile"
+          @select="onSelectPairBackground"
+          @upload-files="onPairBackgroundUpload"
+          @resize="pairBackgroundPopoverSize = $event"
+          @close="closeEditorPanel()"
+        />
+      </div>
+      <div
+        v-else-if="panelKey === 'camera'"
+        class="h-full overflow-y-auto p-3"
+      >
+        <CameraForm
+          :ref="(el: any) => (cameraPanelContent = el?.$el ?? null)"
+          :model-value="cameraInput"
+          @update:model-value="patchCamera"
+        />
+      </div>
+      <SlideTransitionPanel
+        v-else-if="panelKey === 'transition'"
+        :value="slide?.slideStyle?.transition"
+        @select="onSelectTransition"
+        @resize="transitionPopoverSize = $event"
+      />
+      <BibleThemeSelection
+        v-else
+        :value="slide?.slideStyle?.theme"
+        @select="onSelectTheme"
+        @resize="layoutPopoverSize = $event"
+      />
+    </DefineEditorPanel>
+    <DefineEditorToolbar v-slot="{ section }">
+      <TipTapToolbar
+        v-if="slide?.type === slideTypes.text"
+        :editor="focusedEditor"
+        :slide-id="slide?.id"
+        :inline="mobile"
+      />
+      <SlideContentToolbar
+        v-else-if="
+          slide &&
+          !isEmptySongSetlist &&
+          slide.type !== slideTypes.interlude
+        "
+        :slide="toolbarSlide!"
+        :mobile="mobile"
+        :section="section"
+        @update-camera="patchCamera({ ...cameraInput, ...$event })"
+        @update-style="onToolbarStyle($event)"
+        @update-song-lyrics="onUpdateSongLyrics($event)"
+        @update-font="onUpdateFont($event)"
+        @update-lines-per-slide="onUpdateSongLines($event)"
+        @update-media-seek-position="
+          onUpdateMediaSeekPosition({
+            ...slide.slideStyle,
+            mediaSeekPosition: 0,
+          })
+        "
+        @update-media-seek="onUpdateMediaSeek($event)"
+        @update-bg-fill-type="
+          onUpdateSlideStyle({
+            ...slide.slideStyle,
+            backgroundFillType: $event,
+          })
+        "
+      />
+    </DefineEditorToolbar>
+    <CowMobileEditorHeader
+      v-if="mobile && slide"
+      :title="slide.type === slideTypes.bible ? slide.title || slide.name : slide.name || 'Slide'"
+      :scripture="slide.type === slideTypes.bible"
+      :scripture-open="mobilePanel === 'scripture'"
+      :can-edit="mobileEditorTabs.length > 0"
+      :editing="mobilePanel !== null && mobilePanel !== 'scripture'"
+      :can-undo="mobileHistory.canUndo"
+      :can-redo="mobileHistory.canRedo"
+      @undo="onMobileHistory('undo')"
+      @redo="onMobileHistory('redo')"
+      @close="$emit('close')"
+      @scripture="mobilePanel === 'scripture' ? closeEditorPanel() : selectMobilePanel('scripture')"
+      @edit="mobilePanel && mobilePanel !== 'scripture' ? closeEditorPanel() : selectMobilePanel(mobileEditorTabs[0]?.key)"
+    >
+      <SlideActionsMenu
+        :slide="slide"
+        mobile
+        trigger-class="min-h-11 min-w-11 justify-center rounded-full"
+        icon-class="size-5"
+        @duplicate="$emit('duplicate', $event)"
+        @duplicate-as-overlay="$emit('duplicate-as-overlay', $event)"
+        @save-slide="$emit('save-slide', $event)"
+        @save-as-template="$emit('save-as-template', $event)"
+      >
+        <ReportIssueButton :slide="slide" menu-item />
+      </SlideActionsMenu>
+    </CowMobileEditorHeader>
+    <p v-if="mobile && editingBy" class="shrink-0 px-3 py-1 text-xs text-gray-600 dark:text-gray-300" role="status">
+      {{ editingBy.userName }} is on this slide
+    </p>
     <!-- MEDIA DOWNLOAD PROGRESS — shown while this slide's video/media is being
          fetched into the local cache. Mirrors the loading bar in the Navbar. -->
     <UProgress
       v-if="mediaDownloadProgress !== null"
-      class="absolute inset-x-0 top-0 z-50 rounded-none"
+      :class="mobile ? 'shrink-0 rounded-none' : 'absolute inset-x-0 top-0 z-50 rounded-none'"
       :value="mediaDownloadValue"
       :max="100"
       size="xs"
     />
     <div
       v-if="currentLocalTransfer?.status === 'failed'"
-      class="absolute inset-x-2 top-2 z-50 flex items-center justify-between gap-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 shadow dark:bg-red-950/90 dark:text-red-200"
+      class="flex items-center justify-between gap-3 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700 shadow dark:bg-red-950/90 dark:text-red-200"
+      :class="mobile ? 'mx-2 shrink-0' : 'absolute inset-x-2 top-2 z-50'"
     >
-      <span class="truncate">
+      <span :class="{ truncate: !mobile }">
         This media is only available for this session and is not durably saved.
       </span>
       <div class="flex shrink-0 items-center gap-2">
-        <button class="font-semibold hover:underline" @click="retryLocalSave">
+        <button class="font-semibold hover:underline" :class="{ 'min-h-11 min-w-11': mobile }" @click="retryLocalSave">
           Retry
         </button>
         <button
-          class="font-semibold hover:underline"
+          class="font-semibold hover:underline" :class="{ 'min-h-11 min-w-11': mobile }"
           @click="removeFailedMedia"
         >
           Remove
@@ -37,13 +196,13 @@
       </div>
     </div>
     <EmptyState
-      v-if="isDraggingBackgroundFile && slide"
+      v-if="!mobile && isDraggingBackgroundFile && slide"
       tinted
       icon="i-bx-cloud-upload"
       sub="Drop to set as slide background"
       class="absolute inset-0 z-40 pointer-events-none"
     />
-    <div v-if="slide" class="editor-header z-20 shrink-0">
+    <div v-if="slide && !mobile" class="editor-header z-20 shrink-0">
       <div
         v-if="slide"
         class="toolbar w-[100%] px-3 py-1 min-h-[44px] bg-[#f1f3f6] dark:bg-[#222938] flex items-center justify-between gap-1"
@@ -52,9 +211,6 @@
           <div
             class="slide-name flex items-center gap-1 top-1 text-gray-700 dark:text-[#d5dae3] shrink-0"
           >
-            <!-- Hidden on mobile: the editor is a full-screen sheet there and
-                 its header already carries the slide name, so repeating it here
-                 only squeezes the controls that have nowhere else to go. -->
             <h4 class="font-medium text-nowrap hidden md:block">
               {{ useShortSlideName(slide, { longer: true }) }}
             </h4>
@@ -287,88 +443,7 @@
 
                     <template #panel>
                       <div class="h-full w-full bg-[#f1f3f6] dark:bg-[#131724]">
-                        <GotoScripture
-                          v-if="tab.key === 'scripture'"
-                          :verse="verse"
-                          :version="selectedBibleVersion"
-                          @goto-verse="onScriptureGoto"
-                          @close="activePanel = null"
-                          @resize="scripturePopoverSize = $event"
-                        />
-                        <SlideBackgroundPanel
-                          v-else-if="tab.key === 'background'"
-                          :slide="slide"
-                          show-transparency
-                          @select="onSelectBackground"
-                          @update:transparent-background="onUpdateTransparentBackground"
-                          @loading-change="onBgPanelLoading"
-                          @upload-files="onPanelUploadFiles"
-                          @resize="backgroundPopoverSize = $event"
-                          @close="activePanel = null"
-                        />
-                        <InterludeBackgroundPanel
-                          v-else-if="tab.key === 'interlude'"
-                          :slide="slide"
-                          @select="onSelectInterludeVariant"
-                          @save-texts="onSaveInterludeTexts"
-                          @save-style="patchInterlude"
-                          @resize="interludePopoverSize = $event"
-                          @close="activePanel = null"
-                        />
-                        <div
-                          v-else-if="tab.key === 'pair' && slidePair"
-                          class="h-full flex flex-col"
-                        >
-                          <div
-                            class="shrink-0 px-3 pt-3"
-                            :style="{ height: `${PAIR_TABS_HEIGHT}px` }"
-                          >
-                            <UTabs v-model="pairSection" :items="pairSections" />
-                          </div>
-                          <div
-                            v-if="pairSection === 0"
-                            class="flex-1 min-h-0 overflow-y-auto px-3 pb-3 pt-5"
-                          >
-                            <div
-                              :ref="(el: any) => (pairPanelContent = el ?? null)"
-                            >
-                              <SlidePairPanel :pair-id="slidePair.id" />
-                            </div>
-                          </div>
-                          <!-- The pair's own backdrop. Writes to the pair only;
-                               the Background tab still edits this slide's. -->
-                          <SlideBackgroundPanel
-                            v-else
-                            class="flex-1 min-h-0 mt-4"
-                            :slide="pairBackgroundSlide"
-                            @select="onSelectPairBackground"
-                            @upload-files="onPairBackgroundUpload"
-                            @resize="pairBackgroundPopoverSize = $event"
-                            @close="activePanel = null"
-                          />
-                        </div>
-                        <div
-                          v-else-if="tab.key === 'camera'"
-                          class="h-full overflow-y-auto p-3"
-                        >
-                          <CameraForm
-                            :ref="(el: any) => (cameraPanelContent = el?.$el ?? null)"
-                            :model-value="cameraInput"
-                            @update:model-value="patchCamera"
-                          />
-                        </div>
-                        <SlideTransitionPanel
-                          v-else-if="tab.key === 'transition'"
-                          :value="slide?.slideStyle?.transition"
-                          @select="onSelectTransition"
-                          @resize="transitionPopoverSize = $event"
-                        />
-                        <BibleThemeSelection
-                          v-else
-                          :value="slide?.slideStyle?.theme"
-                          @select="onSelectTheme"
-                          @resize="layoutPopoverSize = $event"
-                        />
+                        <ReuseEditorPanel :panel-key="tab.key" />
                       </div>
                     </template>
                   </CoWPopover>
@@ -429,41 +504,19 @@
         </template>
       </div>
 
-      <TipTapToolbar
-        v-if="slide?.type === slideTypes.text"
-        :editor="focusedEditor"
-        :slide-id="slide?.id"
-      />
-      <SlideContentToolbar
-        v-else-if="
-          slide &&
-          !isEmptySongSetlist &&
-          slide.type !== slideTypes.interlude
-        "
-        :slide="toolbarSlide!"
-        @update-camera="patchCamera({ ...cameraInput, ...$event })"
-        @update-style="onToolbarStyle($event)"
-        @update-song-lyrics="onUpdateSongLyrics($event)"
-        @update-font="onUpdateFont($event)"
-        @update-lines-per-slide="onUpdateSongLines($event)"
-        @update-media-seek-position="
-          onUpdateMediaSeekPosition({
-            ...slide.slideStyle,
-            mediaSeekPosition: 0,
-          })
-        "
-        @update-media-seek="onUpdateMediaSeek($event)"
-        @update-bg-fill-type="
-          onUpdateSlideStyle({
-            ...slide.slideStyle,
-            backgroundFillType: $event,
-          })
-        "
-      />
+      <ReuseEditorToolbar />
     </div>
 
     <!-- MAIN CONTENT — preview region (overlay panels layer on top) -->
-    <div class="body relative z-0 flex-1 min-h-0 overflow-hidden isolate">
+    <div
+      ref="previewBody"
+      class="body relative z-0 min-h-0 overflow-hidden isolate"
+      :class="mobile
+        ? ['mobile-editor-preview mx-auto rounded-2xl', { 'mobile-editor-preview--swipes': canSwipeSlide }]
+        : 'flex-1'"
+      v-on="mobile ? slideSwipe.handlers : {}"
+      @click="onMobilePreviewClick"
+    >
       <EmptyState
         v-if="!slide"
         icon="i-bx-slideshow"
@@ -552,7 +605,7 @@
           }"
         >
           <div
-            class="h-[100%] relative text-white bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
+            class="slide-preview-frame h-[100%] relative text-white bg-no-repeat transition-all rounded-b-2xl overflow-hidden"
             :class="{
               'template-canvas-frame': usesTemplateCanvas(slide),
               'bg-[#222938]': !backgroundPreviewSlide?.slideStyle?.transparentBackground,
@@ -675,7 +728,10 @@
                 :content-visible="true"
                 class="canvas-preview"
               />
+              <!-- On a phone the boxes can be grabbed only in the Text tab, so
+                   a thumb browsing verses never moves the words. -->
               <CanvasSlideEditor
+                v-if="!mobile || mobilePanel === 'text'"
                 :slide="slide"
                 @update-style="onUpdateSlideStyle($event)"
               />
@@ -694,13 +750,172 @@
       </template>
     </div>
 
-    <!-- REPORT AN ISSUE — faint until hovered so it never competes with the slide -->
-    <ReportIssueButton :slide="slide" class="absolute bottom-3 right-3 z-30" />
+    <template v-if="mobile && slide">
+      <div v-if="mobilePanel" class="mobile-panel-in flex min-h-0 flex-1 flex-col gap-4 px-4 pt-5">
+        <div
+          v-if="mobilePanel === 'scripture'"
+          class="flex shrink-0 items-center gap-2"
+        >
+          <BibleVerseSwitch
+            v-model="verse"
+            :slide="slide"
+            inline
+            @goto-verse="onScriptureGoto(verse)"
+            @take-live="$emit('take-live')"
+            @predict="predictVerseInput($event as HTMLInputElement)"
+          />
+        </div>
+        <BibleAutoComplete
+          v-if="mobilePanel === 'scripture' && !verse?.includes(':')"
+          class="mobile-editor-books"
+          :verse="verse"
+          @goto-book="predictVerseInput(undefined, $event)"
+          @book-options="searchedBibleBookOptions = $event"
+        />
+        <CowMobileEditorTabs
+          v-if="mobilePanel !== 'scripture' && mobileEditorTabs.length > 1"
+          label="Slide editing tools"
+          :items="mobileEditorTabs"
+          :model-value="mobileEditorTabs.findIndex(tab => tab.key === mobilePanel)"
+          @update:model-value="selectMobilePanel(mobileEditorTabs[$event]?.key)"
+        />
+        <div
+          v-if="mobilePanel === 'background' && backgroundStatusLabel"
+          class="shrink-0 px-3 pb-1 text-xs text-gray-600 dark:text-gray-300"
+          role="status"
+        >
+          {{ backgroundStatusLabel }}
+        </div>
+        <div
+          :key="mobilePanel"
+          class="mobile-tab-in flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+          :style="{ '--tab-from': `${mobileTabDirection * 20}px` }"
+        >
+          <ReuseEditorToolbar v-if="mobilePanel === 'text'" section="text" />
+          <template v-else>
+            <ReuseEditorToolbar v-if="mobilePanel === 'camera'" section="camera" />
+            <ReuseEditorToolbar v-if="mobilePanel === 'background' && showMobileFill" section="background" />
+            <SlidePairVisibility v-if="mobilePanel === 'pair' && slidePair" :pair-id="slidePair.id" class="mobile-pair-visibility mb-3" />
+            <ReuseEditorPanel
+              v-if="mobilePanel !== 'background' || hasMobileBackground"
+              :panel-key="mobilePanel"
+              :key="mobilePanel"
+            />
+          </template>
+        </div>
+      </div>
+      <div v-else class="mobile-panel-in flex min-h-0 flex-1 flex-col gap-3 px-4 pt-5">
+        <div v-if="slide.type === slideTypes.bible" class="flex shrink-0 items-center gap-2">
+          <!-- Type a reference to jump to it, without opening anything first. -->
+          <BibleVerseSwitch
+            v-model="verse"
+            :slide="slide"
+            inline
+            @goto-verse="onScriptureGoto(verse)"
+            @take-live="$emit('take-live')"
+            @predict="predictVerseInput($event as HTMLInputElement)"
+          />
+          <BibleVersionSelect
+            compact
+            data-tour="bible-version"
+            :bible-version-inherited="selectedBibleVersion"
+            @change="onUpdateBibleVersion"
+          />
+        </div>
+        <!-- v-show, so it is already listening when the first letter lands. -->
+        <BibleAutoComplete
+          v-if="slide.type === slideTypes.bible"
+          v-show="!verse?.includes(':')"
+          class="mobile-editor-books"
+          :verse="verse"
+          @goto-book="predictVerseInput(undefined, $event)"
+          @book-options="searchedBibleBookOptions = $event"
+        />
+        <div
+          v-if="slide.type === slideTypes.songSetlist || chorusVerse"
+          class="mobile-song-actions flex shrink-0 flex-wrap items-center gap-2"
+        >
+          <CowMobileEditorTabs
+            v-if="slide.type === slideTypes.songSetlist && !isEmptySongSetlist"
+            label="Setlist navigation"
+            class="flex-[1_0_150px]"
+            :items="[{ label: 'Verses' }, { label: 'Songs' }]"
+            :model-value="showSetlistSongs ? 1 : 0"
+            @update:model-value="showSetlistSongs = $event === 1"
+          />
+          <CowButton
+            v-if="slide.type === slideTypes.songSetlist && (showSetlistSongs || isEmptySongSetlist)"
+            variant="secondary"
+            size="sm"
+            class="min-h-11 !gap-1 !px-4 !text-sm"
+            @click="$emit('add-setlist-song')"
+          >
+            <UIcon name="i-tabler-plus" class="size-4" aria-hidden="true" />
+            Add song
+          </CowButton>
+          <CowButton
+            v-if="chorusVerse"
+            variant="secondary"
+            size="sm"
+            class="min-h-11 !px-4 !text-sm"
+            @click="selectMobileVerse(chorusVerse)"
+          >
+            Chorus
+          </CowButton>
+        </div>
+        <PreviewVerses
+          v-if="hasMobileVerses"
+          :key="showSetlistSongs ? 'songs' : 'verses'"
+          inline
+          class="min-h-0 flex-1"
+          :slide="slide"
+          :verse="slide.title || ''"
+          :on-screen="mobileOnScreen"
+          :section="showSetlistSongs ? 'songs' : 'verses'"
+          @goto-verse="selectMobileVerse"
+          @goto-song="selectMobileSong"
+          @remove-song="removeSetlistSong"
+          @reorder-songs="reorderSetlistSongs"
+        />
+        <PreviewPages
+          v-else-if="slide.type === slideTypes.presentation"
+          inline
+          class="min-h-0 flex-1"
+          :slide="slide"
+          @goto-page="handleGotoPage"
+        />
+        <div v-else-if="showMobilePlayback" class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+          <div class="mt-auto"><ReuseEditorToolbar section="playback" /></div>
+        </div>
+      </div>
+      <button
+        v-if="transcribing"
+        type="button"
+        class="mx-4 flex min-h-11 shrink-0 items-center gap-2 self-start rounded-full px-3 text-xs font-semibold text-red-300 hover:bg-[#222938]"
+        @click="$emit('open-transcript')"
+      >
+        <span class="size-2 rounded-full bg-red-500" aria-hidden="true" />
+        Transcribing
+      </button>
+      <CowMobileEditorFooter
+        :navigation="mobileNavigation"
+        :previous-disabled="!canStepSlide(-1)"
+        :next-disabled="!canStepSlide(1)"
+        :live-label="mobileLiveLabel"
+        :on-screen="mobileOnScreen"
+        :taking-live="takingLive"
+        :live-disabled="currentLocalTransfer?.status === 'pending' || currentLocalTransfer?.status === 'failed'"
+        @previous="stepSlide(-1)"
+        @next="stepSlide(1)"
+        @take-live="$emit('take-live')"
+      />
+    </template>
+    <ReportIssueButton v-else-if="!mobile" :slide="slide" class="absolute bottom-3 right-3 z-30" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { useOnline, useResizeObserver } from "@vueuse/core"
+import { createReusableTemplate, useOnline, useResizeObserver } from "@vueuse/core"
 import { remapChunkIndex, splitVerseByLines } from "~/composables/useHymn"
 import CoWPopover from "~/components/cow/CoWPopover.vue"
 import type { Editor } from "@tiptap/core"
@@ -746,14 +961,23 @@ import {
   safePlayMedia,
   safePostMessage,
 } from "~/utils/browserSafety"
-import { songOnSlide } from "~/utils/songTranslation"
+import { SECTION_LABEL, songOnSlide } from "~/utils/songTranslation"
+import { bundledChorusOpening } from "~/utils/scheduleTemplates"
 import { isSongNewer } from "~/utils/songVersion"
 import { pairBackgroundOf } from "~/utils/slidePairs"
 import { usesTemplateCanvas } from "~/utils/templates/apply"
 import { templateGapColor } from "~/utils/templates/gapFill"
+import { loadThemeArt, withSlideTheme } from "~/utils/templates/themes"
 import { stripInline, supportsTextBoxes } from "~/utils/textBoxes"
 import { useCanvasEditor } from "~/composables/useCanvasEditor"
-import type { SlideUpdateMeta } from "~/utils/undoHistory"
+import {
+  redoLastStep,
+  slideHistory,
+  undoLastStep,
+  type SlideUpdateMeta,
+} from "~/utils/undoHistory"
+import { haptic, verseDirection, type StepDirection } from "~/utils/motion"
+import { useSlideSwipe } from "~/composables/useSlideSwipe"
 import { cameraCaptureIsExclusive } from "~/composables/useCameraStream"
 import useCameraOnAir from "~/composables/useCameraOnAir"
 import useCameraShare from "~/composables/useCameraShare"
@@ -764,6 +988,10 @@ import {
 
 const props = defineProps<{
   slide?: Slide
+  mobile?: boolean
+  transcribing?: boolean
+  overlayOnScreen?: boolean
+  takingLive?: boolean
   editingBy?: {
     userId: string
     userName: string
@@ -892,6 +1120,9 @@ const emit = defineEmits([
   "update-bible-version",
   "update-lines-per-slide",
   "take-live",
+  "close",
+  "open-transcript",
+  "add-setlist-song",
   // Forwarded straight from SlideActionsMenu. Deliberately the same event names
   // SlideCard uses, so the parent can point both at one set of handlers.
   "duplicate",
@@ -928,8 +1159,15 @@ type PanelKey =
   | "camera"
   | "pair"
   | "transition"
+type MobilePanel = PanelKey | "text"
+const [DefineEditorPanel, ReuseEditorPanel] = createReusableTemplate<{ panelKey: PanelKey | "text" }>({ inheritAttrs: false })
+const [DefineEditorToolbar, ReuseEditorToolbar] = createReusableTemplate<{
+  section?: "text" | "playback" | "background" | "camera"
+}>({ inheritAttrs: false })
 type PopoverSize = { width: number; height: number }
 const activePanel = ref<PanelKey | null>(null)
+const mobilePanel = ref<MobilePanel | null>(null)
+const mobileTabDirection = ref<StepDirection>(0)
 const getInitialBackgroundPopoverSize = (): PopoverSize =>
   props.slide?.backgroundType === backgroundTypes.solid ||
   props.slide?.backgroundType === backgroundTypes.gradient
@@ -986,6 +1224,25 @@ const pairBackgroundSlide = computed(
       ...pairBackgroundOf(slidePair.value),
     }) as unknown as Slide
 )
+// New pairs start with the last background picked here. The settings modal is
+// closed, so its watcher won't save this: save it from here.
+const { saveSettingsLocally, debouncedSaveSettings } = useUserSettings()
+const rememberPairBackground = (chosen: {
+  background: string
+  backgroundType: string
+  backgroundImageKey: string | null
+  backgroundVideoKey: string | null
+}) => {
+  appStore.setDefaultSlideBackground(
+    chosen.backgroundType,
+    chosen.background,
+    chosen.backgroundVideoKey,
+    chosen.backgroundImageKey,
+    "pair"
+  )
+  saveSettingsLocally(appStore.currentState.settings)
+  debouncedSaveSettings()
+}
 const onSelectPairBackground = (
   backgroundType: string,
   data:
@@ -997,13 +1254,15 @@ const onSelectPairBackground = (
   if (!pair) return
   const isImage = typeof data !== "string" && "image" in data
   const isVideo = typeof data !== "string" && "video" in data
-  void updatePair(pair.id, {
+  const chosen = {
     background:
       typeof data === "string" ? data : isImage ? data.image : data.video,
     backgroundType,
     backgroundImageKey: isImage ? data.key ?? null : null,
     backgroundVideoKey: isVideo ? data.key ?? null : null,
-  })
+  }
+  void updatePair(pair.id, chosen)
+  rememberPairBackground(chosen)
   usePosthogCapture("SLIDE_PAIR_BACKGROUND_CHANGED", { backgroundType })
 }
 // A new upload is saved against a slide (its local copy and cloud upload are
@@ -1155,7 +1414,7 @@ const onToolbarStyle = (style: SlideStyle) => {
 provide(
   interludeModeKey,
   computed(() =>
-    previewHovered.value || activePanel.value === "interlude"
+    previewHovered.value || activePanel.value === "interlude" || mobilePanel.value === "interlude"
       ? "preview"
       : "static"
   )
@@ -1200,7 +1459,7 @@ const onSaveInterludeTexts = (
   texts: Pick<InterludeSlideData, "heading" | "subtitle" | "textBackground">
 ) => {
   patchInterlude(texts)
-  activePanel.value = null
+  closeEditorPanel()
 }
 
 // Toolbar tabs that toggle the overlay panels. Scripture/Layout are Bible-only;
@@ -1268,7 +1527,7 @@ const onPanelOpenChange = (key: PanelKey, open: boolean) => {
 // Navigate to a verse chosen in the Scripture picker, then close the panel.
 const onScriptureGoto = (title: string) => {
   emit("goto-verse", title, selectedBibleVersion.value)
-  activePanel.value = null
+  closeEditorPanel()
 }
 
 // Reflect background upload/loading on the toolbar if needed.
@@ -1433,6 +1692,131 @@ const isEmptySongSetlist = computed(
     props.slide?.type === slideTypes.songSetlist &&
     setlistData.value.songs.length === 0
 )
+const hasMobileVerses = computed(() =>
+  !!props.slide &&
+  [slideTypes.bible, slideTypes.song, slideTypes.songSetlist, slideTypes.hymn].includes(props.slide.type) &&
+  !isEmptySongSetlist.value
+)
+const showSetlistSongs = ref(false)
+const mobileNavigation = computed(() =>
+  props.slide?.type === slideTypes.presentation
+    ? "page"
+    : hasMobileVerses.value
+      ? "verse"
+      : undefined
+)
+const showMobileFill = computed(() => {
+  const data = props.slide?.data as ExtendedFileT | undefined
+  return props.slide?.type === slideTypes.media &&
+    data?.type !== "youtube" && data?.type !== "vimeo"
+})
+const showMobilePlayback = computed(() => {
+  const type = (props.slide?.data as ExtendedFileT | undefined)?.type
+  return props.slide?.type === slideTypes.countdown ||
+    (props.slide?.type === slideTypes.media &&
+      (type?.includes("video") || type?.includes("audio") || type === "youtube" || type === "vimeo"))
+})
+const mobileEditorTabs = computed(() => {
+  const tabs: { key: MobilePanel; label: string }[] = []
+  const type = props.slide?.type
+  if (!type) return tabs
+  if (!isEmptySongSetlist.value &&
+    type !== slideTypes.media && type !== slideTypes.presentation &&
+    type !== slideTypes.camera && type !== slideTypes.interlude) {
+    tabs.push({ key: "text", label: "Text" })
+  }
+  for (const tab of visibleTabs.value) {
+    if (tab.key === "scripture") continue
+    const label = tab.key === "pair" ? "Pair" : tab.key === "camera" ? "Camera" : tab.label
+    tabs.push({ key: tab.key, label })
+  }
+  if (showMobileFill.value && !tabs.some((tab) => tab.key === "background")) {
+    tabs.push({ key: "background", label: "Background" })
+  }
+  return tabs
+})
+const hasMobileBackground = computed(() => visibleTabs.value.some((tab) => tab.key === "background"))
+const mobileOnScreen = computed(() =>
+  props.slide?.slideMode !== "overlay" && appStore.isSlideLive(props.slide?.id)
+)
+const mobileLiveLabel = computed(() => {
+  if (props.slide?.slideMode === "overlay") {
+    return props.overlayOnScreen ? "Clear overlay" : "Show overlay"
+  }
+  if (mobileOnScreen.value) return "On screen"
+  return slidePair.value ? "Take pair live" : "Go live"
+})
+const closeEditorPanel = () => {
+  if (props.mobile) {
+    if (mobilePanel.value === "scripture") verse.value = props.slide?.title || ""
+    mobilePanel.value = null
+  } else {
+    activePanel.value = null
+  }
+}
+const selectMobilePanel = (panel?: MobilePanel) => {
+  if (!panel || mobilePanel.value === panel) return
+  if (mobilePanel.value === "scripture") closeEditorPanel()
+  // A tab's tools come in from the side the tab is on. Opening Edit has none.
+  const tabIndex = (key: MobilePanel | null) =>
+    mobileEditorTabs.value.findIndex((tab) => tab.key === key)
+  const from = tabIndex(mobilePanel.value)
+  mobileTabDirection.value =
+    from < 0 ? 0 : (Math.sign(tabIndex(panel) - from) as StepDirection)
+  mobilePanel.value = panel
+  usePosthogCapture("MOBILE_EDITOR_TAB_SELECTED", { tab: panel })
+}
+// Undo and redo for this slide's edits. A phone has no keys for them.
+const mobileHistory = computed(() => slideHistory(props.mobile ? props.slide?.id : undefined))
+const onMobileHistory = (action: "undo" | "redo") => {
+  // A focused text box keeps its own words, so it has to let go first.
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && focused.isContentEditable) focused.blur()
+  const step = action === "undo" ? undoLastStep : redoLastStep
+  if (!step(props.slide?.id)) return
+  usePosthogCapture("MOBILE_EDIT_UNDO_USED", { action, slideType: props.slide?.type })
+}
+
+const onMobilePreviewClick = (event: MouseEvent) => {
+  if (!props.mobile || slideSwipe.wasSwipe()) return
+  if (mobilePanel.value || props.slide?.type === slideTypes.text) return
+  if (!mobileEditorTabs.value.some((tab) => tab.key === "text")) return
+  const target = event.target
+  if (!(target instanceof Element) || target.closest("button, a, input, [contenteditable], .slide-box")) return
+  if (window.getSelection()?.toString()) return
+  selectMobilePanel("text")
+}
+const selectMobileVerse = (label: string) => {
+  haptic()
+  steppedDirection = 0
+  showSetlistSongs.value = false
+  usePosthogCapture("MOBILE_VERSE_SELECTED", { slideType: props.slide?.type })
+  emit("goto-verse", label, selectedBibleVersion.value)
+}
+const selectMobileSong = (index: number) => {
+  showSetlistSongs.value = false
+  void goToSetlistSong(index)
+}
+if (props.mobile) {
+  watch(() => props.slide?.id, () => {
+    closeEditorPanel()
+    showSetlistSongs.value = false
+  })
+}
+
+const chorusVerse = computed(() => {
+  if (!props.mobile || !hasMobileVerses.value) return ""
+  if (props.slide?.type === slideTypes.hymn) return props.slide.hasChorus ? "Chorus" : ""
+  const song = songOnSlide(props.slide)
+  if (!song) return ""
+  const bundledOpening = bundledChorusOpening(song.id)
+  const index = song.verses?.findIndex((chunk) => chunk.split(/\r?\n/).some((line) => {
+    const text = line.trim()
+    const section = text.match(SECTION_LABEL)?.[1]
+    return /^(chorus|refrain)$/i.test(section || "") || text === bundledOpening
+  })) ?? -1
+  return index >= 0 ? `Verse ${index + 1}` : ""
+})
 
 /**
  * Detect media that cannot be restored on this device. Every lookup goes
@@ -1538,7 +1922,7 @@ const chapterVerseCount = ref<number>(0)
 const fetchChapterVerseCount = async () => {
   if (props.slide?.type !== slideTypes.bible || !verse.value?.includes(":"))
     return
-  const chapter = await useScriptureChapter(verse.value)
+  const chapter = await useScriptureChapter(props.mobile ? props.slide.title : verse.value)
   chapterVerseCount.value = Array.isArray(chapter?.content)
     ? (chapter.content as any[]).length
     : 0
@@ -1561,11 +1945,11 @@ const resolveLastVerse = async (verseLabel: string): Promise<string> => {
 // Label arithmetic lives in ~/utils/verseNavigation so the stage display can
 // preview the same "next" this toolbar would navigate to.
 const nextVerse = computed(() =>
-  computeNextVerseLabel(props.slide, verse.value, chapterVerseCount.value)
+  computeNextVerseLabel(props.slide, props.mobile ? props.slide?.title || "" : verse.value, chapterVerseCount.value)
 )
 
 const previousVerse = computed(() =>
-  computePreviousVerseLabel(props.slide, verse.value)
+  computePreviousVerseLabel(props.slide, props.mobile ? props.slide?.title || "" : verse.value)
 )
 
 watch(
@@ -1787,11 +2171,15 @@ onUnmounted(() => {
 // own back-navigation but behind anything layered on top of the editor.
 useEscapeKey(
   () => {
+    if (mobilePanel.value) {
+      closeEditorPanel()
+      return true
+    }
     if (!activePanel.value) return false
     activePanel.value = null
     return true
   },
-  { priority: escapePriority.panel }
+  { priority: props.mobile ? escapePriority.modal + 1 : escapePriority.panel }
 )
 
 emitter.on("pause-inactive-slide-video", () => {
@@ -1813,6 +2201,72 @@ const handlePreviousVerse = async () => {
     const resolvedVerse = await resolveLastVerse(previousVerse.value)
     emit("goto-verse", resolvedVerse, selectedBibleVersion.value)
   }
+}
+
+// ── Moving through the slide on a phone ─────────────────────────────────────
+// The arrows and a swipe on the preview are the same step.
+const canStepSlide = (direction: 1 | -1) => {
+  if (mobileNavigation.value === "page") {
+    const page = (props.slide?.presentationPageIndex ?? 0) + direction
+    return page >= 0 && page < (props.slide?.presentationObjects?.length ?? 1)
+  }
+  if (mobileNavigation.value !== "verse") return false
+  const target = direction === 1 ? nextVerse.value : previousVerse.value
+  return !!target && target !== props.slide?.title
+}
+let steppedDirection: StepDirection = 0
+const stepSlide = (direction: 1 | -1) => {
+  steppedDirection = direction
+  if (mobileNavigation.value === "page") {
+    return direction === 1 ? handleNextPage() : handlePreviousPage()
+  }
+  void (direction === 1 ? handleNextVerse() : handlePreviousVerse())
+}
+
+const previewBody = ref<HTMLElement | null>(null)
+const canSwipeSlide = computed(() => !!props.mobile && !mobilePanel.value && !!mobileNavigation.value)
+const slideSwipe = useSlideSwipe({
+  // A presentation page is its picture; every other slide's words move over a
+  // background that stays put.
+  layer: () =>
+    previewBody.value?.querySelector<HTMLElement>(
+      mobileNavigation.value === "page"
+        ? ".slide-preview-frame"
+        : ".canvas-stage, .static-slide-editor-preview"
+    ),
+  enabled: () => canSwipeSlide.value,
+  canStep: canStepSlide,
+  step: (direction) => {
+    usePosthogCapture("MOBILE_SLIDE_SWIPED", {
+      slideType: props.slide?.type,
+      direction: direction === 1 ? "next" : "previous",
+    })
+    stepSlide(direction)
+  },
+})
+
+if (props.mobile) {
+  watch(
+    () => ({
+      id: props.slide?.id,
+      title: props.slide?.title || "",
+      page: props.slide?.presentationPageIndex ?? 0,
+      song: setlistData.value.activeSongIndex,
+      version: selectedBibleVersion.value,
+    }),
+    (now, before) => {
+      const direction =
+        steppedDirection ||
+        (Math.sign(now.page - before.page || now.song - before.song) as StepDirection) ||
+        verseDirection(before.title, now.title)
+      if (now.id === before.id &&
+        now.title === before.title && now.page === before.page &&
+        now.song === before.song && now.version === before.version) return
+      steppedDirection = 0
+      if (now.id === before.id && mobileNavigation.value) slideSwipe.arrive(direction)
+    },
+    { flush: "post" }
+  )
 }
 
 const goToSetlistSong = async (songIndex: number) => {
@@ -1884,6 +2338,35 @@ const onSelectBackground = (
     backgroundType,
   }
   emit("slide-update", tempSlide)
+}
+
+// A template slide in another colour theme. The pictures are fetched first, so
+// a live slide never goes blank, and only the last theme clicked is applied.
+let themePick = 0
+const onSelectTemplateTheme = async (themeId: string | null) => {
+  const slideId = props.slide?.id
+  const wanted = props.slide && withSlideTheme(props.slide, themeId)
+  if (!wanted) return
+  const pick = ++themePick
+  const loaded = await loadThemeArt(wanted)
+  if (pick !== themePick || props.slide?.id !== slideId) return
+  if (!loaded) {
+    useToast().add({
+      icon: "i-bx-wifi-off",
+      title: "Could not load that theme. Check your connection and try again.",
+    })
+    return
+  }
+  // From the slide as it is now: it may have been edited while loading.
+  const themed = withSlideTheme(props.slide!, themeId)
+  if (!themed) return
+  cancelPreview(themed.id)
+  emit("slide-update", themed)
+  usePosthogCapture("TEMPLATE_THEME_CHANGED", {
+    themeId: themeId ?? "default",
+    from: "editor",
+    slideType: themed.type,
+  })
 }
 
 const onUpdateTransparentBackground = (enabled: boolean) => {
@@ -2166,8 +2649,9 @@ watch(
     const song = await useSong(songId, slide.slideStyle?.linesPerSlide, {
       silent: true,
     })
-    // The operator may have moved to another slide while this was in flight
+    // The operator may have moved to another slide or song while this was in flight.
     if (!song || props.slide?.id !== slideId) return
+    if (activeItem && setlistData.value.songs[setlistData.value.activeSongIndex]?.id !== activeItem.id) return
     const onSlide = songOnSlide(props.slide)
     if (songContentKey(song) === songContentKey(onSlide)) return
     // The slide can hold an edit the copy found by id does not have yet: a
@@ -2339,13 +2823,15 @@ const predictVerseInput = (
     ) as HTMLInputElement
     if (typeof specificBook === "string") {
       verse.value = `${specificBook} 1:1`
+      // A phone has no Tab key to move on to the verse, so both numbers are
+      // selected there, ready to be typed over.
       setTimeout(() => {
         bibleVerseInput?.setSelectionRange(
           specificBook.length + 1,
-          specificBook.length + 2
+          props.mobile ? verse.value.length : specificBook.length + 2
         )
         bibleVerseInput?.focus()
-      }, 1000)
+      }, props.mobile ? 50 : 1000)
     } else if (verse.value.endsWith(" ")) {
       // DO nothing
     } else if (verse.value?.includes(":")) {
@@ -2383,6 +2869,117 @@ const predictVerseInput = (
   max-height: 0px;
   transition: 0.2s;
 }
+.mobile-editor :deep(.slide-pair-panel button),
+.mobile-editor :deep(.goto-scripture button) {
+  min-height: 44px;
+}
+.mobile-editor :deep(.goto-scripture .grid-cols-5) {
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+}
+.mobile-pair-visibility {
+  min-height: 48px;
+  justify-content: space-around;
+}
+.mobile-pair-visibility :deep(button) {
+  min-height: 44px;
+  min-width: 64px;
+  justify-content: center;
+}
+.mobile-editor-preview {
+  width: min(calc(100% - 1rem), 620px, 76dvh);
+  width: min(calc(100% - 1rem), 620px, 76cqh);
+  aspect-ratio: 16 / 9;
+  flex: none;
+}
+/* Up and down still scroll the page; sideways belongs to the swipe. */
+.mobile-editor-preview--swipes {
+  touch-action: pan-y;
+  cursor: grab;
+}
+/* A page follows the finger exactly, without easing towards it. */
+.mobile-editor-preview .slide-preview-frame {
+  transition-property: background-color;
+}
+.mobile-editor .mobile-editor-preview.mobile-editor-preview--swipes :deep(*) {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  cursor: inherit;
+}
+/* Every control gives a little under the finger. `scale` leaves alone any
+   transform a button already has. */
+.mobile-editor :deep(button:not(.cow-button):not(.mobile-verse-row)) {
+  transition: scale 0.16s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.16s ease,
+    background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.mobile-editor :deep(button:not(.cow-button):not(.mobile-verse-row):active:not(:disabled)) {
+  scale: 0.94;
+}
+/* These run once and leave no transform behind: the pickers inside open with
+   fixed positions, which a transformed parent would throw off. */
+.mobile-panel-in {
+  animation: mobile-panel-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.mobile-tab-in {
+  animation: mobile-tab-in 0.24s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes mobile-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes mobile-tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--tab-from, 0));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-panel-in,
+  .mobile-tab-in {
+    animation: none;
+  }
+  .mobile-editor :deep(button:not(.cow-button):not(.mobile-verse-row):active:not(:disabled)) {
+    scale: none;
+  }
+}
+/* A tap leaves a phone's button in its hover state, so it stayed lifted. */
+.mobile-editor :deep(.cow-button:hover:not(:disabled):not(:active)) {
+  transform: none;
+  box-shadow: var(--cb-inset), 0 var(--cb-ledge-h) 0 0 var(--cb-ledge),
+    0 var(--cb-shadow) var(--cb-glow);
+}
+/* Short phones: a smaller preview while editing leaves room for the tools. */
+@container (max-height: 700px) {
+  .mobile-editor:has(.editor-tabs) .mobile-editor-preview {
+    width: min(calc(100% - 1rem), 39cqh);
+  }
+}
+/* The "/" hint is for a keyboard, and it overflows a phone's text box. */
+.mobile-editor :deep(.ProseMirror p.is-editor-empty:first-child::before) {
+  content: "Tap to type";
+}
+.mobile-editor {
+  container-type: size;
+  background: #111722;
+  color: #d5dae3;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.mobile-editor-books :deep(button) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.mobile-editor-books {
+  position: static;
+  visibility: visible;
+  max-height: min(16rem, 30cqh);
+  flex-shrink: 0;
+}
+/* The keyboard hint above the books is hidden here, leaving an empty strip. */
+.mobile-editor-books > :deep(div:first-child) {
+  padding-block: 4px;
+}
 /* .books-preview {
   visibility: visible;
   max-height: 1400px;
@@ -2413,16 +3010,6 @@ const predictVerseInput = (
   transition: 0.2s;
 }
 
-/* ------------------------------------------------------------- MOBILE ---
-   The toolbar keeps the desktop structure on a phone: one row, the control
-   strip scrolling between the slide's actions menu and Go Live, and the content
-   pill floating over the preview at the same offset.
-
-   An earlier attempt wrapped the toolbar onto two rows and dropped the pill
-   into the flow below it. That produced three stacked strips of different
-   widths, each scrolled to its own offset, which read as three unrelated
-   toolbars rather than one. Hiding the slide name (the sheet header already
-   shows it) frees the room that wrapping was trying to find. */
 @media (max-width: 767px) {
   /* A strip wider than the screen should start at its first control. `mx-auto`
      centres the pill, which on an overflowing row means it opens scrolled to

@@ -42,6 +42,7 @@
         <OnboardingTour />
         <SatisfactionPromptModal v-if="!isGuest" ref="satisfactionPrompt" />
         <LazyGuestModeHost v-if="isGuest" />
+        <LazyInstallGuideModal v-if="installGuideOpen" />
         <LazyPillarPanel
           v-if="pillarEnabled"
           :open-source="pillarOpenSource"
@@ -172,11 +173,11 @@ const { getToken } = useAuthToken()
 const windowRefs = shallowRef<any[]>([])
 const db = useIndexedDB()
 const localMedia = useLocalMediaStorage()
-const { appInfo, fetchAppInfo } = useAppInfo()
+const { appInfo, fetchAppInfo, refreshAppInfoSoon } = useAppInfo()
 const { refreshLibrary } = useLibrary()
 const { fetchPlans } = useSubscriptionPlans()
 const { fetchUserSettings } = useUserSettings()
-const { hasAccessToFeature } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess, requireStreamingAccess, isStreamingPlusOnly } = useSubscription()
 // Invites a free church typed in at signup go out once it can invite.
 const { sendHeldInvitesIfAllowed } = useHeldInvites()
 watch(
@@ -206,6 +207,7 @@ let pendingStreamGoLive = false
 // Set when the operator chose "Live window only" in the pre-flight check.
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
+const { guideOpen: installGuideOpen } = useInstallApp()
 // The panel's code only downloads for churches the flag is on for.
 const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 // Set by the mobile route while Quick Actions is open, so it can have the whole
@@ -578,10 +580,19 @@ emitter.on("selected-schedule", (schedule: Schedule) => {
 
 emitter.on("go-live", async (options?: { stream?: boolean }) => {
   const { isTauri } = useTauri()
+  // Asked to stream without Teams Plus: the upgrade modal, and nothing opens.
+  if (options?.stream && !(await requireStreamingAccess())) return
   // "Go live and stream" in the Go Live menu streams this once; the settings
   // toggle streams on every Go Live.
   pendingStreamGoLive = options?.stream === true
   skipStreamThisGoLive = false
+
+  // A stream was asked for but the saved rule says no. Re-read it before
+  // anything below decides, in case an admin has since opened streaming up.
+  // Waits a moment at most, and only on this path.
+  if (isStreamRequested() && !hasAccessToFeature(DIRECT_STREAMING)) {
+    await refreshAppInfoSoon()
+  }
 
   // Check the connection and sound first, unless the operator turned that off.
   if (willStreamOnGoLive() && streamOutput.checkBeforeStreaming.value) {
@@ -619,6 +630,7 @@ emitter.on("go-live", async (options?: { stream?: boolean }) => {
   // One flow: once the live window is up, also start the online stream if the
   // operator asked for it and entered a key.
   await startYoutubeForLiveWindow()
+  tellStreamingNeedsPlus()
   pendingStreamGoLive = false
   skipStreamThisGoLive = false
 
@@ -1298,12 +1310,48 @@ async function startConfiguredNdiOutputs() {
 // and entered a key, start the broadcast once
 // the live window is open (it is captured by window ID; see useStreamOutput).
 function willStreamOnGoLive() {
+  return isStreamRequested() && hasAccessToFeature(DIRECT_STREAMING)
+}
+
+/** Whether this Go Live should stream, before asking if the plan allows it. */
+function isStreamRequested() {
   return (
     useTauri().isTauri &&
     !skipStreamThisGoLive &&
     (pendingStreamGoLive || streamOutput.streamOnGoLive.value) &&
     streamOutput.hasStreamKey.value
   )
+}
+
+// "Stream when I go live" is still on from before streaming moved to Teams
+// Plus. The live window opens as always, mid-service or not; this only says why
+// nothing is being streamed, once per session.
+let toldStreamingNeedsPlus = false
+function tellStreamingNeedsPlus() {
+  if (
+    toldStreamingNeedsPlus ||
+    !useTauri().isTauri ||
+    !streamOutput.streamOnGoLive.value ||
+    !streamOutput.hasStreamKey.value ||
+    hasAccessToFeature(DIRECT_STREAMING)
+  )
+    return
+  toldStreamingNeedsPlus = true
+  useToast().add({
+    title: "Live window opened, without the stream",
+    description: isStreamingPlusOnly.value
+      ? "Streaming straight from the app is part of Teams Plus. You can still stream with OBS or vMix using your livestream link."
+      : "Streaming straight from the app is part of Teams. Upgrade to stream without other software.",
+    icon: "i-bxs-award",
+    color: "amber",
+    timeout: 12000,
+    actions: [
+      {
+        label: isStreamingPlusOnly.value ? "See Teams Plus" : "See Teams",
+        click: () => requireFeatureAccess(DIRECT_STREAMING),
+      },
+    ],
+  })
 }
 
 async function startYoutubeForLiveWindow() {
@@ -1313,12 +1361,19 @@ async function startYoutubeForLiveWindow() {
     skipStreamThisGoLive &&
     streamOutput.recordLocally.value &&
     useTauri().isTauri
-  if (!willStreamOnGoLive() && !recordOnly) return
+  const streaming = willStreamOnGoLive()
+  if (!streaming && !recordOnly) return
   const generation = liveGeneration
   // Let the freshly opened live window finish its full-screen transition
-  // before capturing it, so the capture picks up its final shape.
-  await new Promise((resolve) => setTimeout(resolve, 2000))
+  // before capturing it, so the capture picks up its final shape. The stream
+  // rule is re-read meanwhile, so a switch flipped since this window opened
+  // is seen without slowing Go Live.
+  await Promise.all([
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+    streaming ? refreshAppInfoSoon() : null,
+  ])
   if (generation !== liveGeneration || !windowRefs.value.length) return
+  if (!recordOnly && !willStreamOnGoLive()) return
   const status = await streamOutput.start({ recordOnly })
   if (status.phase === "error" && streamOutput.needsPicker.value) {
     offerStreamWindowPicker(status.error)

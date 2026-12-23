@@ -1,5 +1,5 @@
 <template>
-  <div class="select-menu-ctn w-[100px] shrink-0">
+  <div class="select-menu-ctn shrink-0" :class="compact ? 'flex items-center gap-2' : 'w-[100px]'">
     <!-- The select only runs its search function when the query changes, so
          re-key it when the list of downloaded versions changes -->
     <CowSelectMenu
@@ -8,7 +8,10 @@
       :searchable="(q: string) => searchBibleVersionIds(bibleVersionSelectOptions, q)"
       searchable-placeholder="Search name or abbreviation"
       :popper="{ strategy: 'fixed' }"
-      select-class="h-[34px] w-full min-w-0 overflow-hidden bg-white dark:bg-[#171d2b] border-0 shadow-none outline-none rounded-full font-semibold text-gray-900 dark:text-white text-left pl-3 justify-between"
+      :select-class="compact
+        ? 'min-h-11 justify-center gap-1 rounded-full border-0 bg-[#7e22ce] px-3 text-sm font-semibold text-white shadow-none'
+        : 'h-[34px] w-full min-w-0 overflow-hidden bg-white dark:bg-[#171d2b] border-0 shadow-none outline-none rounded-full font-semibold text-gray-900 dark:text-white text-left pl-3 justify-between'"
+      :aria-label="compact ? 'Bible version' : undefined"
       size="xs"
       :options="bibleVersionSelectOptions"
       :model-value="bibleVersion"
@@ -42,11 +45,11 @@
       "
     >
       <template #trailing>
-        <div class="w-px h-4 bg-gray-200 dark:bg-white/10"></div>
+        <div v-if="!compact" class="w-px h-4 bg-gray-200 dark:bg-white/10"></div>
         <IconWrapper
           name="i-bx-chevron-down"
-          size="5"
-          class="text-gray-500 dark:text-[#a7afbd]"
+          :size="compact ? '4' : '5'"
+          :class="compact ? 'text-white' : 'text-gray-500 dark:text-[#a7afbd]'"
         />
       </template>
       <template #label>
@@ -65,6 +68,14 @@
         </span>
       </template>
     </CowSelectMenu>
+    <button
+      v-if="compact && alternateVersion"
+      type="button"
+      class="min-h-11 rounded-full bg-[#222938] px-4 text-sm font-semibold text-[#d5dae3] hover:bg-[#2b3242]"
+      @click="bibleVersion = alternateVersion"
+    >
+      {{ alternateVersion }}
+    </button>
   </div>
 </template>
 
@@ -75,6 +86,7 @@ import { appWideActions } from "~/utils/constants"
 const appStore = useAppStore()
 const { currentState } = storeToRefs(appStore)
 const props = defineProps({
+  compact: Boolean,
   bibleVersionInherited: {
     type: String,
     default: "",
@@ -92,6 +104,13 @@ const {
   populateBibleVersionOptions,
   searchBibleVersionIds,
 } = useBibleVersionManager()
+
+const alternateVersion = computed(() => {
+  const downloaded = bibleVersionSelectOptions.value
+  return ["KJV", "WEB", ...downloaded].find((id) =>
+    id !== bibleVersion.value && id !== "+ More Versions" && downloaded.includes(id)
+  )
+})
 
 // Display the full version name with its abbreviation, e.g. "King James Version (KJV)".
 // Falls back to the raw id when no matching name is known.

@@ -198,7 +198,6 @@ export const useDesktopSignin = () => {
     usePosthogCapture("LOGIN_SUCCESSFUL", {
       method: "desktop_browser",
       userId: user?._id,
-      email: user?.email,
       emailVerified: user?.emailVerified,
     })
 

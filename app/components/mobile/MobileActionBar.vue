@@ -1,10 +1,4 @@
 <template>
-  <!-- A floating bar in the Google Chat style: a compact icon-only pill for
-       where you are, and a separate round-cornered button for the one thing you
-       do most (add). Both sit over the page, lifted off the screen edges by a
-       margin and a soft shadow; the page runs underneath (see
-       `--mobile-bar-space` on the mobile route). The wrapper lets taps through
-       the gap between them. Labels stay in the markup for screen readers. -->
   <div class="mobile-bar pointer-events-none absolute inset-x-4 z-40 flex items-center justify-center gap-2">
     <nav
       class="pointer-events-auto flex h-[var(--mobile-bar-height)] items-center gap-2 rounded-full border border-gray-200 bg-white px-1.5 shadow-lg shadow-gray-900/10 dark:border-gray-800 dark:bg-[#171d2b] dark:shadow-black/40"
@@ -79,8 +73,6 @@ const openPillar = () => useGlobalEmit(appWideActions.openPillar, "mobile-bar")
   bottom: var(--mobile-bar-bottom);
 }
 
-/* Icon-only, 48px-tall targets, 8px apart. The tab you are on is the one with a filled,
-   rounded highlight behind its icon. */
 .bar-action {
   @apply grid h-12 w-14 place-items-center rounded-full text-gray-700 active:bg-gray-100 dark:text-gray-300 dark:active:bg-gray-800;
 }

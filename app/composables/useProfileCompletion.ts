@@ -10,8 +10,7 @@ export type ProfileField = {
  * How much of the extended profile this person has answered. Personal fields
  * count for everyone. Church fields count only for admins, because members
  * can't save them and so must never be left with a dot they can't clear.
- * "Prefer not to say" is an answer. The phone number is asked for but not
- * counted: some people will never share it.
+ * "Prefer not to say" is an answer. The phone number counts for everyone too.
  */
 export default function useProfileCompletion() {
   const authStore = useAuthStore()
@@ -23,6 +22,7 @@ export default function useProfileCompletion() {
 
     const list: ProfileField[] = [
       { key: "roleInChurch", scope: "personal", done: !!user.roleInChurch },
+      { key: "phone", scope: "personal", done: !!user.phone },
     ]
 
     const isAdmin = ["admin", "superadmin"].includes(user.role)

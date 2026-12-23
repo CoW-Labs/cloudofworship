@@ -46,7 +46,7 @@
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
       :style="verseTransitionStyleVar"
-      v-html="getSlideContentHtml(slide?.contents?.[0])"
+      v-html="slotHtml(0)"
     ></div>
     <div
       v-if="contentVisible"
@@ -58,7 +58,7 @@
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
       :style="verseTransitionStyleVar"
-      v-html="getSlideContentHtml(slide?.contents?.[1])"
+      v-html="slotHtml(1)"
     ></div>
   </div>
 
@@ -78,7 +78,7 @@
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
       :style="[verseTransitionStyleVar, autoFitStyle]"
-      v-html="getSlideContentHtml(slide?.contents?.[1])"
+      v-html="slotHtml(1)"
     ></div>
   </div>
 
@@ -93,7 +93,7 @@
       class="content"
       :class="[verseTransitionClass]"
       :style="verseTransitionStyleVar"
-      v-html="getSlideContentHtml(slide?.contents?.[0])"
+      v-html="slotHtml(0)"
     ></div>
     <div
       v-if="contentVisible"
@@ -101,7 +101,7 @@
       class="content"
       :class="[verseTransitionClass]"
       :style="verseTransitionStyleVar"
-      v-html="getSlideContentHtml(slide?.contents?.[1])"
+      v-html="slotHtml(1)"
     ></div>
   </div>
 
@@ -135,7 +135,7 @@
         class="content bible-label"
         :class="[verseTransitionClass, bibleThemeClasses.label]"
         :style="verseTransitionStyleVar"
-        v-html="getSlideContentHtml(slide?.contents?.[1])"
+        v-html="slotHtml(1)"
       ></div>
       <div
         v-if="contentVisible"
@@ -148,7 +148,7 @@
           bibleThemeClasses.content,
         ]"
         :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="getSlideContentHtml(slide?.contents?.[0])"
+        v-html="slotHtml(0)"
       ></div>
     </template>
 
@@ -160,7 +160,7 @@
         class="content bible-label writing-mode-vertical rotate-180"
         :class="[verseTransitionClass, bibleThemeClasses.label]"
         :style="verseTransitionStyleVar"
-        v-html="getSlideContentHtml(slide?.contents?.[1])"
+        v-html="slotHtml(1)"
       ></div>
       <div
         v-if="contentVisible"
@@ -173,7 +173,7 @@
           bibleThemeClasses.content,
         ]"
         :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="getSlideContentHtml(slide?.contents?.[0])"
+        v-html="slotHtml(0)"
       ></div>
     </template>
 
@@ -185,7 +185,7 @@
         class="content bible-label writing-mode-vertical"
         :class="[verseTransitionClass, bibleThemeClasses.label]"
         :style="verseTransitionStyleVar"
-        v-html="getSlideContentHtml(slide?.contents?.[1])"
+        v-html="slotHtml(1)"
       ></div>
       <div
         v-if="contentVisible"
@@ -198,7 +198,7 @@
           bibleThemeClasses.content,
         ]"
         :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="getSlideContentHtml(slide?.contents?.[0])"
+        v-html="slotHtml(0)"
       ></div>
     </template>
 
@@ -221,7 +221,7 @@
           bibleThemeClasses.content,
         ]"
         :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="getSlideContentHtml(slide?.contents?.[0])"
+        v-html="slotHtml(0)"
       ></div>
       <div
         v-if="contentVisible"
@@ -229,7 +229,7 @@
         class="content bible-label"
         :class="[verseTransitionClass, bibleThemeClasses.label]"
         :style="verseTransitionStyleVar"
-        v-html="getSlideContentHtml(slide?.contents?.[1])"
+        v-html="slotHtml(1)"
       ></div>
     </template>
 
@@ -246,7 +246,7 @@
           bibleThemeClasses.content,
         ]"
         :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="getSlideContentHtml(slide?.contents?.[0])"
+        v-html="slotHtml(0)"
       ></div>
       <div
         v-if="contentVisible"
@@ -254,7 +254,7 @@
         class="content bible-label"
         :class="[verseTransitionClass, bibleThemeClasses.label]"
         :style="verseTransitionStyleVar"
-        v-html="getSlideContentHtml(slide?.contents?.[1])"
+        v-html="slotHtml(1)"
       ></div>
     </template>
   </div>
@@ -270,12 +270,12 @@
     <div
       v-if="hasCountdownTitle"
       class="content jost countdown-title"
-      v-html="getSlideContentHtml(slide?.contents?.[1])"
+      v-html="slotHtml(1)"
     ></div>
     <div
       class="content countdown-time"
       :class="[useURLFriendlyString(slide?.slideStyle?.font || 'Inter')]"
-      v-html="getSlideContentHtml(slide?.contents?.[2])"
+      v-html="slotHtml(2)"
     ></div>
   </div>
 
@@ -316,9 +316,11 @@ import {
   songOnSlide,
   withSongTranslation,
 } from "~/utils/songTranslation"
-import type { Countdown, Slide, TextBox, TimeSlideData } from "~/types"
+import type { Countdown, Slide, TextAnnotation, TextBox, TimeSlideData } from "~/types"
 import { timeSlideLabelHtml } from "~/utils/slideContentHtml"
 import { boxFrameStyle, boxStyleClasses, htmlToText, lyricsSlot, textBoxesOf } from "~/utils/textBoxes"
+import { newAnnotations, withAnnotations, type AnnotationSweep } from "~/utils/annotations"
+import { withVerseNumbers } from "~/utils/verseNumbers"
 import useTheme, { type BibleTheme } from "~/composables/useTheme"
 import {
   cancelLayoutJob,
@@ -435,12 +437,12 @@ const boxContentKey = (box: TextBox) =>
 // The clock's own box reads the shared minute clock, so it costs no timer of
 // its own (a countdown's box reads its ticking contents the same way).
 const boxHtml = (box: TextBox) => {
-  if (box.source === "custom") return box.html ?? ""
+  if (box.source === "custom") return withAnnotations(box.html ?? "", props.slide?.slideStyle?.annotations, box.id, sweep.value)
   if (props.slide?.layout === slideLayoutTypes.time) {
     if (box.source === 1) return clockLabelHtml.value
     if (box.source === 2) return formattedTime.value
   }
-  return getSlideContentHtml(props.slide?.contents?.[box.source], box.linesBackground)
+  return slotHtml(box.source, box.linesBackground)
 }
 
 const lineBackgroundSelector =
@@ -454,12 +456,19 @@ const translationLookup = computed(() => {
   return song && translation ? buildTranslationLookup(song, translation) : null
 })
 
+// A livestream viewer has no settings of the church's, so its page provides the
+// operator's choice. Everywhere else the setting is read directly.
+const providedVerseNumbers = inject<Ref<boolean> | null>("bibleVerseNumbers", null)
+const showVerseNumbers = computed(
+  () => providedVerseNumbers?.value ?? currentState.value.settings.bibleVerseNumbers !== false
+)
+
 // `lines` is a box's own line-background choice; missing follows the slide.
 const getSlideContentHtml = (rawContent = "", lines?: boolean) => {
   const wantsLines = lines ?? props.slide?.slideStyle?.textLinesBackground
   const content = translationLookup.value
     ? withSongTranslation(rawContent, translationLookup.value)
-    : rawContent
+    : withVerseNumbers(rawContent, props.slide, showVerseNumbers.value)
   if (
     usesTipTapTextStyles.value ||
     !wantsLines ||
@@ -493,6 +502,63 @@ const getSlideContentHtml = (rawContent = "", lines?: boolean) => {
 
   return container.innerHTML
 }
+
+// New highlights sweep across their words on the live screen, which provides
+// this. Previews and thumbnails just show them. A slide without highlights
+// stops at the first check and sets no timer.
+const sweepsAnnotations = inject<Ref<boolean> | null>("sweepAnnotations", null)
+const sweep = shallowRef<AnnotationSweep | null>(null)
+const SWEEP_SECONDS = 0.6
+let sweptText = ""
+// The words last painted, whether or not they had highlights.
+let shownText = ""
+let onScreen: TextAnnotation[] = []
+let sweepTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => {
+    const marks = props.slide?.slideStyle?.annotations
+    return sweepsAnnotations?.value && (marks?.length || onScreen.length)
+      ? ([marks ?? [], `${props.slide.id}|${props.slide.contents?.join("|")}`] as const)
+      : null
+  },
+  (now, before) => {
+    if (!now) return
+    const [marks, text] = now
+    if (before?.[0] === marks && sweptText === text) return
+    // Highlights that come with a slide or verse wait for its words to arrive.
+    // The first one added to words already up does not.
+    const arriving = shownText !== text
+    const fresh = newAnnotations(sweptText === text ? onScreen : [], marks)
+    sweptText = text
+    onScreen = marks
+    clearTimeout(sweepTimer)
+    if (!fresh.length) {
+      sweep.value = null
+      return
+    }
+    const delay = arriving ? 0.3 : 0
+    sweep.value = { marks: fresh, delay }
+    // Once drawn it is an ordinary highlight, so nothing replays it later.
+    sweepTimer = setTimeout(() => (sweep.value = null), (delay + SWEEP_SECONDS) * 1000 + 100)
+  },
+  { immediate: true }
+)
+const noteShown = () => {
+  if (sweepsAnnotations?.value)
+    shownText = `${props.slide?.id}|${props.slide?.contents?.join("|")}`
+}
+onMounted(noteShown)
+onUpdated(noteShown)
+onBeforeUnmount(() => clearTimeout(sweepTimer))
+
+// A content slot as drawn, with its highlighted words.
+const slotHtml = (slot: number, lines?: boolean) =>
+  withAnnotations(
+    getSlideContentHtml(props.slide?.contents?.[slot], lines),
+    props.slide?.slideStyle?.annotations,
+    String(slot),
+    sweep.value
+  )
 
 // Get the current theme for Bible slides
 const bibleTheme = computed<BibleTheme>(() => {

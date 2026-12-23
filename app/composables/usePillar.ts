@@ -1,6 +1,7 @@
 import type { Emitter } from "mitt"
 import { computed, markRaw, onScopeDispose, ref, type Ref } from "vue"
 import { useAppStore } from "~/store/app"
+import { appVersionHeaders } from "~/composables/useAppVersion"
 import {
   completeWhenSaved,
   describeFinish,
@@ -113,7 +114,8 @@ export const usePillar = (
   const busy = computed(() => streaming.value || applying.value)
   const notice = ref<string | null>(null)
   /** Pillar refused because the church's plan doesn't include it: the panel offers the upgrade. */
-  const needsUpgrade = ref(false)
+  // The plan that would lift the last refusal, or null when an upgrade wouldn't help.
+  const needsUpgrade = ref<PaidTier | null>(null)
   /**
    * A New chat the person has opened but not written in yet. It exists only in the panel: the chat is created on the
    * server when the first message is sent, so New chat is instant and an unused one leaves nothing behind.
@@ -125,6 +127,7 @@ export const usePillar = (
   const headers = () => ({
     "Content-Type": "application/json",
     Authorization: `Bearer ${getToken()}`,
+    ...appVersionHeaders(),
     ...(config.public.NODE_ENV === "development" ? { "x-dev-token": config.public.DEV_TOKEN as string } : {}),
   })
   const url = (path: string) => `${config.public.BASE_URL}/pillar${path}`
@@ -238,7 +241,7 @@ export const usePillar = (
       entries.value = body.entries
       ask.value = body.ask ?? null
       preview.value = null
-      needsUpgrade.value = false
+      needsUpgrade.value = null
       return true
     } catch {
       return false
@@ -293,7 +296,7 @@ export const usePillar = (
     ask.value = null
     preview.value = null
     notice.value = null
-    needsUpgrade.value = false
+    needsUpgrade.value = null
     return true
   }
 
@@ -350,13 +353,13 @@ export const usePillar = (
       if (request.signal.aborted) return false
       if (status !== 201 || typeof body?.chatId !== "string") {
         notice.value = body?.message ?? "Pillar isn't available right now."
-        needsUpgrade.value = body?.code === "PILLAR_UPGRADE"
+        needsUpgrade.value = body?.code === "PILLAR_UPGRADE" ? "teams" : null
         usePosthogCapture("PILLAR_START_FAILED", { reason: body?.code ?? `http_${status}` })
         return false
       }
       chatId.value = body.chatId
       blank.value = false
-      needsUpgrade.value = false
+      needsUpgrade.value = null
       if (!keepEntries) entries.value = []
       ask.value = null
       preview.value = null
@@ -380,6 +383,7 @@ export const usePillar = (
     const request = (streamRequest = new AbortController())
     streaming.value = true
     notice.value = null
+    needsUpgrade.value = null
     try {
       const response = await fetch(url(`/chats/${chatId.value}/messages`), {
         method: "POST",
@@ -391,6 +395,13 @@ export const usePillar = (
         const json = await response.json().catch(() => ({}))
         if (!request.signal.aborted) {
           notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
+          // Photos of notes are part of Teams Plus. The API decides, because
+          // churches invited to the beta keep them on Teams.
+          if (json?.code === "NOTES_UPGRADE") {
+            needsUpgrade.value = "teams_plus"
+            useGlobalEmit(appWideActions.showUpgradeModal, { feature: "pillar-notes", tier: "teams_plus" })
+            usePosthogCapture("TEAMS_FEATURE_BLOCKED", { feature: "pillar-notes", stage: "commit", requiredTier: "teams_plus" })
+          }
           usePosthogCapture("PILLAR_REPLY_FAILED", { reason: json?.code ?? `http_${response.status}` })
         }
         return null

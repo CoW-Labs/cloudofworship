@@ -253,6 +253,12 @@
       }
       if (mode === "dark" || mode === "light") {
         document.documentElement.setAttribute("data-boot-theme", mode)
+        // Match the phone's status bar to the theme saved in the app, not the
+        // phone's. Keep the colours in step with STATUS_BAR_COLORS.
+        var bars = document.querySelectorAll('meta[name="theme-color"]')
+        for (var i = 0; i < bars.length; i++) {
+          bars[i].setAttribute("content", mode === "dark" ? "#111722" : "#f3f4f6")
+        }
       }
     })()
   </script>

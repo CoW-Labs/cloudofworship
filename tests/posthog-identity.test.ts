@@ -53,6 +53,7 @@ describe("identifyPosthogUser", () => {
         church: "Grace",
         church_id: "church-1",
         subscription_plan: "teams",
+        plan: "teams",
         is_teams: true,
       })
     )

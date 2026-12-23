@@ -1,5 +1,5 @@
 import type { QuickAction } from "~/types"
-import { bibleBooks } from "~/utils/constants"
+import { bibleBookChapters, bibleBooks } from "~/utils/constants"
 
 /**
  * Pure matching rules for the Quick Actions search box. QuickActions owns the
@@ -120,6 +120,43 @@ export const resolveBibleBook = (query: string): number | null => {
     .map((name, index) => (name.startsWith(normalized) ? index + 1 : 0))
     .filter(Boolean)
   return prefixMatches.length === 1 ? prefixMatches[0]! : null
+}
+
+// A book, a chapter, and optionally a verse or range, however they're joined:
+// "matt28:19", "matt 28.19", "matt 28 v 19", "matthew chapter 28 verse 19 to 20".
+const LOOSE_REFERENCE =
+  /^(.*?[a-z])(?:[\s.]+(?:chapter|chap|ch)(?![a-z]))?\.?\s*(\d{1,3})(?:(?:\s*(?:[:.,]|(?:verses|verse|vs|v)\.?)\s*|\s+)([1-9]\d{0,2}))?(?:\s*(?:-|to\b)\s*([1-9]\d{0,2}))?$/i
+
+/**
+ * Rewrites the ways people type a Bible reference into the form the search
+ * reads ("matt 28:19-20"). Spacing and dashes are tidied in any query; the
+ * rest only when the words name a book, so song titles stay as typed.
+ */
+export const tidyReference = (query: string): string => {
+  const tidied = (query || "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/(\d) ?: ?(?=\d)/g, "$1:")
+    // Only after a chapter and a verse, so "john 3 - 16" is left alone.
+    .replace(/(\d+[: ]\d+) ?[-–—] ?(?=\d)/g, "$1-")
+
+  const [, book, first, second, last] =
+    tidied.trim().match(LOOSE_REFERENCE) || []
+  const bookIndex = book ? resolveBibleBook(book) : null
+  if (!bookIndex) return tidied
+
+  let chapter = first!
+  let verse = second
+  // Jude and the other one-chapter books: "jude 4" means verse 4.
+  if (!verse && bibleBookChapters[bookIndex - 1] === 1) {
+    chapter = "1"
+    verse = first
+  }
+  // A lone "john 3-16" could mean either 3:16 or a range.
+  if (!verse) return last ? tidied : `${book} ${chapter}`
+
+  // A backwards end is usually one still being typed ("19-2" of "19-20").
+  const range = last && Number(last) > Number(verse) ? `-${last}` : ""
+  return `${book} ${chapter}:${verse}${range}`
 }
 
 // ── Hymnal numbers ────────────────────────────────────────────────────────

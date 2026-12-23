@@ -8,7 +8,9 @@
       'min-h-[220px]': !embedded,
     }"
     :style="`--cow-transition-duration: ${
-      currentState.settings.animations ? transitionDuration : 0
+      currentState.settings.animations && pairTransition !== 'cut'
+        ? transitionDuration
+        : 0
     }s`"
   >
     <!-- Keep the viewport sized while a template face leaves the transition. -->
@@ -280,6 +282,7 @@
           <LazyTemplateMotion
             v-if="motionKind && motionKind !== 'reveal'"
             :kind="motionKind"
+            :background="displayedSlide?.background"
             :pulse="motionPulse.n"
             :pulse-at="motionPulse.at"
           />
@@ -484,6 +487,7 @@ import type {
   CameraSlideData,
   ExtendedFileT,
   Slide,
+  SlidePairTransition,
   SlideStyle,
   ExternalVideo,
 } from "~/types"
@@ -586,6 +590,8 @@ const props = withDefaults(
      * The slide's saved font size is untouched.
      */
     fitText?: boolean
+    /** Slide pairs only. The pair's transition, over the slide setting. */
+    pairTransition?: SlidePairTransition
     /** Slide pairs only. A soft shadow behind the words. */
     textShadow?: boolean
     /** Slide pairs only. Media and camera fill the region (cover), cropping. */
@@ -956,12 +962,18 @@ const opensCamera = computed(
 )
 const interludeExit = ref<InterludeExitSignal | null>(null)
 provide(interludeExitKey, interludeExit)
+// New highlights sweep in on the live screen only, and not in Lite mode.
+provide(
+  "sweepAnnotations",
+  computed(() => props.fullScreen && !performanceSettings.value.reduceEffects)
+)
 let slideChangeToken = 0
 
 // The global transition style applies to every slide (a slide's own
 // `slideStyle.transition` is ignored for now). Both enter and leave use the new
 // name; every type leaves the same way (a plain fade).
 const transitionType = computed(() => {
+  if (props.pairTransition === "fade") return transitionTypes.fade
   const global = currentState.value.settings.transitionType
   return isTransitionType(global) ? global : transitionTypes.fade
 })
@@ -969,7 +981,9 @@ const transitionName = computed(() => `cow-slide-${transitionType.value}`)
 // Explicit timing, so Vue does not read getComputedStyle on every slide change
 // to find out how long the CSS transition runs.
 const transitionTiming = computed(() => {
-  if (!currentState.value.settings.animations) return 0
+  if (!currentState.value.settings.animations || props.pairTransition === "cut") {
+    return 0
+  }
   const ms = Math.round(transitionDuration.value * 1000)
   return transitionType.value === transitionTypes.cascade
     ? { enter: ms + CASCADE_STAGGER_SECONDS * 1000, leave: ms }

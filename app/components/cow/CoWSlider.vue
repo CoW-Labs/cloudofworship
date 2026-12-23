@@ -1,7 +1,10 @@
 <template>
   <div
     class="cow-slider"
-    :class="[$attrs.class, { 'is-disabled': disabled }]"
+    :class="[
+      $attrs.class,
+      { 'is-disabled': disabled, 'is-centered': centered, 'is-left': centered && progress < 50 },
+    ]"
     :style="[$attrs.style as any, `--cow-slider-progress: ${progress}`]"
   >
     <div class="cow-slider__fill" />
@@ -31,12 +34,15 @@ const props = withDefaults(
     max?: number
     step?: number
     disabled?: boolean
+    /** Fills from the middle out, for a range with zero at its centre. */
+    centered?: boolean
   }>(),
   {
     modelValue: 0,
     min: 0,
     max: 100,
     disabled: false,
+    centered: false,
   }
 )
 
@@ -145,6 +151,25 @@ onBeforeUnmount(() => {
   /* a short ease fills the gaps between input events, so it glides */
   transition: width 90ms ease-out;
   pointer-events: none;
+}
+
+/* From the middle to the handle, whichever side it is on. */
+.cow-slider.is-centered .cow-slider__fill {
+  --cow-slider-from: min(var(--cow-slider-progress), 50);
+  --cow-slider-to: max(var(--cow-slider-progress), 50);
+
+  left: calc((100% - var(--cow-slider-size)) * var(--cow-slider-from) / 100);
+  width: calc(
+    var(--cow-slider-size) + (100% - var(--cow-slider-size)) *
+      (var(--cow-slider-to) - var(--cow-slider-from)) / 100
+  );
+  transition:
+    left 90ms ease-out,
+    width 90ms ease-out;
+}
+
+.cow-slider.is-left .cow-slider__fill {
+  transform: scaleX(-1);
 }
 
 .cow-slider__thumb {

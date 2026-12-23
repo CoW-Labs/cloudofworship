@@ -131,8 +131,6 @@ const { isTauri } = useTauri()
 const { checkRedirectResult } = useTauriGoogleAuth()
 // Desktop signs in with Google through the browser.
 const desktopSignin = useDesktopSignin()
-const route = useRoute()
-useGuestEntryToast("login", () => !desktopSignin.pending.value && route.query.from !== "guest")
 // console.log(runtimeConfig.public.BASE_URL, isDevEnvironment)
 
 const toast = useToast()
@@ -156,7 +154,6 @@ const login = async (event?: Event) => {
   try {
     usePosthogCapture("LOGIN_ATTEMPTED", {
       method: "email_password",
-      email: email.value,
     })
 
     const { data, error } = await useAPIFetch<LoginResponseT>("/auth/login", {
@@ -178,7 +175,6 @@ const login = async (event?: Event) => {
 
       usePosthogCapture("LOGIN_FAILED", {
         method: "email_password",
-        email: email.value,
         error: reason || error.value?.message,
         status: error.value?.status || error.value?.statusCode,
       })
@@ -195,7 +191,6 @@ const login = async (event?: Event) => {
         // If account is no longer accessible and user is not verified
         usePosthogCapture("LOGIN_FAILED", {
           method: "email_password",
-          email: email.value,
           error: "Email not verified",
         })
 
@@ -213,7 +208,6 @@ const login = async (event?: Event) => {
         usePosthogCapture("LOGIN_SUCCESSFUL", {
           method: "email_password",
           userId: data.value?.data?.user?._id,
-          email: email.value,
           emailVerified: data.value?.data?.user?.emailVerified,
         })
 
@@ -272,7 +266,6 @@ const handleGoogleSignIn = async (redirectResult?: UserCredential) => {
     if (error.value) {
       usePosthogCapture("LOGIN_FAILED", {
         method: "google",
-        email: user?.email,
         error: error.value?.data?.message,
       })
 
@@ -288,7 +281,6 @@ const handleGoogleSignIn = async (redirectResult?: UserCredential) => {
       usePosthogCapture("LOGIN_SUCCESSFUL", {
         method: "google",
         userId: data.value?.data?.user?._id,
-        email: user?.email,
         emailVerified: data.value?.data?.user?.emailVerified,
       })
       if (data.value?.data?.user?.emailVerified) {

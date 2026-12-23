@@ -12,7 +12,8 @@
       class="flex min-h-0 flex-1 flex-col rounded-xl bg-[#f1f3f6] p-1.5 dark:bg-[#222938]"
     >
       <!-- SEARCH AND CLOSE -->
-      <div class="come-up-1 flex gap-2">
+      <!-- Raised, so the colour menu opens over the chips and cards below. -->
+      <div class="come-up-1 relative z-20 flex gap-2">
         <UInput
           v-model="search"
           :placeholder="`Search ${tab === 'community' ? 'community' : 'your'} templates`"
@@ -22,6 +23,47 @@
             <SearchIcon class="h-4 w-4 text-gray-400 dark:text-[#9aa3b2]" />
           </template>
         </UInput>
+        <!-- COLOUR THEME: one button, so the cards keep the room. It wears the
+             theme that is on; picking another recolours every starter below. -->
+        <UPopover
+          v-if="tab === 'community'"
+          v-model:open="themeMenuOpen"
+          mode="click"
+          class="shrink-0"
+          :popper="{ placement: 'bottom-end' }"
+          :ui="{
+            ring: 'ring-0',
+            rounded: 'rounded-2xl',
+            shadow: 'shadow-xl shadow-gray-900/10 dark:shadow-2xl dark:shadow-black/60',
+            background: 'bg-white dark:bg-[#171d2b]',
+          }"
+        >
+          <button
+            type="button"
+            class="flex h-10 w-10 items-center justify-center rounded-lg bg-white text-gray-500 transition-colors hover:text-gray-900 dark:bg-[#2b3242] dark:text-[#9aa3b2] dark:hover:text-white"
+            :aria-label="`Colour theme: ${theme?.name ?? 'Original'}`"
+            :title="`Colours: ${theme?.name ?? 'Original'}`"
+          >
+            <span v-if="theme" class="flex h-5 w-5 overflow-hidden rounded-full">
+              <span
+                v-for="colour in theme.colors"
+                :key="colour"
+                class="h-full flex-1"
+                :style="{ backgroundColor: colour }"
+              />
+            </span>
+            <UIcon v-else name="i-tabler-palette" class="h-5 w-5" />
+          </button>
+          <template #panel>
+            <div class="w-[290px] p-3">
+              <CowThemeSwatches
+                :model-value="themeId"
+                original-name="Original"
+                @update:model-value="pickTheme"
+              />
+            </div>
+          </template>
+        </UPopover>
         <CowButton
           variant="secondary"
           size="2xs"
@@ -147,6 +189,8 @@ import { useTemplateStore } from "~/store/template"
 import { useAppStore } from "~/store/app"
 import { appWideActions } from "~/utils/constants"
 import { lookOf } from "~/utils/templates/apply"
+import { getInterludeTheme } from "~/utils/interlude/themes"
+import { themedArtOf, withTemplateTheme } from "~/utils/templates/themes"
 import useScrollEdgeFade from "~/composables/useScrollEdgeFade"
 
 // The category chips scroll sideways; fade the edge that has more past it.
@@ -197,6 +241,22 @@ const loading = ref(true)
 const starters = shallowRef<Template[]>([])
 const pendingDelete = ref<Template | null>(null)
 
+// Null shows every starter in the colours it was designed in.
+const themeId = ref<string | null>(null)
+const theme = computed(() => getInterludeTheme(themeId.value))
+const themeMenuOpen = ref(false)
+const pickTheme = (id: string | null) => {
+  themeId.value = id
+  themeMenuOpen.value = false
+  usePosthogCapture("TEMPLATE_THEME_CHANGED", { themeId: id ?? "default", from: "gallery" })
+}
+const themedStarters = computed(() =>
+  starters.value.map((template) => withTemplateTheme(template, themeId.value))
+)
+/** The theme a template is about to be used in, for analytics. */
+const themeUsed = (template: Template) =>
+  themedArtOf(template.design.background)?.themeId ?? "default"
+
 const lookSlide = computed(() =>
   props.lookSlideId
     ? appStore.activeSlidesById.get(props.lookSlideId) ?? null
@@ -231,7 +291,7 @@ const chipClass = (on: boolean) =>
     : "bg-white text-gray-700 hover:bg-gray-100 dark:bg-[#2b3242] dark:text-[#d5dae3] dark:hover:bg-[#343c50]"
 
 const visible = computed<Template[]>(() => {
-  const source = tab.value === "community" ? starters.value : templateStore.church
+  const source = tab.value === "community" ? themedStarters.value : templateStore.church
   const query = search.value.trim().toLowerCase()
   return source
     .filter((t) => category.value === "all" || t.category === category.value)
@@ -269,6 +329,7 @@ const useTemplate = (template: Template) => {
       templateId: template._id,
       source: template.source,
       look: lookKind.value,
+      themeId: themeUsed(template),
     })
   } else if (props.text) {
     useGlobalEmit(appWideActions.newTemplateSlide, {
@@ -280,6 +341,7 @@ const useTemplate = (template: Template) => {
       source: template.source,
       category: template.category,
       from: "transcript",
+      themeId: themeUsed(template),
     })
   } else {
     useGlobalEmit(appWideActions.newTemplateSlide, { template })
@@ -287,6 +349,7 @@ const useTemplate = (template: Template) => {
       templateId: template._id,
       source: template.source,
       category: template.category,
+      themeId: themeUsed(template),
     })
   }
   emit("close")

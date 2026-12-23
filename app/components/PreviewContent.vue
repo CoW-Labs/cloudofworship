@@ -2,7 +2,8 @@
   <div ref="previewColumn" class="preview-column flex flex-col h-full min-w-0">
     <AppSection
       heading="Preview and Edit Content"
-      :secondary-buttons="[
+      :heading-styles="mobile ? 'mobile-preview-heading flex-wrap gap-x-2 gap-y-1' : undefined"
+      :secondary-buttons="mobile ? [] : [
         {
           label: 'Select Slides',
           action: appWideActions.selectSlides,
@@ -30,6 +31,7 @@
         {
           label: 'Delete Slides',
           action: 'delete-selected-slides',
+          icon: '',
           color: 'red',
           confirmAction: true,
           visible: bulkSelectedSlides.length > 0,
@@ -39,6 +41,35 @@
       :class="mobile ? 'flex-1 min-h-0' : 'min-h-0'"
       @delete-selected-slides="deleteMultipleSlides(bulkSelectedSlides)"
     >
+      <template v-if="mobile" #actions>
+        <div v-if="slides.length || bulkSelectSlides" class="flex flex-wrap items-center justify-end gap-2">
+          <template v-if="bulkSelectSlides">
+            <span class="whitespace-nowrap text-sm font-medium" aria-live="polite">{{ bulkSelectedSlides.length }} selected</span>
+            <CowButton variant="secondary" size="sm" @click="addAllSlidesToSelectedSlides">Select all</CowButton>
+            <CowButton variant="secondary" size="sm" @click="cancelBulkSelection">Cancel</CowButton>
+            <ConfirmDialog
+              v-if="bulkSelectedSlides.length"
+              :header="`Delete ${bulkSelectedSlides.length} selected ${bulkSelectedSlides.length === 1 ? 'slide' : 'slides'}?`"
+              :label="`Remove the selected slides from ${currentState.activeSchedule?.name || 'this schedule'}.`"
+              :button-label="`Delete (${bulkSelectedSlides.length})`"
+              button-icon=""
+              button-styles="min-h-9"
+              button-color="red"
+              no-tooltip
+              @confirm="deleteMultipleSlides(bulkSelectedSlides)"
+            />
+          </template>
+          <CowButton v-else-if="mobileReordering" variant="primary" size="sm" @click="mobileReordering = false">
+            Done
+          </CowButton>
+          <template v-else>
+            <CowButton variant="secondary" size="sm" @click="bulkSelectSlides = true">Select slides</CowButton>
+            <CowButton v-if="showPreparationReorder && gridSlides.length > 1" variant="secondary" size="sm" @click="mobileReordering = true">
+              Reorder
+            </CowButton>
+          </template>
+        </div>
+      </template>
       <div
         ref="slidesScroll"
         data-tour="preview-slides"
@@ -60,6 +91,30 @@
         <div v-if="isLoadingSlides" class="grid slides-grid gap-3">
           <CowSkeleton variant="grid" :count="10" />
         </div>
+        <ol v-else-if="mobileReordering && gridSlides.length" aria-label="Reorder slides">
+          <li
+            v-for="(slide, index) in gridSlides"
+            :key="slide.id"
+            class="flex min-h-12 items-center gap-2 border-b border-gray-200 py-1 last:border-0 dark:border-gray-700"
+          >
+            <span class="w-7 shrink-0 text-center tabular-nums">{{ index + 1 }}</span>
+            <span class="flex-1 break-words min-w-0">{{ mobileSlideLabel(slide) }}</span>
+            <UButton
+              variant="ghost" color="gray" icon="i-tabler-arrow-up"
+              class="size-11 shrink-0 justify-center"
+              :aria-label="`Move ${mobileSlideLabel(slide)} up`"
+              :disabled="index === 0"
+              @click="movePreparationSlide(index, -1)"
+            />
+            <UButton
+              variant="ghost" color="gray" icon="i-tabler-arrow-down"
+              class="size-11 shrink-0 justify-center"
+              :aria-label="`Move ${mobileSlideLabel(slide)} down`"
+              :disabled="index === gridSlides.length - 1"
+              @click="movePreparationSlide(index, 1)"
+            />
+          </li>
+        </ol>
         <div v-else-if="slides?.length > 0" class="virtual-slides-grid">
           <div :style="{ height: `${virtualTopSpacer}px` }" />
           <div ref="slidesGrid" class="grid slides-grid gap-3">
@@ -76,7 +131,7 @@
                 slide.pendingUpload?.state,
                 isGridCardSelected(slide),
                 bulkSelectSlides,
-                bulkSelectedSlides.includes(slide?.id),
+                isBulkSelected(slide),
                 getSlideEditor(slide.id)?.userId,
                 currentState.activeOverlaySlide?.id === slide.id,
                 appStore.pairForSlide(slide.id),
@@ -88,18 +143,12 @@
               :live="false"
               :selectable="bulkSelectSlides"
               :id="slide?.id?.replace(/\d+/g, '')"
-              :checkbox-selected="bulkSelectedSlides.includes(slide?.id)"
+              :checkbox-selected="isBulkSelected(slide)"
+              :full-title="mobile"
               :editing-by="getSlideEditor(gridCardSlide(slide).id)"
               grid-type
               :selected="isGridCardSelected(slide)"
-              @click="
-                bulkSelectSlides
-                  ? null
-                  : makeSlideActive(gridCardSlide(slide), {
-                      goLive: false,
-                      newlyCreated: false,
-                    })
-              "
+              @click="onPreparationCardClick(slide)"
               @take-live="
                 bulkSelectSlides ? null : handleTakeLiveAction(gridCardSlide(slide))
               "
@@ -147,18 +196,24 @@
       </AppSection>
     </template>
 
-    <!-- The editor keeps its title and close button — it is a thing you open on
-         top of the grid, not a tab — but stops below the app navbar so the way
-         out of the app is never buried under it. -->
     <MobileSheet
       v-else
       v-model="mobileEditorOpen"
       :title="activeSlide?.name || 'Edit slide'"
-      below-navbar
+      headerless
+      fit-viewport
     >
-      <AppSection class="h-full min-h-0" slot-ctn-styles="!p-0">
-        <EditLiveContent v-bind="editorBindings" v-on="editorHandlers" />
-      </AppSection>
+      <EditLiveContent
+        v-if="activeSlide"
+        v-bind="editorBindings"
+        v-on="editorHandlers"
+        :transcribing="transcribing"
+        :overlay-on-screen="mobileOverlayOnScreen"
+        :taking-live="mobileTakingLive"
+        @close="mobileEditorOpen = false"
+        @open-transcript="openEditorTranscript"
+        @add-setlist-song="openEditorSongPicker"
+      />
     </MobileSheet>
 
     <SaveAsTemplateModal
@@ -295,6 +350,7 @@ import { postCameraPrewarm } from "~/composables/useCameraStream"
 import { isPdfPresentationFile } from "~/utils/presentationFile"
 import { appWideActions, MAX_PDF_FILE_SIZE } from "~/utils/constants"
 import {
+  bibleSlideForScripture,
   canBePairTarget,
   foldPairs,
   isCameraSlide,
@@ -351,6 +407,7 @@ const props = withDefaults(
      * verbatim with the desktop console.
      */
     mobile?: boolean
+    transcribing?: boolean
   }>(),
   { mobile: false }
 )
@@ -362,11 +419,15 @@ const emit = defineEmits<{
    * the editor the new slide just opened.
    */
   (e: "slide-created"): void
+  (e: "editor-visibility", open: boolean): void
+  (e: "open-transcript"): void
 }>()
 
 // Drives the mobile editor sheet. Ignored entirely on desktop, where the editor
 // is always on screen under the grid.
 const mobileEditorOpen = ref<boolean>(false)
+const showPreparationReorder = false
+const mobileReordering = ref(false)
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -394,7 +455,9 @@ const {
   fetchSchedulePairs,
   loadCachedPairs,
   republishLivePair,
+  updatePair,
 } = useSlidePairs()
+const { hasAccessToSlide } = useSubscription()
 // Pairs made offline go up as soon as the connection is back.
 useSlidePairSync()
 
@@ -833,6 +896,21 @@ const slidesGrid = ref<HTMLDivElement | null>(null)
 const slidesScroll = ref<HTMLDivElement | null>(null)
 const bulkSelectSlides = ref<boolean>(false)
 const bulkSelectedSlides = ref<string[]>([])
+if (props.mobile) {
+  watch(mobileReordering, () => {
+    if (slidesScroll.value) slidesScroll.value.scrollTop = 0
+    updateSlideGridMetrics()
+  }, { flush: "post" })
+  watch(() => appStore.currentState.activeSchedule?._id, () => {
+    mobileReordering.value = false
+    bulkSelectSlides.value = false
+    bulkSelectedSlides.value = []
+  })
+  watch(() => slides.value.map((slide) => slide.id), (ids) => {
+    const currentIds = new Set(ids)
+    bulkSelectedSlides.value = bulkSelectedSlides.value.filter((id) => currentIds.has(id))
+  })
+}
 const slideGridColumns = ref(1)
 const slideVirtualStartRow = ref(0)
 const slideViewportHeight = ref(0)
@@ -875,7 +953,7 @@ const makeSlideActive = (
   // On desktop the editor is permanently on screen under the grid, so selecting
   // a slide is enough. On mobile there is only room for one of the two, so
   // selecting *is* the request to edit — there is nothing else a tap could mean.
-  if (props.mobile) mobileEditorOpen.value = true
+  if (props.mobile && options) mobileEditorOpen.value = true
   // Selecting a slide has to resolve its media the same way going live does,
   // or the editor preview and the slide's card stay blank until it is on air.
   void resolveSlideMedia(slide)
@@ -1211,8 +1289,14 @@ const mediaTypeFor = (slide: Slide) =>
     ? "presentation"
     : (slide.data as ExtendedFileT)?.type || slide.backgroundType || "unknown"
 
-const handleTakeLiveAction = async (slide: Slide) => {
+const handleTakeLiveAction = async (slide: Slide, { fromEditor = false } = {}) => {
   if (isLockedByUpload(slide, authStore.user?._id)) return
+  const projectSlide = () => {
+    // A phone operator can close the editor while media is being prepared.
+    // Taking that slide live should leave their new selection alone.
+    if (fromEditor) updateLiveOutput(slide, { forceGoLive: true })
+    else makeSlideActive(slide, { goLive: true, newlyCreated: false })
+  }
   // When this device is driving another device's screen, that device projects
   // from its own copy of the media, so neither the download below nor the "not
   // saved locally" gate after it belongs here — a phone has no reason to pull a
@@ -1221,7 +1305,7 @@ const handleTakeLiveAction = async (slide: Slide) => {
   // well. Overlays fall through: they are broadcast to every device as they
   // always have been, not addressed to one output.
   if (hasRemoteTarget.value && slide.slideMode !== "overlay") {
-    makeSlideActive(slide, { goLive: true, newlyCreated: false })
+    projectSlide()
     return
   }
 
@@ -1345,7 +1429,7 @@ const handleTakeLiveAction = async (slide: Slide) => {
     return
   }
 
-  makeSlideActive(slide, { goLive: true, newlyCreated: false })
+  projectSlide()
 }
 
 onMounted(() => {
@@ -1460,6 +1544,9 @@ const gridCardSlide = (slide: Slide): Slide => {
   if (memberId === slide.id) return slide
   return appStore.activeSlidesById.get(memberId) || slide
 }
+
+const mobileSlideLabel = (slide: Slide) =>
+  gridCardSlide(slide).name || "Untitled slide"
 
 const isGridCardSelected = (slide: Slide) => {
   const selectedId = activeSlide.value?.id
@@ -1708,17 +1795,16 @@ emitter.on("new-bible", async (data: string) => {
 emitter.on("update-or-create-bible", async (data: string) => {
   if (!data) return
 
-  // Find any existing Bible slide (prefer the live one)
-  const existingBibleSlide =
-    slides.value?.find(
-      (s: Slide) =>
-        s.type === slideTypes.bible && s.id === currentState.value?.liveSlideId
-    ) || slides.value?.find((s: Slide) => s.type === slideTypes.bible)
-
   // Resolve the shortLabel to a scripture object — needed for both paths
   // to get the human-readable label (e.g. "Genesis 28:19") that gotoVerse expects.
   const scripture = await useScripture(data)
   if (!scripture) return
+
+  // Chosen after the lookup, so it goes by what is on screen now.
+  const existingBibleSlide = bibleSlideForScripture(slides.value, {
+    isLive: appStore.isSlideLive,
+    pairFor: appStore.pairForSlide,
+  })
 
   if (existingBibleSlide) {
     const updatedSlide = updateBibleSlideFromScripture(
@@ -1730,6 +1816,15 @@ emitter.on("update-or-create-bible", async (data: string) => {
     )
     if (slideIndex < 0) return
     appStore.updateSlideInActiveSlides(updatedSlide)
+    // A scripture sent to the screen has to be seen, so a hidden Bible slide
+    // comes back. After the store update, so the old verse never flashes up.
+    const pair = appStore.pairForSlide(updatedSlide.id)
+    if (
+      pair?.hiddenSlideId === updatedSlide.id &&
+      (appStore.isSlideLive(updatedSlide.id) || hasAccessToSlide(updatedSlide))
+    ) {
+      void updatePair(pair.id, { hiddenSlideId: null })
+    }
     makeSlideActive(updatedSlide, { goLive: true, newlyCreated: false })
     updateSlideOnline(updatedSlide)
   } else {
@@ -2449,13 +2544,13 @@ const savePillarMoves = async (moves: SlideToMove[], scheduleId: string | undefi
   const byId = new Map(latest.map((slide) => [slide.id, slide] as const))
   appStore.replaceScheduleActiveSlides(order.map((id, index) => ({ ...byId.get(id)!, index })))
   void broadcastSlideUpdate("reorder-slides", { slideOrder: order, reorderedByName: authStore.user?.fullname || "Anonymous" })
-  recordPillarMoves(initialOrder, order, scheduleId)
+  recordScheduleMoves(initialOrder, order, scheduleId)
 }
 
 // Puts the schedule in `order`, the way the moves were saved. Slides that came
 // or went since are kept in place at the end instead of being lost, and false
 // comes back when the order is already what was asked.
-const applyPillarOrder = (wanted: string[], scheduleId: string) => {
+const applyScheduleOrder = (wanted: string[], scheduleId: string) => {
   if (appStore.currentState.activeSchedule?._id !== scheduleId) return false
   const current = slides.value
   const byId = new Map(current.map((slide) => [slide.id, slide] as const))
@@ -2465,6 +2560,7 @@ const applyPillarOrder = (wanted: string[], scheduleId: string) => {
   ]
   if (order.every((id, index) => id === current[index]?.id)) return false
   const reordered = order.map((id, index) => ({ ...byId.get(id)!, index }))
+  slideEditGeneration += 1
   appStore.replaceScheduleActiveSlides(reordered)
   // Only each slide's place, as savePillarMoves saves it, so an older copy of a slide never overwrites a teammate's edit.
   void batchUpdateSlides(reordered.map((slide) => ({ _id: slide._id, index: slide.index })), { scheduleId })
@@ -2472,14 +2568,35 @@ const applyPillarOrder = (wanted: string[], scheduleId: string) => {
   return true
 }
 
-// What Pillar's moves in one reply undo as: one step that puts the schedule
-// back in the order it had before, and forward again on redo.
-const recordPillarMoves = (before: string[], after: string[], scheduleId: string) => {
+const recordScheduleMoves = (before: string[], after: string[], scheduleId: string) => {
   recordUndoStep({
     label: "Move slides",
-    undo: () => applyPillarOrder(before, scheduleId),
-    redo: () => applyPillarOrder(after, scheduleId),
+    undo: () => applyScheduleOrder(before, scheduleId),
+    redo: () => applyScheduleOrder(after, scheduleId),
   })
+}
+
+const movePreparationSlide = (index: number, direction: -1 | 1) => {
+  const scheduleId = currentState.value.activeSchedule?._id
+  const card = gridSlides.value[index]
+  const target = gridSlides.value[index + direction]
+  if (!scheduleId || !card || !target) return
+  const before = slides.value.map((slide) => slide.id)
+  const moving = appStore.pairForSlide(card.id)?.slideIds ?? [card.id]
+  const rest = before.filter((id) => !moving.includes(id))
+  let insertion = rest.indexOf(target.id)
+  if (direction === 1) {
+    const targetMembers = appStore.pairForSlide(target.id)?.slideIds ?? [target.id]
+    do {
+      insertion += 1
+    } while (targetMembers.includes(rest[insertion]!))
+  }
+  const after = [
+    ...rest.slice(0, insertion),
+    ...before.filter((id) => moving.includes(id)),
+    ...rest.slice(insertion),
+  ]
+  if (applyScheduleOrder(after, scheduleId)) recordScheduleMoves(before, after, scheduleId)
 }
 
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], setlists = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {
@@ -3045,8 +3162,7 @@ emitter.on(appWideActions.selectAllSlides, () => {
 })
 
 emitter.on(appWideActions.cancelSelectSlides, () => {
-  removeAllSelectedSlides()
-  bulkSelectSlides.value = false
+  cancelBulkSelection()
 })
 
 emitter.on("promote-active-slide-live", () => {
@@ -4006,11 +4122,13 @@ const deleteSlidesWithUndo = (slideIds: string[], addToast = true) => {
 }
 
 const deleteMultipleSlides = (slideIds: Array<string>) => {
+  slideIds = slideIds.filter((id) => appStore.activeSlidesById.has(id))
+  if (!slideIds.length) return
   // Broadcast batch deletion via WebSocket
   broadcastSlideUpdate("batch-delete-slides", { slideIds })
 
   deleteSlidesWithUndo(slideIds, false)
-  toast.add({ title: "Multiple slides deleted", icon: "i-tabler-trash" })
+  toast.add({ title: `${slideIds.length} ${slideIds.length === 1 ? "slide" : "slides"} deleted`, icon: "i-tabler-trash" })
   bulkSelectedSlides.value = []
   bulkSelectSlides.value = false
 }
@@ -4236,6 +4354,7 @@ const recordSlideEdit = (before: Slide | undefined, after: Slide) => {
   }
   const step: UndoStep = {
     label: "Edit slide",
+    slideId: after.id,
     undo: () => restoreSlideFields(after.id, values.before),
     redo: () => restoreSlideFields(after.id, values.after),
   }
@@ -4420,22 +4539,72 @@ const removeAllSelectedSlides = () => {
   usePosthogCapture("REMOVE_ALL_SELECTED_SLIDES_BTN_CLICKED")
 }
 
-const addToSelectedSlides = (slideId: string, isSelected: boolean) => {
-  if (isSelected) {
-    bulkSelectedSlides.value.push(slideId)
-  } else {
-    bulkSelectedSlides.value.splice(
-      bulkSelectedSlides.value.findIndex((id) => id === slideId),
-      1
-    )
-  }
+const cancelBulkSelection = () => {
+  removeAllSelectedSlides()
+  bulkSelectSlides.value = false
 }
 
-const removeFromSelectedSlides = (slideId: string) => {
-  bulkSelectedSlides.value.splice(
-    bulkSelectedSlides.value.findIndex((id) => id === slideId),
-    1
-  )
+const bulkCardIds = (id: string) =>
+  (props.mobile && appStore.pairForSlide(id)?.slideIds) || [id]
+
+const isBulkSelected = (slide: Slide) =>
+  bulkCardIds(slide.id).every((id) => bulkSelectedSlides.value.includes(id))
+
+const onPreparationCardClick = (slide: Slide) => {
+  if (bulkSelectSlides.value) {
+    if (props.mobile) addToSelectedSlides(slide.id, !isBulkSelected(slide))
+    return
+  }
+  makeSlideActive(gridCardSlide(slide), { goLive: false, newlyCreated: false })
+}
+
+const addToSelectedSlides = (slideId: string, isSelected: boolean) => {
+  const ids = bulkCardIds(slideId)
+  bulkSelectedSlides.value = isSelected
+    ? [...new Set([...bulkSelectedSlides.value, ...ids])]
+    : bulkSelectedSlides.value.filter((id) => !ids.includes(id))
+}
+
+const mobileOverlayOnScreen = computed(() => {
+  const slide = activeSlide.value
+  if (slide?.slideMode !== "overlay") return false
+  if (!overlaysV2Enabled.value) {
+    return appStore.currentState.activeOverlaySlide?.id === slide.id
+  }
+  const overlay = overlayFromLegacySlide(slide)
+  return !!overlay && liveOverlays.isLive(overlay.id)
+})
+
+const openEditorTranscript = () => {
+  mobileEditorOpen.value = false
+  emit("open-transcript")
+}
+const openEditorSongPicker = () => {
+  mobileEditorOpen.value = false
+  useGlobalEmit(appWideActions.openQuickActionPanel, { action: appWideActions.newSongSearch })
+}
+const mobileTakingLive = ref(false)
+const projectEditorSlide = async () => {
+  const slide = activeSlide.value
+  if (!slide || mobileTakingLive.value) return
+  if (!props.mobile) return handleTakeLiveAction(slide)
+  mobileTakingLive.value = true
+  try {
+    await handleTakeLiveAction(slide, { fromEditor: true })
+  } finally {
+    mobileTakingLive.value = false
+  }
+}
+if (props.mobile) {
+  watch(mobileEditorOpen, (open) => {
+    emit("editor-visibility", open)
+    if (open && activeSlide.value) {
+      usePosthogCapture("MOBILE_EDITOR_OPENED", { slideType: activeSlide.value.type })
+    }
+  })
+  watch(activeSlide, (slide) => {
+    if (!slide) mobileEditorOpen.value = false
+  })
 }
 
 // Single source of truth for the editor's props and events. The desktop column
@@ -4443,6 +4612,7 @@ const removeFromSelectedSlides = (slideId: string) => {
 // cannot silently miss the other.
 const editorBindings = computed(() => ({
   slide: activeSlide.value,
+  mobile: props.mobile,
   editingBy: activeSlide.value?.id
     ? getSlideEditor(activeSlide.value.id)
     : undefined,
@@ -4457,7 +4627,7 @@ const editorHandlers = {
   "goto-verse": (...args: Parameters<typeof gotoAction>) => gotoAction(...args),
   "update-bible-version": (version: string) =>
     gotoAction(activeSlide.value?.title!!, version, { durable: true }),
-  "take-live": () => handleTakeLiveAction(activeSlide.value!!),
+  "take-live": projectEditorSlide,
   // The editor's slide-actions menu is the same component the grid cards use,
   // so it lands on the same handlers. `save-slide` and `save-as-template` read
   // the active slide rather than the payload, matching the grid's binding.
@@ -4470,6 +4640,12 @@ const editorHandlers = {
 </script>
 
 <style scoped>
+.preview-column :deep(.mobile-preview-heading > .actions) {
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .slides-ctn {
   scroll-behavior: smooth;
 }

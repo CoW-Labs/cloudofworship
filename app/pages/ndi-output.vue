@@ -11,7 +11,7 @@
       <Transition name="cow-pair">
         <LivePairProjection v-if="pair" :id="state.liveSlideId" :slides="pair" :full-screen="true" :slide-styles="state.settings.slideStyles" camera-mode="capture" />
       </Transition>
-      <Transition name="cow-single">
+      <Transition name="cow-single" :css="!pairCuts(pair)">
         <LiveProjectionOnly v-if="!pair" :content-visible="true" :id="state.liveSlideId" :full-screen="true" :slide="single" :slide-label="false" :slide-styles="state.settings.slideStyles" :audio-muted="!!single?.slideStyle?.isMediaMuted" :camera-mode="source === 'slides' ? 'placeholder' : 'capture'" />
       </Transition>
       <AlertView />
@@ -23,7 +23,7 @@
 import {useAppStore} from "~/store/app"
 import type {NdiRenderScene} from "~/utils/ndiScene"
 import {ndiSlidesPayload} from "~/utils/ndiScene"
-import {isPairPayload} from "~/utils/slidePairs"
+import {isPairPayload, pairCuts} from "~/utils/slidePairs"
 import {publicStylesheet} from "~/utils/publicStylesheet"
 import {startInAppNdiAudio} from "~/utils/ndiInAppAudio"
 

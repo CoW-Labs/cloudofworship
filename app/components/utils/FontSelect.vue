@@ -4,8 +4,8 @@
     :class="size === 'lg' ? 'w-[150px]' : 'w-[140px]'"
   >
     <CowSelectMenu
-      class="absolute top-[6px] border-0 shadow-none"
-      :class="size === 'lg' ? 'top-[6px]' : 'top-[10px]'"
+      class="border-0 shadow-none"
+      :class="inline ? 'w-full' : ['absolute', size === 'lg' ? 'top-[6px]' : 'top-[10px]']"
       searchable
       searchable-placeholder="Search fonts"
       :popper="{ strategy: 'fixed' }"
@@ -59,6 +59,7 @@ import { useAppStore } from "~/store/app"
 import { appFonts } from "~/utils/constants"
 
 const props = defineProps<{
+  inline?: boolean
   size: string
   selectedFont?: string
   disabled?: boolean

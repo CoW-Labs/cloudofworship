@@ -14,11 +14,12 @@
       }"
     >
       <div
-        class="upgrade-modal relative bg-white dark:bg-[#161b28] px-6 py-8 sm:px-12 sm:py-10 lg:px-[6.5rem] lg:py-12 rounded-[28px]"
+        class="upgrade-modal relative bg-white dark:bg-[#161b28] px-6 py-8 sm:px-12 lg:px-[6.5rem] rounded-[28px]"
       >
         <!-- Close -->
         <button
           class="absolute top-5 right-5 p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-full transition-colors z-20"
+          aria-label="Close"
           @click="handleDismiss"
         >
           <IconWrapper name="i-heroicons-x-mark-20-solid" class="w-5 h-5" />
@@ -29,7 +30,7 @@
           <h2
             class="text-2xl sm:text-[1.75rem] font-bold text-gray-900 dark:text-white"
           >
-            {{ featureCopy?.title ?? "How do you want to continue?" }}
+            {{ heading }}
           </h2>
           <p
             v-if="featureCopy"
@@ -45,7 +46,10 @@
           <!-- LEFT — Plan chooser -->
           <div class="flex flex-col">
             <!-- Billing toggle -->
-            <div class="flex items-center gap-3 mb-6">
+            <div
+              class="flex items-center gap-3"
+              :class="compact ? 'mb-4' : 'mb-6'"
+            >
               <UTabs
                 v-model="billingTabIndex"
                 :items="billingTabs"
@@ -79,134 +83,115 @@
               </UTabs>
             </div>
 
-            <!-- Starter (Free) -->
+            <!-- One card per plan this church can pick. Three sit a little
+                 tighter than two, so the window still fits a laptop. -->
             <button
+              v-for="option in tierOptions"
+              :key="option.tier"
               type="button"
-              class="text-left border-2 rounded-[20px] p-6 mb-4 transition-all relative bg-gray-50 dark:bg-white/[0.045]"
-              :class="
-                selectedTier === 'free'
+              class="text-left border-2 rounded-[20px] transition-all relative bg-gray-50 dark:bg-white/[0.045]"
+              :class="[
+                compact ? 'px-5 py-3.5 mb-2.5' : 'p-6 mb-4',
+                selectedTier === option.tier
                   ? 'border-primary-500'
-                  : 'border-transparent hover:border-gray-200 dark:hover:border-white/10'
-              "
-              @click="selectedTier = 'free'"
+                  : 'border-transparent hover:border-gray-200 dark:hover:border-white/10',
+              ]"
+              :aria-pressed="selectedTier === option.tier"
+              @click="selectedTier = option.tier"
             >
-              <span class="absolute top-6 right-6">
+              <span
+                class="absolute"
+                :class="compact ? 'top-3.5 right-5' : 'top-6 right-6'"
+              >
                 <span
                   class="flex items-center justify-center w-8 h-8 rounded-full border-2 transition-colors"
                   :class="
-                    selectedTier === 'free'
+                    selectedTier === option.tier
                       ? 'border-primary-500 bg-primary-500'
                       : 'border-gray-400 dark:border-gray-500 bg-white/50 dark:bg-black/20'
                   "
                 >
                   <IconWrapper
-                    v-if="selectedTier === 'free'"
+                    v-if="selectedTier === option.tier"
                     name="i-heroicons-check-20-solid"
-                    class="w-5 h-5 text-white shrink-0"
+                    size="5"
+                    class="text-white shrink-0"
                   />
                 </span>
               </span>
 
               <p
-                class="text-xs font-semibold uppercase tracking-[0.12em] text-gray-400 dark:text-gray-500 mb-3"
+                class="pr-10 text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400"
+                :class="compact ? 'mb-2' : 'mb-3'"
               >
-                Starter
-              </p>
-              <h3
-                class="text-[2.5rem] leading-none font-bold text-gray-900 dark:text-white mb-3"
-              >
-                {{ formatAmount(0, selectedCurrency, { keepDecimals: true }) }}
-              </h3>
-              <p class="text-[15px] text-gray-500 dark:text-gray-400">
-                For churches with a single steward
-              </p>
-            </button>
-
-            <!-- Team (Paid) -->
-            <button
-              type="button"
-              class="text-left border-2 rounded-[20px] p-6 mb-6 transition-all relative bg-gray-50 dark:bg-white/[0.045]"
-              :class="
-                selectedTier === 'team'
-                  ? 'border-primary-500'
-                  : 'border-transparent hover:border-gray-200 dark:hover:border-white/10'
-              "
-              @click="selectedTier = 'team'"
-            >
-              <span class="absolute top-6 right-6">
+                {{ option.name }}
                 <span
-                  class="flex items-center justify-center w-8 h-8 rounded-full border-2 transition-colors"
-                  :class="
-                    selectedTier === 'team'
-                      ? 'border-primary-500 bg-primary-500'
-                      : 'border-gray-400 dark:border-gray-500 bg-white/50 dark:bg-black/20'
-                  "
+                  v-if="option.badge"
+                  class="ml-1.5 normal-case tracking-normal text-primary-600 dark:text-primary-300"
                 >
-                  <IconWrapper
-                    v-if="selectedTier === 'team'"
-                    name="i-heroicons-check-20-solid"
-                    class="w-5 h-5 text-white shrink-0"
-                  />
+                  {{ option.badge }}
                 </span>
-              </span>
-
-              <p
-                class="text-xs font-semibold uppercase tracking-[0.12em] text-gray-400 dark:text-gray-500 mb-3"
-              >
-                Teams
               </p>
               <h3
-                class="text-[2.5rem] leading-none font-bold text-gray-900 dark:text-white mb-3"
+                class="leading-none font-bold text-gray-900 dark:text-white"
+                :class="compact ? 'text-[2rem] mb-2' : 'text-[2.5rem] mb-3'"
               >
-                {{
-                  formatAmount(displayedTeamPrice, selectedCurrency, {
-                    keepDecimals: !Number.isInteger(teamPrice),
-                  })
-                }}
+                {{ option.price }}
               </h3>
               <p
-                class="text-[15px] text-gray-500 dark:text-gray-400 max-w-[34ch]"
+                class="text-[15px] leading-snug text-gray-500 dark:text-gray-400"
               >
-                For churches that need collaboration tools for multiple
-                stewards.
+                {{ option.description }}
               </p>
             </button>
 
-            <!-- Continue -->
-            <CowButton
-              block
-              class="mt-10"
-              :loading="loading && selectedTier === 'team'"
-              :disabled="awaitingConfirmation"
-              @click="handleContinue"
+            <!-- Stays in view while the plans scroll on a short window, so the
+                 price is always beside the button that agrees to it. -->
+            <div
+              class="sticky -bottom-8 -mb-8 mt-auto z-10 -mx-1 px-1 pt-5 pb-8 bg-white dark:bg-[#161b28]"
             >
-              Continue
-            </CowButton>
+              <CowButton
+                block
+                :loading="loading && selectedTier !== 'free'"
+                :disabled="awaitingConfirmation || (selectedTier !== 'free' && !!planNotice)"
+                @click="handleContinue"
+              >
+                Continue
+              </CowButton>
 
-            <p
-              v-if="awaitingConfirmation"
-              class="mt-3 text-center text-sm text-gray-500 dark:text-gray-400"
-              role="status"
-            >
-              Waiting for your mobile money payment to go through…
-            </p>
-            <template v-else-if="selectedTier === 'team'">
-              <p
-                v-if="selectedProvider === 'bachs'"
-                class="mt-3 text-center text-sm text-gray-500 dark:text-gray-400"
+              <!-- Under the button, so a price that lands late never moves it -->
+              <div
+                class="mt-4 min-h-[20px] text-center text-sm leading-5 text-gray-500 dark:text-gray-400 text-balance"
               >
-                Pay with mobile money, such as M-Pesa, MTN MoMo or Airtel Money.
-              </p>
-              <button
-                v-if="alternativeOption"
-                type="button"
-                class="mt-2 w-full text-center text-sm text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
-                :disabled="loading"
-                @click="switchPaymentOption"
-              >
-                {{ alternativeOption.label }}
-              </button>
-            </template>
+                <p v-if="awaitingConfirmation" role="status">
+                  Waiting for your mobile money payment to go through…
+                </p>
+                <template v-else-if="selectedTier !== 'free'">
+                  <!-- What the API will charge, and the days it adds -->
+                  <div role="status">
+                    <template v-if="quoteText">
+                      <p class="text-gray-700 dark:text-gray-300">
+                        {{ quoteText.price }}
+                      </p>
+                      <p v-if="quoteText.credit">{{ quoteText.credit }}</p>
+                    </template>
+                    <p v-else-if="planNotice">{{ planNotice }}</p>
+                  </div>
+                  <p v-if="selectedProvider === 'bachs'">
+                    Pay with mobile money, such as M&#8209;Pesa, MTN MoMo or Airtel Money.
+                  </p>
+                  <button
+                    v-if="alternativeOption"
+                    type="button"
+                    class="mt-1 text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
+                    :disabled="loading"
+                    @click="switchPaymentOption"
+                  >
+                    {{ alternativeOption.label }}
+                  </button>
+                </template>
+              </div>
+            </div>
           </div>
 
           <!-- RIGHT — Mission visual -->
@@ -240,11 +225,11 @@
             <!-- Floating info cards — slanted, bleeding off opposite edges -->
             <div
               ref="card1El"
-              class="mission-float-card absolute -left-5 bottom-[110px] w-[68%] bg-white rounded-[18px] p-5 shadow-2xl"
+              class="mission-float-card absolute -left-5 bottom-[128px] w-[74%] bg-white rounded-[18px] py-4 pl-7 pr-5 shadow-2xl"
               style="transform: rotate(-6deg)"
             >
-              <PieChartIcon class="w-11 h-11 mb-3" />
-              <p class="text-sm leading-snug text-gray-800">
+              <PieChartIcon class="w-9 h-9 mb-2" />
+              <p class="text-[13px] leading-snug text-gray-800">
                 <span class="font-bold">90% of profits</span> from Teams plan
                 sales go directly to efforts pushing the gospel forward in
                 churches across Africa and other regions.
@@ -253,11 +238,11 @@
 
             <div
               ref="card2El"
-              class="mission-float-card absolute -right-6 -bottom-2 w-[60%] bg-[#f6efdc] rounded-[18px] p-5 shadow-2xl"
+              class="mission-float-card absolute -right-6 -bottom-2 w-[64%] bg-[#f6efdc] rounded-[18px] p-4 pl-5 pr-8 shadow-2xl"
               style="transform: rotate(5deg)"
             >
-              <EarthIcon class="w-11 h-11 mb-3" />
-              <p class="text-sm leading-snug text-gray-800">
+              <EarthIcon class="w-9 h-9 mb-2" />
+              <p class="text-[13px] leading-snug text-gray-800">
                 Your subscription helps equip ministries with the tools they
                 need to spread the good news.
               </p>
@@ -271,6 +256,7 @@
     <PaymentSuccessModal
       v-model="showSuccessModal"
       :plan-name="successPlanName"
+      :tier="successTier"
       @close="handleSuccessModalClose"
     />
   </div>
@@ -278,14 +264,29 @@
 
 <script setup lang="ts">
 import { useFeatureFlags } from "~/composables/useFeatureFlags"
+import { DIRECT_STREAMING } from "~/composables/useSubscription"
 import type { PaymentPlan } from "~/composables/usePayment"
-import { providerForCurrency, type BillingCurrency } from "~/utils/billing"
+import {
+  describeQuote,
+  providerForCurrency,
+  quoteForPlan,
+  type BillingCurrency,
+  type CheckoutQuote,
+} from "~/utils/billing"
+import {
+  PLAN_LIMITS,
+  PLAN_NAMES,
+  paidTierOf,
+  planTierOf,
+  type PaidTier,
+  type PlanTier,
+} from "~/utils/planTier"
 import { gsap } from "gsap"
 import { useAuthStore } from "~/store/auth"
 
 const visible = ref(false)
 const selectedPlan = ref<PaymentPlan>("yearly")
-const selectedTier = ref<"free" | "team">("team")
+const selectedTier = ref<PlanTier>("teams")
 
 // Billing interval as UTabs (index-based model)
 const billingTabs = [
@@ -302,7 +303,7 @@ const billingTabIndex = computed({
 // Experiment: which billing interval the modal opens on when nothing picked
 // one for us (signup deep links carry their own plan). Variant "monthly" opens
 // on Monthly; "control", a missing flag or an offline client stay on Annually.
-const { getFlagValue } = useFeatureFlags()
+const { getFlagValue, checkFlag } = useFeatureFlags()
 const billingDefaultVariant = ref<string>("control")
 const applyBillingDefaultExperiment = () => {
   const value = getFlagValue("upgrade-modal-billing-default")
@@ -318,6 +319,24 @@ const FEATURE_UPGRADE_COPY: Record<
   string,
   { title: string; description: string }
 > = {
+  // Teams Plus
+  [DIRECT_STREAMING]: {
+    title: "Go live from the app with Teams Plus",
+    description:
+      "Stream straight to YouTube with no other software. Streaming through OBS or vMix stays on Teams.",
+  },
+  "pillar-notes": {
+    title: "Turn photos of notes into slides with Teams Plus",
+    description: "Snap the pastor's notes and Pillar makes the slides.",
+  },
+  "more-people": {
+    title: "Make room for more people with Teams Plus",
+    description: `Teams has room for ${PLAN_LIMITS.teams.people} people. Teams Plus has room for ${PLAN_LIMITS.teams_plus.people}.`,
+  },
+  "more-transcription": {
+    title: "Transcribe more with Teams Plus",
+    description: "Get 6 hours of transcription a week, up from 3 on Teams.",
+  },
   "new-countdown": {
     title: "Countdowns are part of Teams",
     description: "Start every service on time, on screen and on stage.",
@@ -392,8 +411,25 @@ FEATURE_UPGRADE_COPY["stagestream-url"] =
   FEATURE_UPGRADE_COPY["open-stage-display"]!
 
 const lockedFeature = ref<string | undefined>()
-const featureCopy = computed(() =>
-  lockedFeature.value ? FEATURE_UPGRADE_COPY[lockedFeature.value] : undefined
+const { isStreamingPlusOnly } = useAppInfo()
+const featureCopy = computed(() => {
+  if (!lockedFeature.value) return undefined
+  // Until an admin makes streaming from the app Plus only, it is a Teams feature.
+  if (lockedFeature.value === DIRECT_STREAMING && !isStreamingPlusOnly.value) {
+    return {
+      title: "Go live from the app with Teams",
+      description:
+        "Stream straight to YouTube with no other software. Streaming through OBS or vMix works on Teams too.",
+    }
+  }
+  return FEATURE_UPGRADE_COPY[lockedFeature.value]
+})
+const heading = computed(
+  () =>
+    featureCopy.value?.title ??
+    (currentTier.value === "free"
+      ? "How do you want to continue?"
+      : "Choose your plan")
 )
 
 // Right-side animation refs
@@ -435,6 +471,7 @@ const {
   awaitingConfirmation,
   showSuccessModal,
   successPlanName,
+  successTier,
   initiatePayment,
   preloadPaystack,
 } = usePayment()
@@ -454,45 +491,150 @@ const {
   formatAmount,
 } = useSubscriptionPlans()
 
-// Pricing from API
-const yearlyPrice = computed(() =>
-  getPlanPrice(getPlanByIntervalAndCurrency("yearly", selectedCurrency.value))
+const authStore = useAuthStore()
+
+// The plan the church record says it is on, whatever its age: this decides
+// what to offer, not what to unlock.
+const currentTier = computed(() => planTierOf(authStore.church))
+const activeSubscription = computed(
+  () => authStore.subscriptionDetails?.activeSubscription ?? null
 )
 
-const monthlyPrice = computed(() =>
-  getPlanPrice(getPlanByIntervalAndCurrency("monthly", selectedCurrency.value))
-)
+const planFor = (tier: PaidTier, currency = selectedCurrency.value) =>
+  getPlanByIntervalAndCurrency(selectedPlan.value, currency, tier)
 
-const teamPrice = computed(() =>
-  selectedPlan.value === "yearly" ? yearlyPrice.value : monthlyPrice.value
-)
+// What the API would charge for the plan picked, on the provider picked.
+const quote = ref<CheckoutQuote | null>(null)
+const quoteFor = (tier: PaidTier, currency = selectedCurrency.value) =>
+  quoteForPlan(quote.value, { tier, interval: selectedPlan.value, currency })
 
-// Rolling/odometer-style animation for the team price when the billing
-// interval (or currency) changes while the modal is visible.
-const displayedTeamPrice = ref(teamPrice.value)
-let teamPriceTween: gsap.core.Tween | null = null
+/**
+ * What a plan costs today, with the 50% offer when the church has it. The
+ * quote wins over the plan list: it knows what the provider can really charge.
+ */
+const priceToday = (tier: PaidTier, currency = selectedCurrency.value) => {
+  const quoted = quoteFor(tier, currency)
+  if (quoted) return quoted.amountToday
+  const plan = planFor(tier, currency)
+  return plan?.offer?.amountToday ?? getPlanPrice(plan)
+}
 
-watch(teamPrice, (newPrice) => {
-  if (!visible.value) {
-    teamPriceTween?.kill()
-    displayedTeamPrice.value = newPrice
-    return
+const offerFor = (tier: PaidTier) => {
+  const quoted = quoteFor(tier)
+  return quoted ? quoted.offer : planFor(tier)?.offer
+}
+
+// Rolling/odometer-style animation for the prices when the billing interval
+// (or currency) changes while the modal is visible.
+const displayedPrices = reactive<Record<PaidTier, number>>({
+  teams: priceToday("teams"),
+  teams_plus: priceToday("teams_plus"),
+})
+const priceTweens: Partial<Record<PaidTier, gsap.core.Tween>> = {}
+const PAID_TIERS: PaidTier[] = ["teams", "teams_plus"]
+
+for (const tier of PAID_TIERS) {
+  watch(
+    () => priceToday(tier),
+    (newPrice) => {
+      priceTweens[tier]?.kill()
+      if (!visible.value) {
+        displayedPrices[tier] = newPrice
+        return
+      }
+      const proxy = { val: displayedPrices[tier] }
+      priceTweens[tier] = gsap.to(proxy, {
+        val: newPrice,
+        duration: 0.6,
+        ease: "power2.out",
+        onUpdate: () => {
+          // Whole-number prices (KES 499, UGX 15,500) roll in whole steps.
+          displayedPrices[tier] = Number.isInteger(newPrice)
+            ? Math.round(proxy.val)
+            : Math.round(proxy.val * 100) / 100
+        },
+      })
+    }
+  )
+}
+
+// Plus leads with what churches buy it for: streaming and Pillar.
+const tierDescriptions = computed<Record<PlanTier, string>>(() => ({
+  free: "For churches with a single steward",
+  teams: "For churches that need collaboration tools for multiple stewards.",
+  // Pillar is still rolling out: only churches that can see it are told.
+  teams_plus: checkFlag("pillar")
+    ? "Live stream right from Cloud of Worship, and turn images into a prepared schedule."
+    : `Live stream right from Cloud of Worship, with room for ${PLAN_LIMITS.teams_plus.people} people.`,
+}))
+
+const badgeFor = (tier: PlanTier): string | null => {
+  if (tier !== "free") {
+    const offer = offerFor(tier)
+    if (offer) return `${offer.percentOff}% off the first month`
   }
+  if (tier !== currentTier.value || tier === "free") return null
+  return "Your plan"
+}
 
-  teamPriceTween?.kill()
-  const proxy = { val: displayedTeamPrice.value }
-  teamPriceTween = gsap.to(proxy, {
-    val: newPrice,
-    duration: 0.6,
-    ease: "power2.out",
-    onUpdate: () => {
-      // Whole-number prices (KES 499, UGX 15,500) roll in whole steps.
-      displayedTeamPrice.value = Number.isInteger(newPrice)
-        ? Math.round(proxy.val)
-        : Math.round(proxy.val * 100) / 100
-    },
+const tierOptions = computed(() => {
+  const tiers: PlanTier[] = [
+    // A paying church cancels from settings, not by picking Starter here.
+    ...(currentTier.value === "free" ? (["free"] as const) : []),
+    "teams",
+    // Absent until Teams Plus is on sale.
+    ...(planFor("teams_plus") ? (["teams_plus"] as const) : []),
+  ]
+  return tiers.map((tier) => {
+    const price = tier === "free" ? 0 : displayedPrices[tier]
+    const offer = tier === "free" ? null : offerFor(tier)
+    return {
+      tier,
+      name: PLAN_NAMES[tier],
+      badge: badgeFor(tier),
+      price: formatAmount(price, selectedCurrency.value, {
+        keepDecimals: tier === "free" || !Number.isInteger(priceToday(tier)),
+      }),
+      // The full price always sits beside a discounted one.
+      description: offer
+        ? `Then ${formatAmount(offer.fullAmount, selectedCurrency.value)} a month. ${tierDescriptions.value[tier]}`
+        : tierDescriptions.value[tier],
+    }
   })
 })
+const compact = computed(() => tierOptions.value.length > 2)
+
+// ─── What the API would charge for the plan picked ──────────────────────────
+
+// Why this plan can't be bought now, in the API's words.
+const planNotice = ref<string | null>(null)
+const quoteText = computed(() => (quote.value ? describeQuote(quote.value) : null))
+// Refusals that mean "not this plan". Anything else is left to checkout.
+const BLOCKING_CODES = ["ALREADY_ON_PLAN", "ADMIN_SUBSCRIPTION", "PLUS_UNAVAILABLE"]
+let quoteRequest = 0
+
+const loadQuote = async () => {
+  const request = ++quoteRequest
+  quote.value = null
+  planNotice.value = null
+  const tier = selectedTier.value
+  if (!visible.value || tier === "free" || !authStore.user?.churchId) return
+  const plan = planFor(tier)
+  if (!plan) return
+
+  const { data, error } = await useAPIFetch<{ data: CheckoutQuote }>(
+    "/billing/change-plan/preview",
+    { query: { planAlias: plan.alias, provider: selectedProvider.value } }
+  )
+  // A newer choice has its own request.
+  if (request !== quoteRequest) return
+  const refusal = (error.value as any)?.data
+  if (refusal && BLOCKING_CODES.includes(refusal.code)) {
+    planNotice.value = refusal.message
+    return
+  }
+  quote.value = data.value?.data ?? null
+}
 
 /**
  * The other way to pay that the API offers here: card in USD beside mobile
@@ -508,7 +650,7 @@ const alternativeOption = computed(() => {
     ? route.fallback
     : { provider: route.provider, currency: route.currency }
   const price = formatAmount(
-    getPlanPrice(getPlanByIntervalAndCurrency(selectedPlan.value, target.currency)),
+    priceToday(selectedTier.value === "free" ? "teams" : selectedTier.value, target.currency),
     target.currency
   )
   const label =
@@ -546,6 +688,20 @@ const selectPlanCurrency = (currency: BillingCurrency) => {
   else selectOption(providerForCurrency(currency), currency)
 }
 
+// The price depends on all of these. `planFor` covers plans arriving late.
+watch(
+  [
+    visible,
+    selectedTier,
+    selectedProvider,
+    () =>
+      selectedTier.value === "free"
+        ? null
+        : planFor(selectedTier.value)?.alias,
+  ],
+  loadQuote
+)
+
 const emitter = useNuxtApp().$emitter as any
 
 // Watch modal visibility to trigger the right-side entrance animation
@@ -561,8 +717,6 @@ watch(visible, (isVisible) => {
   useGlobalEmit(appWideActions.upgradeModalClosed)
 })
 
-const authStore = useAuthStore()
-
 /**
  * A church whose renewal failed fixes it on its existing subscription
  * (Subscription settings: Retry payment / Update payment method). A new
@@ -576,7 +730,7 @@ const sendToFixPayment = () => {
   useToast().add({
     icon: "i-bx-error",
     title: "Your last payment didn't go through",
-    description: "Retry it or update your card to get Teams back.",
+    description: "Retry it or update your card to get your plan back.",
     color: "red",
   })
 }
@@ -595,6 +749,37 @@ const fetchPastDue = async () => {
 
 const { isGuest } = useGuestMode()
 
+interface UpgradeRequest {
+  planCode?: string
+  planId?: string
+  feature?: string
+  /** The plan the locked feature needs. */
+  tier?: PlanTier
+  /** Paying again for the plan the church already has. */
+  renew?: boolean
+  /** Opened from settings to move to another plan. */
+  change?: boolean
+}
+
+/**
+ * Whether the request is for a different plan from the one that is past due.
+ * That replaces the old subscription, so there is no card to fix first.
+ */
+const wantsAnotherPlan = (data?: UpgradeRequest) =>
+  data?.change === true ||
+  (data?.tier === "teams_plus" &&
+    paidTierOf(activeSubscription.value?.planTier) !== "teams_plus")
+
+/** The plan to open on. */
+const startingTier = (data?: UpgradeRequest): PaidTier => {
+  if (data?.renew && currentTier.value !== "free") return currentTier.value
+  if (data?.tier === "teams_plus" || currentTier.value === "teams_plus")
+    return "teams_plus"
+  // Already on Teams, so the only way up is Plus.
+  if (currentTier.value === "teams" && planFor("teams_plus")) return "teams_plus"
+  return "teams"
+}
+
 onMounted(async () => {
   if (!isGuest.value) {
     await detectCurrency()
@@ -603,7 +788,7 @@ onMounted(async () => {
 
   emitter.on(
     "show-upgrade-modal",
-    (data?: { planCode?: string; planId?: string; feature?: string }) => {
+    async (data?: UpgradeRequest) => {
       // A guest has no church to upgrade: every paywall stop is a sign-up ask.
       if (isGuest.value) {
         useGlobalEmit(appWideActions.showGuestSignup, {
@@ -613,13 +798,33 @@ onMounted(async () => {
         return
       }
       lockedFeature.value = data?.feature
-      if (cachedPastDue()) {
+      if (cachedPastDue() && !wantsAnotherPlan(data)) {
         sendToFixPayment()
         return
       }
+
+      // Prices, the 50% offer and whether Plus is on sale belong to this
+      // church and can change, so ask again each time.
+      const plansRefreshed = fetchPlans()
+      if (data?.tier === "teams_plus" && !planFor("teams_plus")) {
+        await plansRefreshed
+        if (!planFor("teams_plus")) {
+          useToast().add({
+            icon: "i-bxs-award",
+            title: "This is part of Teams Plus",
+            description: navigator.onLine
+              ? "Teams Plus isn't on sale just yet. It's coming soon."
+              : "Connect to the internet to see our plans.",
+            color: "amber",
+          })
+          return
+        }
+      }
+
       // Open straight away, then confirm with a fresh read in the background.
       fetchPastDue().then((pastDue) => {
-        if (pastDue && visible.value) sendToFixPayment()
+        if (pastDue && visible.value && !wantsAnotherPlan(data))
+          sendToFixPayment()
       })
 
       visible.value = true
@@ -632,7 +837,7 @@ onMounted(async () => {
         if (plan) {
           selectedPlan.value = plan.interval
           selectPlanCurrency(plan.currency)
-          selectedTier.value = "team"
+          selectedTier.value = paidTierOf(plan.tier)
 
           usePosthogCapture("UPGRADE_MODAL_OPENED", {
             planId: data.planId,
@@ -647,7 +852,7 @@ onMounted(async () => {
         if (plan) {
           selectedPlan.value = plan.interval
           selectPlanCurrency(plan.currency)
-          selectedTier.value = "team"
+          selectedTier.value = paidTierOf(plan.tier)
 
           usePosthogCapture("UPGRADE_MODAL_OPENED", {
             planCode: data.planCode,
@@ -660,13 +865,20 @@ onMounted(async () => {
         }
       } else {
         applyBillingDefaultExperiment()
-        selectedTier.value = "team"
         resetToRoute()
+        // A paying church starts on the billing period it already has.
+        if (currentTier.value !== "free" && activeSubscription.value?.interval) {
+          selectedPlan.value = activeSubscription.value.interval
+          billingDefaultVariant.value = "excluded"
+        }
+        selectedTier.value = startingTier(data)
         // A different church may have signed in since the modal mounted.
         detectCurrency().catch(console.error)
         usePosthogCapture("UPGRADE_MODAL_OPENED", {
           source: "feature_gate",
           feature: data?.feature,
+          tier: selectedTier.value,
+          currentTier: currentTier.value,
           interval: selectedPlan.value,
           billingDefaultVariant: billingDefaultVariant.value,
           currency: selectedCurrency.value,
@@ -708,16 +920,20 @@ const handleDismiss = () => {
 }
 
 const handleUpgrade = async () => {
+  const tier = paidTierOf(selectedTier.value)
+
   // Last check before money moves: the background read may not have landed.
-  if (await fetchPastDue()) {
+  // Another plan replaces the past-due one, so it can go ahead.
+  if (
+    (await fetchPastDue()) &&
+    paidTierOf(activeSubscription.value?.planTier) === tier &&
+    activeSubscription.value?.interval === selectedPlan.value
+  ) {
     sendToFixPayment()
     return
   }
 
-  const planDetails = getPlanByIntervalAndCurrency(
-    selectedPlan.value,
-    selectedCurrency.value
-  )
+  const planDetails = planFor(tier)
 
   if (!planDetails) {
     useToast().add({
@@ -740,6 +956,7 @@ const handleUpgrade = async () => {
 
   usePosthogCapture("UPGRADE_INITIATED", {
     plan: selectedPlan.value,
+    tier,
     currency: selectedCurrency.value,
     provider: selectedProvider.value,
     autoDetectedCurrency: detectedCurrency.value,
@@ -751,13 +968,14 @@ const handleUpgrade = async () => {
 
   await initiatePayment({
     plan: selectedPlan.value,
+    tier,
     provider: selectedProvider.value,
     currency: selectedCurrency.value,
     onSuccess: async () => {
       visible.value = false
       useChurch().fetchChurch()
     },
-    // Paid, still settling: close so nobody pays twice. The webhook turns Teams on.
+    // Paid, still settling: close so nobody pays twice. The webhook turns the plan on.
     onPending: () => {
       visible.value = false
     },

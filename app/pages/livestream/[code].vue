@@ -56,7 +56,7 @@
           :slide-styles="currentState.settings.slideStyles"
         />
       </Transition>
-      <Transition name="cow-single">
+      <Transition name="cow-single" :css="!pairCuts(livePairSlides)">
         <LiveProjectionOnly
           v-if="!livePairSlides && liveSlide"
           :content-visible="true"
@@ -82,6 +82,7 @@ import type { Emitter } from "mitt"
 import type { BackgroundVideo, LivePayload, Slide } from "~/types"
 import {
   continueAsSolo,
+  pairCuts,
   isPairPayload,
   patchLivePayload,
 } from "~/utils/slidePairs"
@@ -123,6 +124,9 @@ const route = useRoute()
 // The livestream page shows what the projector shows, overlays included,
 // like the YouTube stream (a capture of the projector window).
 provide("overlayOutput", "projector")
+// The church's verse number choice, sent along with each live slide.
+const verseNumbers = ref(true)
+provide("bibleVerseNumbers", verseNumbers)
 // `/livestream/:code`; the schedule-code middleware has already resolved it.
 const scheduleId = useScheduleCodeLookup().resolvedId(route.params.code)
 const loadingResources = ref<boolean>(true)
@@ -143,12 +147,9 @@ const tierRestrictionReason = ref<"plan" | "quota">("plan")
 useHead({
   title: "Livestream - Cloud of Worship",
   htmlAttrs: { class: "livestream-browser-source" },
-  link: [
-    {
-      rel: "manifest",
-      href: "/live-manifest.json",
-    },
-  ],
+  // No manifest on purpose. A manifest has one fixed start_url, so installing
+  // this page used to open the projector screen (/live) instead of the stream.
+  // Without one, Add to Home Screen keeps the address the viewer is on.
 })
 
 const checkFullScreen = () => {
@@ -359,6 +360,10 @@ const handleWebSocketMessage = async (parsedData: any) => {
           ? await localizeSlide({ ...data }, applyRecoveredToLive)
           : null
         if (seq !== liveSeq) break
+        const sent = (Array.isArray(data) ? data[0] : data) as
+          | { verseNumbers?: boolean }
+          | null
+        if (sent) verseNumbers.value = sent.verseNumbers !== false
         // One of the pair's own slides going on alone carries on in the
         // pair's place, so its video keeps playing (see continueAsSolo).
         livePayload.value =

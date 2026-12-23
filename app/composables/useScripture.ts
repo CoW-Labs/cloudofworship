@@ -241,12 +241,16 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
     // By number, not as a run of rows from the first one: a version that
     // leaves a verse out (NIV has no Matthew 17:21) would otherwise pull in
     // the verse after the range, or one from the next chapter.
-    const scripture = verses
-      .map((verse) => verseMap.get(`${book}:${chapter}:${verse}`))
-      .filter((position): position is number => position !== undefined)
-      .map((position) => data[position]?.scripture)
-      .filter(Boolean)
-      .join(' ')
+    let scripture = ''
+    const verseStarts: { verse: number; at: number }[] = []
+    for (const verse of verses) {
+      const position = verseMap.get(`${book}:${chapter}:${verse}`)
+      const text = position === undefined ? '' : data[position]?.scripture
+      if (!text) continue
+      if (scripture) scripture += ' '
+      verseStarts.push({ verse, at: scripture.length })
+      scripture += text
+    }
 
     if (!scripture?.trim()) {
       toast.add({
@@ -262,11 +266,29 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
       appStore.setDefaultBibleVersion(version)
     }
 
+    // A range running past the end of the chapter is named by what it holds.
+    const last = [...verses].reverse().find((verse) => {
+      const position = verseMap.get(`${book}:${chapter}:${verse}`)
+      return position !== undefined && !!data[position]?.scripture
+    })
+    let shown = verseRaw
+    let shortLabel = label
+    // Versions leave single verses out mid-chapter (NIV has no Matthew 17:21),
+    // so only a chapter with nothing further on counts as ended.
+    const chapterEnded = [1, 2, 3].every(
+      (step) => !verseMap.has(`${book}:${chapter}:${last! + step}`)
+    )
+    if (last && last < verses.at(-1)! && chapterEnded) {
+      shown = last > verses[0]! ? `${verses[0]}-${last}` : verses[0]!
+      shortLabel = `${book}:${chapter}:${shown}`
+    }
+
     return {
-      label: `${bibleBooks?.[book - 1]} ${chapter}:${verseRaw}`,
+      label: `${bibleBooks?.[book - 1]} ${chapter}:${shown}`,
       content: scripture,
+      verseStarts,
       version,
-      labelShortFormat: label,
+      labelShortFormat: shortLabel,
     }
   } catch (err) {
     console.error('[useScripture] Unexpected error:', err)

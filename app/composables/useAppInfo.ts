@@ -22,6 +22,13 @@ export interface AppInfo {
    * Only an explicit `false` turns gating off — see `isPaywallEnabled`.
    */
   paywallEnabled?: boolean
+  /**
+   * Whether going live from the app (YouTube or any RTMP server) is a Teams
+   * Plus feature. Owned by the API (`plusDirectStreamingEnabled`, flipped from
+   * the admin dashboard). Only an explicit `true` makes it Plus only: until
+   * then Teams churches keep it. The API enforces this too.
+   */
+  plusDirectStreaming?: boolean
   // Remote switch: on means the desktop app opens in guest mode (no account
   // needed) instead of the sign-in page. Off or missing keeps sign-in first.
   guestModeDesktop?: boolean
@@ -77,6 +84,19 @@ export const useAppInfo = () => {
   }
 
   /**
+   * Re-reads the config just before something that depends on it, such as
+   * starting a stream, so a switch flipped after this window opened is seen.
+   * Waits a moment at most and keeps what it has when offline or slow.
+   */
+  const refreshAppInfoSoon = async (waitMs = 1500) => {
+    if (!import.meta.client || !navigator.onLine) return
+    await Promise.race([
+      fetchAppInfo().catch(() => null),
+      new Promise((resolve) => setTimeout(resolve, waitMs)),
+    ])
+  }
+
+  /**
    * Whether Teams gating applies at all. The emergency lever for "billing is
    * wrong, stop blocking paying churches", flipped from the admin dashboard.
    *
@@ -94,11 +114,21 @@ export const useAppInfo = () => {
    */
   const isPaywallEnabled = computed(() => appInfo.value?.paywallEnabled !== false)
 
+  const isStreamingPlusOnly = computed(() => appInfo.value?.plusDirectStreaming === true)
+
   // Promo card shown under the quick-search filter chips. Entirely
   // server-driven — no config from the backend means no card.
   const quickSearchPromo = computed<AppInfoQuickSearchPromo | undefined>(
     () => appInfo.value?.quickSearchPromo
   )
 
-  return { appInfo, setAppInfo, fetchAppInfo, quickSearchPromo, isPaywallEnabled }
+  return {
+    appInfo,
+    setAppInfo,
+    fetchAppInfo,
+    refreshAppInfoSoon,
+    quickSearchPromo,
+    isPaywallEnabled,
+    isStreamingPlusOnly,
+  }
 }

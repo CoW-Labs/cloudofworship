@@ -154,7 +154,7 @@
             'bg-white/70 dark:bg-[#2b3242]/70': index === focusedActionIndex,
           }"
           @click="focusedActionIndex = index"
-          @mouseenter="onRowMouseEnter(index)"
+          @mouseenter="onRowMouseEnter(index, action)"
         />
       </div>
 
@@ -232,7 +232,7 @@
               'bg-white/70 dark:bg-[#2b3242]/70': index === focusedActionIndex,
             }"
             @click="focusedActionIndex = index"
-            @mouseenter="onRowMouseEnter(index)"
+            @mouseenter="onRowMouseEnter(index, action)"
           >
             <template #desc>
               <span v-html="highlightText(action.desc ?? '', searchQuery)" />
@@ -297,7 +297,7 @@
     />
 
     <!-- TEMPLATES SECTION-->
-    <LazyTemplatesList
+    <TemplatesList
       v-else-if="page === 'templates'"
       class="fade-in-right h-full min-h-0 overflow-auto"
       :look-slide-id="templatesLookSlideId"
@@ -319,6 +319,7 @@
       v-else-if="page === 'overlays'"
       :initial-type="overlayInitialType"
       :source="overlaySource"
+      :prefill="overlayPrefill"
       class="fade-in-right h-full min-h-0 overflow-auto"
       @close="page = ''"
     />
@@ -416,11 +417,13 @@ import {
   sharesMeaningfulWord,
   songTitleMatchRank,
   textMatchRank,
+  tidyReference,
   titleHasNumber,
 } from "~/utils/quickSearch"
 import { escapePriority } from "~/composables/useEscapeKey"
 import { quickActionIntroKey } from "~/composables/useFeatureIntros"
 import { INTRO_ANIMATIONS } from "~/utils/introAnimations"
+import { warmTemplateArt } from "~/composables/useTemplates"
 import { useDebounceFn, useOnline } from "@vueuse/core"
 import fuzzysort from "fuzzysort"
 const db = useIndexedDB()
@@ -675,7 +678,8 @@ const handleSearchBlur = () => {
 }
 const focusedActionIndex = ref<number>(0)
 const hasInteracted = ref(false)
-const onRowMouseEnter = (index: number) => {
+const onRowMouseEnter = (index: number, action?: QuickAction) => {
+  if (action?.action === appWideActions.newTemplates) warmTemplateArt()
   focusedActionIndex.value = index
   // Hover previews are owned by ActionCard. Keep `active` exclusively for
   // keyboard navigation so it cannot become sticky after the pointer leaves.
@@ -1286,10 +1290,13 @@ onEmitter(appWideActions.newSchedulesList, () => {
 // Which type the overlay panel opens on, and from where (for analytics).
 const overlayInitialType = ref<OverlayType | undefined>(undefined)
 const overlaySource = ref("quick_action")
+// A transcript line to start a text overlay with.
+const overlayPrefill = ref<{ text: string } | undefined>(undefined)
 
-onEmitter(appWideActions.newOverlay, (payload?: { type?: OverlayType; source?: string }) => {
+onEmitter(appWideActions.newOverlay, (payload?: { type?: OverlayType; source?: string; text?: string }) => {
   overlayInitialType.value = payload?.type
   overlaySource.value = payload?.source || "quick_action"
+  overlayPrefill.value = payload?.text ? { text: payload.text } : undefined
   page.value = "overlays"
 })
 
@@ -1299,6 +1306,7 @@ onEmitter("new-alert", () => {
   if (overlaysV2Enabled.value) {
     overlayInitialType.value = "alert"
     overlaySource.value = "alert_action"
+    overlayPrefill.value = undefined
     page.value = "overlays"
     return
   }
@@ -1512,6 +1520,9 @@ const hymnalNumberQuery = computed(() =>
   parseHymnalNumberQuery(searchQuery.value)
 )
 
+// The search as the reference parsing below reads it.
+const referenceTerm = computed(() => tidyReference(searchTerm.value))
+
 const bibleChapterAndVerse = computed(() => {
   // A hymnal number, or a search narrowed to anything but the Bible, has no
   // Bible reference in it however chapter-shaped its number looks.
@@ -1522,13 +1533,13 @@ const bibleChapterAndVerse = computed(() => {
   // / "John 3:5-6" resolve to chapter 3, verses 5-6 (useScripture understands
   // the "start-end" verse form) instead of silently dropping the range.
   const regex = /\b\d+\s*:\s*\d+(?:-\d+)?\b|\b\d+\s\d+(?:-\d+)?\b/g
-  const bibleBookFollowedByJustChapterMatch = searchTerm.value
+  const bibleBookFollowedByJustChapterMatch = referenceTerm.value
     ?.replace("/", "")
     .match(/\b\w+\s+\d+\b(?!\S)/g)
 
   if (
     bibleBookFollowedByJustChapterMatch?.[0] &&
-    !searchTerm.value?.match(regex)
+    !referenceTerm.value?.match(regex)
   ) {
     const standaloneChapter = Number(
       bibleBookFollowedByJustChapterMatch?.[0]?.split(" ")?.[1] || 1
@@ -1537,7 +1548,7 @@ const bibleChapterAndVerse = computed(() => {
     return `${standaloneChapter}:${verse}`
   }
 
-  const match = searchTerm.value
+  const match = referenceTerm.value
     ?.replace("/", "")
     .match(regex)?.[0]
     ?.replaceAll(" ", ":")
@@ -1546,14 +1557,14 @@ const bibleChapterAndVerse = computed(() => {
 
 // The book-name-only portion of the query once a chapter/verse has been
 // recognised (see `bibleChapterAndVerse` above) — e.g. "Psa 101" -> "Psa",
-// "Psa 127 24" -> "Psa", "Psa 27:4" -> "Psa". Reads off `searchTerm`, which
+// "Psa 127 24" -> "Psa", "Psa 27:4" -> "Psa". Reads off `referenceTerm`, which
 // always catches up with the box, rather than a copy frozen on some earlier
 // query, so it can't get stuck on a stale value once a two-digit number
 // appears anywhere in the query.
 const bibleBookQuery = computed(() => {
   if (!bibleChapterAndVerse.value) return ""
   return (
-    searchTerm.value
+    referenceTerm.value
       ?.replaceAll("/", "")
       .replace(/\s*:\s*\d+(?:-\d+)?\s*$/, "")
       .replace(/(\s+\d+(?:-\d+)?){1,2}\s*$/, "")
