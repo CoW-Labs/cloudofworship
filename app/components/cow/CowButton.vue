@@ -169,8 +169,7 @@ const buttonUi = {
 </style>
 
 <style>
-/* .cow-dark-surface: a panel that stays dark in light mode (mobile editor). */
-:is(html.dark, .cow-dark-surface) .cow-button--secondary {
+html.dark .cow-button--secondary {
   --cb-inset: inset 0 0 0 1px rgba(148, 163, 184, 0.2);
   --cb-ledge: #0d1320;
   --cb-glow: rgba(0, 0, 0, 0.6);
@@ -178,15 +177,15 @@ const buttonUi = {
   background-color: #1c2433 !important;
 }
 
-:is(html.dark, .cow-dark-surface) .cow-button--secondary:hover {
+html.dark .cow-button--secondary:hover {
   background-color: #232c3d !important;
 }
 
-:is(html.dark, .cow-dark-surface) .cow-button--flat.cow-button--secondary {
+html.dark .cow-button--flat.cow-button--secondary {
   background-color: #0d1320 !important;
 }
 
-:is(html.dark, .cow-dark-surface) .cow-button--flat.cow-button--secondary:hover {
+html.dark .cow-button--flat.cow-button--secondary:hover {
   background-color: #111a2b !important;
 }
 </style>

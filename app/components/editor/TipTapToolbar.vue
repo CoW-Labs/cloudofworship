@@ -675,7 +675,7 @@ const setParagraph = () => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-radius: 999px;
-  background: #222938;
+  background: var(--cow-m-surface);
 }
 .mobile-boxes {
   grid-area: boxes;
@@ -694,8 +694,8 @@ const setParagraph = () => {
 .mobile-text-grid .toolbar-color-btn {
   width: 100%;
   gap: 6px;
-  background: #222938;
-  color: #d5dae3;
+  background: var(--cow-m-surface);
+  color: var(--cow-m-body);
   font-size: 14px;
   font-weight: 500;
 }
@@ -805,6 +805,6 @@ const setParagraph = () => {
 }
 /* The light hover colour turned the button white while its picker was open. */
 .mobile-text-grid .toolbar-color-btn:hover {
-  background: #2b3242;
+  background: var(--cow-m-raised);
 }
 </style>

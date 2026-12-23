@@ -3,7 +3,7 @@
     ref="editorRoot"
     data-cow-popover-boundary
     class="main relative h-full min-h-0 flex flex-col bg-[#f1f3f6] dark:bg-[#222938]"
-    :class="mobile ? 'mobile-editor dark cow-dark-surface' : 'rounded-xl p-1'"
+    :class="mobile ? 'mobile-editor' : 'rounded-xl p-1'"
     @dragenter="onBgDragEnter"
     @dragover="onBgDragOver"
     @dragleave="onBgDragLeave"
@@ -891,7 +891,7 @@
       <button
         v-if="transcribing"
         type="button"
-        class="mx-4 flex min-h-11 shrink-0 items-center gap-2 self-start rounded-full px-3 text-xs font-semibold text-red-300 hover:bg-[#222938]"
+        class="mx-4 flex min-h-11 shrink-0 items-center gap-2 self-start rounded-full px-3 text-xs font-semibold text-red-700 hover:bg-white dark:text-red-300 dark:hover:bg-[#222938]"
         @click="$emit('open-transcript')"
       >
         <span class="size-2 rounded-full bg-red-500" aria-hidden="true" />
@@ -2962,8 +2962,8 @@ const predictVerseInput = (
 }
 .mobile-editor {
   container-type: size;
-  background: #111722;
-  color: #d5dae3;
+  background: var(--cow-m-page);
+  color: var(--cow-m-body);
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 }
 .mobile-editor-books :deep(button) {

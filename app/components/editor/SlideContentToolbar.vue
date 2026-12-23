@@ -507,7 +507,7 @@
                 v-for="font in mobileTextFonts"
                 :key="font"
                 type="button"
-                class="min-w-0 flex-1 rounded-full bg-[#222938] px-1 text-sm text-[#d5dae3]"
+                class="min-w-0 flex-1 rounded-full bg-white px-1 text-sm text-gray-700 dark:bg-[#222938] dark:text-[#d5dae3]"
                 :class="{ 'mobile-text-active': currentMobileFont === font }"
                 :style="{ fontFamily: font }"
                 :aria-pressed="currentMobileFont === font"
@@ -553,7 +553,7 @@
                   <UIcon
                     v-if="section && !isCustomTextColour"
                     name="i-tabler-palette"
-                    class="size-[22px] text-[#d5dae3]"
+                    class="size-[22px] text-gray-700 dark:text-[#d5dae3]"
                     aria-hidden="true"
                   />
                   <span
@@ -1669,8 +1669,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 6px;
   padding-inline: 4px;
-  background: #222938;
-  color: #d5dae3;
+  background: var(--cow-m-surface);
+  color: var(--cow-m-body);
   font-size: 14px;
 }
 .mobile-controls :deep(.toolbar-toggle-active),
@@ -1723,14 +1723,14 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 .mobile-text-controls .mobile-custom-colour {
-  box-shadow: inset 0 0 0 2px #c084fc;
+  box-shadow: inset 0 0 0 2px var(--cow-m-accent);
 }
 .mobile-text-controls > .mobile-text-alignment {
   order: 4;
   grid-column: span 3;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: #222938;
+  background: var(--cow-m-surface);
   border-radius: 999px;
 }
 .mobile-text-controls > :deep(.mobile-more) {
@@ -1749,8 +1749,8 @@ onBeforeUnmount(() => {
 .mobile-refresh :deep(button) {
   width: 100%;
   justify-content: center;
-  background: #222938;
-  color: #d5dae3;
+  background: var(--cow-m-surface);
+  color: var(--cow-m-body);
 }
 .mobile-text-controls > .mobile-lines,
 .mobile-text-controls > .mobile-refresh {
@@ -1887,7 +1887,7 @@ onBeforeUnmount(() => {
 }
 /* The light hover colour turned the button white while its picker was open. */
 .mobile-controls .toolbar-color-btn:hover {
-  background: #2b3242;
+  background: var(--cow-m-raised);
 }
 .mobile-more-options > *,
 .mobile-more-options :deep(div:has(button)),
@@ -1896,8 +1896,8 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 .mobile-more-options :deep(button) {
-  background: #222938;
-  color: #d5dae3;
+  background: var(--cow-m-surface);
+  color: var(--cow-m-body);
   justify-content: center;
 }
 .mobile-more-options :deep(button[aria-pressed="true"]) {

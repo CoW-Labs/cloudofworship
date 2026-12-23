@@ -13,7 +13,7 @@
         aria-label="Report an issue"
         class="report-issue-trigger flex items-center"
         :class="menuItem
-          ? 'h-11 w-full justify-start gap-1.5 px-4 text-xs text-[#9ba3b2] hover:bg-[#2b3140]'
+          ? 'h-11 w-full justify-start gap-1.5 px-4 text-xs text-gray-600 hover:bg-gray-100 dark:text-[#9ba3b2] dark:hover:bg-[#2b3140]'
           : ['h-8 w-8 justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100', open ? 'opacity-100' : 'opacity-40']"
       >
         <IconWrapper name="i-ph-warning" size="4" />

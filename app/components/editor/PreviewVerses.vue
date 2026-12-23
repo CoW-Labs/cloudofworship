@@ -108,7 +108,7 @@
         </div>
         <span
           v-if="inline && onScreen && `${bibleChapter}:${verseTemp?.verse}` === verse"
-          class="mobile-on-screen shrink-0 text-[13px] font-semibold text-red-300"
+          class="mobile-on-screen shrink-0 text-[13px] font-semibold text-red-700 dark:text-red-300"
         >
           On screen
         </span>
@@ -557,7 +557,7 @@ const getNumberRange = (number: number, rangeBound = 20) => {
   position: absolute;
   inset: 0 0 auto;
   border-radius: 14px;
-  background: #222938;
+  background: var(--cow-m-surface);
   pointer-events: none;
   transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1),
     height 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -574,27 +574,27 @@ const getNumberRange = (number: number, rangeBound = 20) => {
   border: 0;
   border-radius: 14px;
   background: transparent;
-  color: #a7afbd;
+  color: var(--cow-m-muted);
   position: relative;
   transition: color 0.2s ease, scale 0.16s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .mobile-verse-list .mobile-verse-row--active {
-  background: #222938;
-  color: white;
+  background: var(--cow-m-surface);
+  color: var(--cow-m-ink);
 }
 .mobile-verse-list--glides .mobile-verse-row--active {
   background: transparent;
 }
 .mobile-verse-list .mobile-verse-row:active {
   scale: 0.985;
-  color: white;
+  color: var(--cow-m-ink);
 }
 /* A tap leaves a phone's row in its hover state, which read as a second
    active verse. */
 @media (hover: hover) {
   .mobile-verse-list .mobile-verse-row:not(.mobile-verse-row--active):hover {
-    background: rgba(34, 41, 56, 0.6);
-    color: white;
+    background: color-mix(in srgb, var(--cow-m-surface) 60%, transparent);
+    color: var(--cow-m-ink);
   }
 }
 .mobile-on-screen {
@@ -617,7 +617,7 @@ const getNumberRange = (number: number, rangeBound = 20) => {
 .mobile-verse-row--bible .verse-reference {
   flex: none;
   min-width: 14px;
-  color: #c084fc;
+  color: var(--cow-m-accent);
   font-size: 15px;
 }
 .mobile-verse-row--bible .verse-words {

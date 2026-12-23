@@ -42,19 +42,22 @@ defineEmits<{ 'update:modelValue': [index: number] }>()
   height: auto;
   padding: 4px;
   gap: 4px;
-  background: #171d2b;
+  background: var(--cow-m-track);
   border-radius: 26px;
 }
 .editor-tabs :deep([role="tab"]) {
   height: 44px;
   padding-inline: 4px;
   border-radius: 9999px;
-  color: #a7afbd;
+  color: var(--cow-m-muted);
   font-weight: 600;
 }
 .editor-tabs :deep([role="tab"][aria-selected="true"]) {
   background: transparent;
   color: white;
+}
+.editor-tabs--secondary :deep([role="tab"][aria-selected="true"]) {
+  color: var(--cow-m-ink);
 }
 /* The pill glides to the tab, across rows too. */
 .editor-tabs :deep(.editor-tabs-marker) {
@@ -75,7 +78,7 @@ defineEmits<{ 'update:modelValue': [index: number] }>()
   font-size: 13px;
 }
 .editor-tabs--secondary :deep(.editor-tabs-marker > div) {
-  background: #2b3242;
+  background: var(--cow-m-raised);
 }
 .editor-tabs[data-count="4"] :deep([role="tablist"]) {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;

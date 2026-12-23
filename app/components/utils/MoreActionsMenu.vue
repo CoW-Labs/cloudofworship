@@ -9,7 +9,7 @@
       :aria-expanded="mobile ? open : undefined"
       @click.stop="toggle"
     >
-      <UIcon v-if="mobile" name="i-tabler-dots-vertical" class="size-[22px] text-[#d5dae3]" aria-hidden="true" />
+      <UIcon v-if="mobile" name="i-tabler-dots-vertical" class="size-[22px] text-gray-700 dark:text-[#d5dae3]" aria-hidden="true" />
       <MoreIcon
         v-else
         :class="['w-5 h-5', iconClass || 'text-gray-500 dark:text-[#9aa3b2]']"
@@ -31,7 +31,7 @@
           class="more-modal fixed z-50 flex flex-col shadow-lg"
           :class="[
             flipped ? 'more-modal--up' : 'more-modal--down',
-            { 'more-modal--mobile dark': mobile },
+            { 'more-modal--mobile': mobile },
             { 'opacity-0 pointer-events-none': suppressed },
             flush
               ? 'more-modal--flush min-w-[158px] rounded-xl overflow-hidden bg-white dark:bg-[#131724] ring-1 ring-gray-100 dark:ring-[#0d0f1a]'
