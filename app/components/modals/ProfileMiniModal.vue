@@ -98,6 +98,10 @@
         <PlayIcon class="h-5 w-5 shrink-0" />
         Walkthrough
       </button>
+      <button v-if="canInstall" :class="rowStyles" @click="install('account-menu')">
+        <DownloadIcon class="h-5 w-5 shrink-0" />
+        Install the app
+      </button>
       <a
         href="https://chat.whatsapp.com/DeQX11igCSU6YaOoTqY7GY"
         target="_blank"
@@ -153,6 +157,7 @@ defineEmits<{ (e: "open-settings"): void; (e: "open-profile"): void }>()
 
 const completion = useProfileCompletion()
 const { isGuest } = useGuestMode()
+const { canInstall, install } = useInstallApp()
 
 // A hard document navigation rather than a router push: the popover this menu
 // lives in swallows the in-app transition, and /logout tears the session down

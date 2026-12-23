@@ -56,6 +56,8 @@ describe("service worker cache rotation", () => {
       indexedDB: new IDBFactory(),
       fetch,
       URL,
+      setTimeout,
+      clearTimeout,
     })
 
     let activation: Promise<unknown> | undefined
@@ -74,6 +76,7 @@ describe("service worker cache rotation", () => {
     listeners.get("fetch")?.({
       request: { url: oldAssetUrl, method: "GET", mode: "same-origin" },
       respondWith: (promise: Promise<CachedResponse>) => { response = promise },
+      waitUntil: () => {},
     })
     expect(await response).toBe(oldAsset)
   })

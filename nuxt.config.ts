@@ -211,6 +211,8 @@ export default defineNuxtConfig({
         // The status-bar strip the OS paints above the app. The manifest can
         // only carry one colour, so it is declared per colour scheme here —
         // otherwise a dark-mode install gets a white band over a dark navbar.
+        // These follow the phone; the boot script and useStatusBarTheme then
+        // match them to the theme picked inside the app.
         {
           name: "theme-color",
           media: "(prefers-color-scheme: light)",
@@ -287,6 +289,13 @@ export default defineNuxtConfig({
           rel: "icon",
           type: "image/x-icon",
           href: "/favicon.ico",
+        },
+        {
+          // iOS paints transparent icon corners black, so it gets its own
+          // full-square icon rather than the rounded ones in the manifest.
+          rel: "apple-touch-icon",
+          sizes: "180x180",
+          href: "/apple-touch-icon.png",
         },
         {
           // Requests carry a Bearer header, not cookies, so they travel on the

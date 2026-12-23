@@ -32,6 +32,8 @@
 <script setup lang="ts">
 import mitt from "mitt"
 import { useAppStore } from "~/store/app"
+import { isPhoneDevice } from "~/composables/useGuestMode"
+import { appShellUrls } from "~/utils/appShellUrls"
 
 const isNdiRenderer = import.meta.client && !!window.cowNdi
 const nuxtApp = useNuxtApp()
@@ -46,12 +48,29 @@ if (nuxtApp.$emitter) {
 }
 appStore.setEmitter(emitter)
 
+useStatusBarTheme()
+
 // Single source of truth — the release workflow rewrites useAppVersion.ts.
 const { appVersion } = useAppVersion()
 
-const warmOfflineRoutes = async () => {
+/** Resolves once the service worker is handling this page's requests. */
+const serviceWorkerInControl = () =>
+  new Promise<void>((resolve) => {
+    if (navigator.serviceWorker.controller) return resolve()
+    navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
+      once: true,
+    })
+    // A hard refresh never gets a controller; don't wait on it forever.
+    setTimeout(resolve, 10_000)
+  })
+
+const warmOfflineRoutes = async (startedUncontrolled: boolean) => {
+  await serviceWorkerInControl()
+
+  // A phone is always sent on to /mobile, so that is the console it needs.
+  const home = isPhoneDevice() ? "/mobile" : "/"
   await Promise.allSettled([
-    preloadRouteComponents("/"),
+    preloadRouteComponents(home),
     preloadRouteComponents("/login"),
   ])
 
@@ -59,6 +78,18 @@ const warmOfflineRoutes = async () => {
     fetch("/", { cache: "reload" }),
     fetch("/login", { cache: "reload" }),
   ])
+
+  // On a first visit the page's own files loaded before the service worker
+  // existed, so it never saw them. Ask again (the browser cache answers) so
+  // the app opens offline from the very next launch.
+  if (startedUncontrolled) {
+    await Promise.allSettled(
+      appShellUrls(
+        performance.getEntriesByType("resource").map((entry) => entry.name),
+        window.location.origin
+      ).map((url) => fetch(url))
+    )
+  }
 }
 
 onMounted(() => {
@@ -77,10 +108,11 @@ onMounted(() => {
         }
       })
     } else {
+      const startedUncontrolled = !navigator.serviceWorker.controller
       navigator.serviceWorker
         .register("/sw.js")
         .then(() => navigator.serviceWorker.ready)
-        .then(() => warmOfflineRoutes())
+        .then(() => warmOfflineRoutes(startedUncontrolled))
         .catch((error) => {
           console.warn("Service worker registration failed", error)
         })
@@ -90,6 +122,18 @@ onMounted(() => {
 </script>
 
 <style>
+/* Newer iPhones tint the status bar from the page background rather than the
+   theme-color tag, so the operator shell paints both the same. Scoped to the
+   shell: the livestream page must stay transparent for OBS. */
+html.app-shell-locked,
+html.app-shell-locked body {
+  background-color: #f3f4f6;
+}
+html.dark.app-shell-locked,
+html.dark.app-shell-locked body {
+  background-color: #111722;
+}
+
 .text-2xs {
   font-size: 0.7rem;
   line-height: 0.9rem;
