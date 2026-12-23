@@ -416,6 +416,7 @@ import {
   sharesMeaningfulWord,
   songTitleMatchRank,
   textMatchRank,
+  tidyReference,
   titleHasNumber,
 } from "~/utils/quickSearch"
 import { escapePriority } from "~/composables/useEscapeKey"
@@ -1512,6 +1513,9 @@ const hymnalNumberQuery = computed(() =>
   parseHymnalNumberQuery(searchQuery.value)
 )
 
+// The search as the reference parsing below reads it.
+const referenceTerm = computed(() => tidyReference(searchTerm.value))
+
 const bibleChapterAndVerse = computed(() => {
   // A hymnal number, or a search narrowed to anything but the Bible, has no
   // Bible reference in it however chapter-shaped its number looks.
@@ -1522,13 +1526,13 @@ const bibleChapterAndVerse = computed(() => {
   // / "John 3:5-6" resolve to chapter 3, verses 5-6 (useScripture understands
   // the "start-end" verse form) instead of silently dropping the range.
   const regex = /\b\d+\s*:\s*\d+(?:-\d+)?\b|\b\d+\s\d+(?:-\d+)?\b/g
-  const bibleBookFollowedByJustChapterMatch = searchTerm.value
+  const bibleBookFollowedByJustChapterMatch = referenceTerm.value
     ?.replace("/", "")
     .match(/\b\w+\s+\d+\b(?!\S)/g)
 
   if (
     bibleBookFollowedByJustChapterMatch?.[0] &&
-    !searchTerm.value?.match(regex)
+    !referenceTerm.value?.match(regex)
   ) {
     const standaloneChapter = Number(
       bibleBookFollowedByJustChapterMatch?.[0]?.split(" ")?.[1] || 1
@@ -1537,7 +1541,7 @@ const bibleChapterAndVerse = computed(() => {
     return `${standaloneChapter}:${verse}`
   }
 
-  const match = searchTerm.value
+  const match = referenceTerm.value
     ?.replace("/", "")
     .match(regex)?.[0]
     ?.replaceAll(" ", ":")
@@ -1546,14 +1550,14 @@ const bibleChapterAndVerse = computed(() => {
 
 // The book-name-only portion of the query once a chapter/verse has been
 // recognised (see `bibleChapterAndVerse` above) — e.g. "Psa 101" -> "Psa",
-// "Psa 127 24" -> "Psa", "Psa 27:4" -> "Psa". Reads off `searchTerm`, which
+// "Psa 127 24" -> "Psa", "Psa 27:4" -> "Psa". Reads off `referenceTerm`, which
 // always catches up with the box, rather than a copy frozen on some earlier
 // query, so it can't get stuck on a stale value once a two-digit number
 // appears anywhere in the query.
 const bibleBookQuery = computed(() => {
   if (!bibleChapterAndVerse.value) return ""
   return (
-    searchTerm.value
+    referenceTerm.value
       ?.replaceAll("/", "")
       .replace(/\s*:\s*\d+(?:-\d+)?\s*$/, "")
       .replace(/(\s+\d+(?:-\d+)?){1,2}\s*$/, "")

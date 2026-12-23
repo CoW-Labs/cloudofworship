@@ -262,11 +262,28 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
       appStore.setDefaultBibleVersion(version)
     }
 
+    // A range running past the end of the chapter is named by what it holds.
+    const last = [...verses].reverse().find((verse) => {
+      const position = verseMap.get(`${book}:${chapter}:${verse}`)
+      return position !== undefined && !!data[position]?.scripture
+    })
+    let shown = verseRaw
+    let shortLabel = label
+    // Versions leave single verses out mid-chapter (NIV has no Matthew 17:21),
+    // so only a chapter with nothing further on counts as ended.
+    const chapterEnded = [1, 2, 3].every(
+      (step) => !verseMap.has(`${book}:${chapter}:${last! + step}`)
+    )
+    if (last && last < verses.at(-1)! && chapterEnded) {
+      shown = last > verses[0]! ? `${verses[0]}-${last}` : verses[0]!
+      shortLabel = `${book}:${chapter}:${shown}`
+    }
+
     return {
-      label: `${bibleBooks?.[book - 1]} ${chapter}:${verseRaw}`,
+      label: `${bibleBooks?.[book - 1]} ${chapter}:${shown}`,
       content: scripture,
       version,
-      labelShortFormat: label,
+      labelShortFormat: shortLabel,
     }
   } catch (err) {
     console.error('[useScripture] Unexpected error:', err)
