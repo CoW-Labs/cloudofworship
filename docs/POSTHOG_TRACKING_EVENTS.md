@@ -66,6 +66,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `CANVAS_BOX_DELETED` | `slideType` | A custom text box was deleted | ✅ Added |
 | `CANVAS_BOX_STYLED` | `slideType`, `property` (`alignment`, `fontSizePercent`, `color`, `bold`, `uppercase`, `outlined`, `linesBackground` or `font`) | A toolbar text style change was applied to the selected text box | ✅ Added |
 | `SLIDE_TEXT_COLOR_CHANGED` | `slideType` | A text colour was picked for a song, hymn, setlist or Bible slide; a pick while a text box is selected is `CANVAS_BOX_STYLED` instead | ✅ Added |
+| `ANNOTATE_OPENED` | `slideType` | "Annotate" clicked on a selected text box | ✅ Added |
+| `ANNOTATION_ADDED` | `slideType`, `color` (`yellow`, `green`, `pink`, `blue`), `wordCount`, `isLive` | Words in a text box were highlighted; one event per drag or click. `isLive` is whether that slide was on screen. The words are never sent | ✅ Added |
+| `ANNOTATION_REMOVED` | `slideType`, `method` (`click` for one highlight, `clear` for all in the box), `isLive` | Highlights were removed from a text box | ✅ Added |
 | `CANVAS_LAYOUT_RESET` | `slideType` | A slide's text boxes were removed, returning it to its own layout | ✅ Added |
 | `SLIDE_RENAME_OPENED` | `slideType` | The name on a schedule grid card was clicked, opening the rename field | ✅ Added |
 | `SLIDE_RENAMED` | `slideType`, `reset` | A new name was saved from the grid card (Enter or leaving the field). The name then survives later edits. `reset: true` means the field was emptied, so the slide went back to its automatic name. Escape or an unchanged name sends nothing | ✅ Added |
@@ -124,7 +127,19 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `BACKGROUND_UPLOAD_COMPLETED` | `kind`, `source`, `durationMs` | The background file reached the cloud and the slide was saved with its cloud URL | ✅ Added |
 | `BACKGROUND_UPLOAD_FAILED` | `kind`, `source`, `reason` | The background stayed on this device or could not be saved. `reason`: `save-failed`, `offline`, `quota`, `upload-error`. `source` is also `picker` for the background list's own upload | ✅ Added |
 | `BACKGROUND_UPLOAD_RETRIED` | `outcome` | Retry tapped on a slide card whose background stayed behind. `outcome`: `completed`, `failed`, `no-files` | ✅ Added |
-| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser` | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_APP_OPENED` | `plan` (`free`, `teams`), `newUser`, `installed` (opened from the home screen, the only sign of an iPhone install) | `/mobile` opened, once per page load, sent once the plan is known. Open to every plan since the Teams wall was removed | ✅ Added |
+| `MOBILE_EDITOR_OPENED` | `slideType` | A slide opens in the mobile editor | ✅ Added |
+| `MOBILE_EDITOR_TAB_SELECTED` | `tab` | The operator opens a mobile editor tab or the Scripture picker | ✅ Added |
+| `MOBILE_VERSE_SELECTED` | `slideType` | The operator taps a verse or Chorus in the mobile editor | ✅ Added |
+| `MOBILE_SLIDE_SWIPED` | `slideType`, `direction` (`next`, `previous`) | A swipe on the mobile editor's preview moved the slide on or back. The arrows send nothing | ✅ Added |
+| `MOBILE_EDIT_UNDO_USED` | `action` (`undo`, `redo`), `slideType` | The mobile editor's undo or redo button took back, or put back, an edit to the open slide | ✅ Added |
+| `INSTALL_PROMPT_SHOWN` | `source` (`mobile-card`), `method` (`prompt`, `api`, `guide`) | The install card appeared on `/mobile`, once per page load | ✅ Added |
+| `INSTALL_PROMPT_DISMISSED` | `method` | The install card was closed; it does not come back on that device | ✅ Added |
+| `INSTALL_PROMPT_ANSWERED` | `source` (`mobile-card`, `account-menu`), `method` (`prompt`, `api`), `outcome` (`accepted`, `dismissed`) | The browser's own install dialog was answered | ✅ Added |
+| `INSTALL_PROMPT_FAILED` | `source`, `method`, `error` | The browser refused to open the install dialog | ✅ Added |
+| `INSTALL_GUIDE_OPENED` | `source` | iPhone or iPad opened the Add to Home Screen steps | ✅ Added |
+| `APP_INSTALLED` | - | The browser finished installing the app, from our button or its own menu. iPhones never report this; use `installed` on `MOBILE_APP_OPENED` | ✅ Added |
+| `LINK_SHARED` | `linkType` (`schedule`, `livestream`, `stagestream`) | A link was sent through the phone's share sheet. Without one the link is copied instead | ✅ Added |
 | `MOBILE_FIRST_RUN_SHOWN` | - | First-Sunday card shown to a new phone signup, once per device | ✅ Added |
 | `MOBILE_FIRST_RUN_STEP_COMPLETED` | `step` (`schedule`, `song`, `scripture`) | A first-run step done: service named, or a song / scripture slide added from the panel it opened | ✅ Added |
 | `MOBILE_FIRST_RUN_SKIPPED` | `step`, `closed` (true when the card was closed rather than one step skipped) | A first-run step skipped, or the card closed before the end | ✅ Added |
@@ -170,13 +185,16 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `LIVE_WINDOW_FULLSCREEN_SETTINGS_CHANGED` | - | Fullscreen setting toggled | ✅ Exists |
 | `LINES_PER_SLIDE_SETTINGS_CHANGED` | - | Lines per slide updated | ✅ Exists |
 | `ANIMATIONS_SETTINGS_CHANGED` | - | Animation preferences changed | ✅ Exists |
+| `BIBLE_VERSIONS_LIST_EXPANDED` | `versionCount` | "See more" clicked under Available Versions in Bible Slide Settings | ✅ Added |
+| `BIBLE_VERSE_NUMBERS_CHANGED` | `on` | "Show verse numbers" toggled in Bible Slide Settings | ✅ Added |
 | `FOOTNOTES_SETTINGS_CHANGED` | - | Footnote display toggled | ✅ Exists |
 | `SONG_AND_HYMN_LABELS_SETTINGS_CHANGED` | - | Label display preferences changed | ✅ Exists |
 | `TRANSITION_INTERVAL_SETTINGS_CHANGED` | - | Slide transition timing updated | ✅ Exists |
 | `SLIDE_TRANSITION_CHANGED` | `transitionType`, `scope` (`global` or `slide`) | The slide transition style was changed in settings or for one slide (`default` when a slide goes back to following settings) | ✅ Added |
+| `SLIDE_PAIR_TRANSITION_CHANGED` | `transition` (`smooth`, `fade` or `cut`) | How a slide pair comes on, leaves and changes layout was changed | ✅ Added |
 | `DISPLAY_ROLE_CHANGED` | `role` (`Live display`, `Stage display`, `Slides-only display` or `none`), `previousRole` | A screen was given or lost a role in Display settings | ✅ Added |
 | `WINDOW_PADDING_SETTINGS_CHANGED` | - | Display padding adjusted | ✅ Exists |
-| `DEFAULT_BACKGROUND_SETTINGS_CHANGED` | - | Default slide background set | ✅ Exists |
+| `DEFAULT_BACKGROUND_SETTINGS_CHANGED` | `slide_type` (includes `pair`), `enabled`, `cleared` | Default slide or slide pair background set (also from the editor's Pair background tab) | ✅ Exists |
 | `TOGGLE_DARK_MODE` | `darkMode` | Theme toggled | ✅ Exists |
 | `DEFAULT_FONT_CHANGED` | `fontFamily` | Default font updated | ⚠️ Missing |
 | `SLIDE_THEME_APPLIED` | `themeName` | Pre-built theme applied | ⚠️ Missing |
@@ -229,10 +247,11 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `MEDIA_UPLOADED` | `mediaType`, `fileSize`, `source` | User uploads image/video | ⚠️ Missing |
 | `YOUTUBE_VIDEO_ADDED` | `videoUrl` | YouTube video embedded | ⚠️ Missing |
 | `VIMEO_VIDEO_ADDED` | `videoUrl` | Vimeo video embedded | ⚠️ Missing |
+| `TEMPLATE_THEME_CHANGED` | `themeId` (`default` for the original colours), `from`, `slideType`? | A colour theme was picked for slide templates; `from` is `gallery` (recolours the cards) or `editor` (recolours the slide, with its `slideType`) | ✅ Added |
 | `TEMPLATES_PAGE_OPENED` | `hasAccess`, `mode` | Slide Templates gallery opened; `mode` is `new-slide`, `look` when restyling a verse or song, or `text-line` when opened from a transcript line | ✅ Added |
-| `NEW_TEMPLATE_SLIDE_CREATED` | `templateId`, `source`, `category`, `from`? | A template was used to make a new slide; `source` is `starter` or `church`; `from` is `transcript` when made from a sermon transcript line | ✅ Added |
+| `NEW_TEMPLATE_SLIDE_CREATED` | `templateId`, `source`, `category`, `themeId`, `from`? | A template was used to make a new slide; `themeId` is `default` in its original colours; `source` is `starter` or `church`; `from` is `transcript` when made from a sermon transcript line | ✅ Added |
 | `TRANSCRIPT_LINE_TEMPLATE_OPENED` | none | The palette on a sermon transcript line was clicked, opening the gallery with that line as the text | ✅ Added |
-| `TEMPLATE_LOOK_APPLIED` | `templateId`, `source`, `look` | A verse or song slide took a template's look and kept its words; `look` is `scripture` or `song` | ✅ Added |
+| `TEMPLATE_LOOK_APPLIED` | `templateId`, `source`, `look`, `themeId` | A verse or song slide took a template's look and kept its words; `look` is `scripture` or `song` | ✅ Added |
 | `SAVE_AS_TEMPLATE_OPENED` | `slideType`, `hasBoxes` | "Save as Template" opened on a slide; `hasBoxes` is false when the slide has no free layout yet | ✅ Added |
 | `TEMPLATE_SAVED` | `category`, `slideType`, `keptText`, `boxCount` | A church saved a slide as its own template | ✅ Added |
 | `TEMPLATE_SAVE_FAILED` | `error` | Saving a template failed | ✅ Added |
@@ -253,8 +272,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `NEW_ALERT_SENT` | - | Alert sent from the old alert panel. Stops once `overlays-v2` is on for everyone (alerts become an overlay type) | ✅ Exists (legacy) |
 | `SLIDE_OVERLAY_SHOWN` | `slideId`, `slideType` | Old overlay slide shown. Stops with `overlays-v2` | ✅ Exists (legacy) |
 | `SLIDE_OVERLAY_CLEARED` | - | Old overlay slide taken down. Since Dec 2026 it fires only when one was showing and the operator cleared it; before that it also fired on every schedule switch | ✅ Exists (legacy) |
-| `OVERLAY_PANEL_OPENED` | `source` (`quick_action`, `alert_action`, `tray`, `duplicate`) | The Add overlay panel opened | ✅ Exists |
-| `OVERLAY_CREATED` | `type`, `style`, `source?`, `removeBg?` (logos: `off`, `auto`, `black`, `white`, `green`) | A new overlay saved to the church's library | ✅ Exists |
+| `OVERLAY_PANEL_OPENED` | `source` (`quick_action`, `alert_action`, `tray`, `duplicate`, `transcript`) | The Add overlay panel opened | ✅ Exists |
+| `TRANSCRIPT_LINE_OVERLAY_OPENED` | none | The overlay button on a sermon transcript line was clicked, opening the overlay panel with that line as the text | ✅ Added |
+| `OVERLAY_CREATED` | `type`, `style`, `from?`, `removeBg?` (logos: `off`, `auto`, `black`, `white`, `green`) | A new overlay saved to the church's library; `from` is `transcript` when it started from a sermon transcript line | ✅ Exists |
 | `OVERLAY_CHANGED` | `type`, `setting` (`position`, `size`, `style`, `outputs`, `auto_hide`, `remove_bg`, `content`) | One setting of a saved overlay changed; one event per setting | ✅ Exists |
 | `OVERLAY_SHOWN` | `type`, `style`, `zone`, `outputs`, `autoHide`, `source`, `activeCount` | An overlay went on screen | ✅ Exists |
 | `OVERLAY_HIDDEN` | `type`, `reason` (`manual`, `auto`, `deleted`) | One overlay came off screen | ✅ Exists |

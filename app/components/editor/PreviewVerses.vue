@@ -1,17 +1,29 @@
 <template>
   <div
     ref="versesPreview"
-    class="verse-preview behavior-smooth absolute bg-white dark:bg-[#222938] right-0 left-0 top-[46px] z-40 overflow-auto shadow-lg rounded-b-2xl"
+    class="behavior-smooth overflow-auto bg-white dark:bg-[#222938]"
+    :class="inline ? ['mobile-verse-list overscroll-contain', { 'mobile-verse-list--glides': glide }] : 'verse-preview absolute right-0 left-0 top-[46px] z-40 rounded-b-2xl shadow-lg'"
   >
+    <!-- One highlight that glides to the active verse, so the eye is carried
+         to where the slide went. -->
     <div
-      v-if="slide?.type === slideTypes.songSetlist"
-      class="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-gray-100 dark:bg-[#171d2b] px-4 py-3 border-b border-gray-200 dark:border-[#2b3344]"
+      v-if="inline && glide"
+      class="mobile-verse-glide"
+      :class="{ 'mobile-verse-glide--still': !glide.moves }"
+      :style="{ transform: `translateY(${glide.top}px)`, height: `${glide.height}px` }"
+      aria-hidden="true"
+    />
+    <div
+      v-if="slide?.type === slideTypes.songSetlist && section !== 'verses'"
+      class="flex gap-2 border-b border-gray-200 bg-gray-100 px-4 py-3 dark:border-[#2b3344] dark:bg-[#171d2b]"
+      :class="inline ? 'flex-col' : 'sticky top-0 z-10 overflow-x-auto'"
     >
       <!-- Drag a song to reorder the setlist; the active song stays active. -->
       <CowDraggable
         :model-value="songOrder"
         item-key="id"
         class="flex gap-2"
+        :class="{ 'w-full flex-col': inline }"
         :animation="200"
         ghost-class="opacity-50"
         :delay="150"
@@ -19,40 +31,45 @@
         @update:model-value="reorderSongs"
       >
         <template #item="{ element: item, index }">
-      <div
-        role="button"
-        tabindex="0"
-        class="group relative min-w-[150px] max-w-[210px] rounded-md border border-transparent px-3 py-2 pr-9 text-left transition-all cursor-pointer outline-none text-black dark:text-white"
-        :class="
-          item.id === activeSongId
-            ? 'bg-gray-200 dark:bg-[#2b3242] shadow-sm ring-2 ring-primary-300 dark:ring-primary-500/50'
-            : 'bg-gray-100 dark:bg-[#171d2b] hover:bg-gray-200 dark:hover:bg-[#2b3242] focus:bg-gray-200 dark:focus:bg-[#2b3242]'
-        "
-        @click="$emit('goto-song', savedSongIndex(item))"
-        @keydown.enter.prevent="$emit('goto-song', savedSongIndex(item))"
-        @keydown.space.prevent="$emit('goto-song', savedSongIndex(item))"
-      >
-        <p class="truncate text-sm font-bold leading-tight">
-          {{ item.song?.title || `Song ${index + 1}` }}
-        </p>
-        <p
-          class="truncate text-xs leading-tight text-black/70 dark:text-white/70"
-        >
-          {{ item.song?.artist || "Unknown artist" }}
-        </p>
-        <div
-          class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
-        >
-          <UButton
-            icon="i-tabler-trash"
-            size="xs"
-            variant="ghost"
-            color="gray"
-            class="h-8 w-8 p-0 grid place-items-center hover:bg-gray-200 dark:hover:bg-[#333c4e]"
-            @click.stop="$emit('remove-song', savedSongIndex(item))"
-          />
-        </div>
-      </div>
+          <div
+            role="button"
+            tabindex="0"
+            class="group relative min-w-0 rounded-md border border-transparent px-3 py-2 text-left transition-all cursor-pointer outline-none text-black dark:text-white"
+            :class="[
+              inline ? 'min-h-11 w-full pr-12' : 'min-w-[150px] max-w-[210px] pr-9',
+              item.id === activeSongId
+                ? 'bg-gray-200 dark:bg-[#2b3242] shadow-sm ring-2 ring-primary-300 dark:ring-primary-500/50'
+                : 'bg-gray-100 dark:bg-[#171d2b] hover:bg-gray-200 dark:hover:bg-[#2b3242] focus:bg-gray-200 dark:focus:bg-[#2b3242]'
+            ]"
+            @click="$emit('goto-song', savedSongIndex(item))"
+            @keydown.enter.prevent="$emit('goto-song', savedSongIndex(item))"
+            @keydown.space.prevent="$emit('goto-song', savedSongIndex(item))"
+          >
+            <p class="truncate text-sm font-bold leading-tight">
+              {{ item.song?.title || `Song ${index + 1}` }}
+            </p>
+            <p
+              class="truncate text-xs leading-tight text-black/70 dark:text-white/70"
+            >
+              {{ item.song?.artist || "Unknown artist" }}
+            </p>
+            <div
+              class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center justify-center transition-opacity"
+              :class="section === 'songs' ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'"
+            >
+              <UButton
+                icon="i-tabler-trash"
+                size="xs"
+                variant="ghost"
+                color="gray"
+                :aria-label="`Remove ${item.song?.title || `song ${index + 1}`}`"
+                class="h-8 w-8 p-0 grid place-items-center hover:bg-gray-200 dark:hover:bg-[#333c4e]"
+                :class="{ 'min-h-11 min-w-11': inline }"
+                @keydown.stop
+                @click.stop="$emit('remove-song', savedSongIndex(item))"
+              />
+            </div>
+          </div>
         </template>
       </CowDraggable>
     </div>
@@ -68,23 +85,33 @@
         :id="convertStringToSlug(`${bibleChapter + '-' + verseTemp?.verse}`)"
         class="item rounded-none flex gap-4 px-5 py-3 justify-start border-t border-gray-100 dark:border-[#2b3344] hover:bg-gray-100 dark:hover:bg-[#2b3344] cursor-pointer w-[100%] text-left items-start font-normal text-black dark:text-white"
         :class="{
+          'mobile-verse-row mobile-verse-row--bible': inline,
+          'mobile-verse-row--active': inline && `${bibleChapter}:${verseTemp?.verse}` === verse,
           'bg-gray-100 dark:bg-[#2b3344]':
-            `${bibleChapter}:${verseTemp?.verse}` === verse,
+            !inline && `${bibleChapter}:${verseTemp?.verse}` === verse,
         }"
+        :aria-current="inline && `${bibleChapter}:${verseTemp?.verse}` === verse ? 'true' : undefined"
         @click="$emit('goto-verse', `${bibleChapter}:${verseTemp?.verse}`)"
       >
         <div
-          class="flex-initial min-w-[7ch] text-xs font-semibold text-gray-500 dark:text-[#7d8695]"
+          class="verse-reference flex-initial min-w-[7ch] text-xs font-semibold text-gray-500 dark:text-[#7d8695]"
         >
-          {{
+          <template v-if="inline">{{ verseTemp?.verse }}</template>
+          <template v-else>{{
             `${bibleChapter?.substring(bibleChapter?.lastIndexOf(" "))}:${
               verseTemp?.verse
             }`
-          }}
+          }}</template>
         </div>
-        <div class="flex-initial w-[100%] text-sm leading-relaxed">
+        <div class="verse-words flex-initial w-[100%] text-sm leading-relaxed">
           {{ formatScripturePreview(verseTemp?.scripture) }}
         </div>
+        <span
+          v-if="inline && onScreen && `${bibleChapter}:${verseTemp?.verse}` === verse"
+          class="mobile-on-screen shrink-0 text-[13px] font-semibold text-red-300"
+        >
+          On screen
+        </span>
       </UButton>
     </template>
 
@@ -99,10 +126,10 @@
         :id="item.type === 'chorus' ? 'chorus' : `verse-${item.verseNum}`"
         class="item rounded-none flex gap-4 px-5 py-3 justify-start border-t border-gray-100 dark:border-[#2b3344] hover:bg-gray-100 dark:hover:bg-[#2b3344] cursor-pointer w-[100%] text-left items-start font-normal text-black dark:text-white"
         :class="{
+          'mobile-verse-row': inline,
+          'mobile-verse-row--active': inline && (item.type === 'chorus' ? displayedVerse === 'Chorus' : `Verse ${item.verseNum}` === displayedVerse),
           'bg-gray-100 dark:bg-[#2b3344]':
-            item.type === 'chorus'
-              ? verse === 'Chorus'
-              : `Verse ${item.verseNum}` === verse,
+            !inline && (item.type === 'chorus' ? verse === 'Chorus' : `Verse ${item.verseNum}` === verse),
         }"
         @click="
           $emit(
@@ -123,7 +150,7 @@
     </template>
 
     <!-- Song verses -->
-    <template v-else>
+    <template v-else-if="section !== 'songs'">
       <UButton
         block
         variant="ghost"
@@ -133,9 +160,12 @@
         :id="convertStringToSlug(`Verse ${Number(index) + 1}`)"
         class="item rounded-none flex gap-4 px-5 py-3 justify-start border-t border-gray-100 dark:border-[#2b3344] hover:bg-gray-100 dark:hover:bg-[#2b3344] cursor-pointer w-[100%] text-left items-start font-normal text-black dark:text-white"
         :class="{
+          'mobile-verse-row': inline,
+          'mobile-verse-row--active': inline && `Verse ${Number(index) + 1}` === verse,
           'bg-gray-100 dark:bg-[#2b3344]':
-            `Verse ${Number(index) + 1}` === verse,
+            !inline && `Verse ${Number(index) + 1}` === verse,
         }"
+        :aria-current="inline && `Verse ${Number(index) + 1}` === verse ? 'true' : undefined"
         @click="$emit('goto-verse', `Verse ${Number(index) + 1}`)"
       >
         <div
@@ -158,7 +188,9 @@
   </div>
 </template>
 <script setup lang="ts">
+import { useResizeObserver } from "@vueuse/core"
 import { useAppStore } from "~/store/app"
+import { motionReduced } from "~/utils/motion"
 import {
   buildTranslationLookup,
   getSongTranslation,
@@ -169,6 +201,7 @@ import type {
   Scripture,
   Slide,
   BibleVerse,
+  Hymn,
   Song,
   SongSetlistData,
   SongSetlistItem,
@@ -177,6 +210,9 @@ import type {
 const props = defineProps<{
   slide: Slide
   verse: string
+  section?: "songs" | "verses"
+  inline?: boolean
+  onScreen?: boolean
 }>()
 const emit = defineEmits<{
   (e: "goto-verse", verse: string): void
@@ -186,7 +222,8 @@ const emit = defineEmits<{
 }>()
 
 const allChapterVerses = ref<BibleVerse[]>()
-const relatedData = ref<any>({})
+const relatedData = ref<Hymn | Song | null>(null)
+const displayedVerse = computed(() => props.inline ? props.verse.split(":")[0] : props.verse)
 const bibleChapter = computed(() => props.verse?.split(":")?.[0])
 const versesPreview = ref<HTMLDivElement | null>(null)
 const setlistData = computed<SongSetlistData>(() => {
@@ -227,7 +264,7 @@ const hymnVersesWithChorus = computed(() => {
     verseNum: number
   }[] = []
   const verses = relatedData.value?.verses || []
-  const chorus = relatedData.value?.chorus
+  const chorus = (relatedData.value as Hymn | null)?.chorus
   const hasChorus = props.slide?.hasChorus && chorus && chorus !== "false"
 
   verses.forEach((verse: string, index: number) => {
@@ -253,28 +290,25 @@ const getAllChapterVerses = async () => {
 const getSongOrHymnObj = async () => {
   switch (props.slide?.type) {
     case slideTypes.hymn:
-      const hymn = await useHymn(props.slide?.songId!!)
-      relatedData.value = hymn
-      break
-    case slideTypes.song:
-      // console.log(props.slide)
-      const song = await useSong(
-        (props.slide?.data as Song) || props.slide?.songId!!,
+      return useHymn(props.slide.songId!)
+    case slideTypes.song: {
+      const song = songOnSlide(props.slide)
+      return useSong(
+        song ? { ...song } : props.slide.songId!,
         props.slide?.slideStyle?.linesPerSlide
       )
-      relatedData.value = song
-      break
+    }
     case slideTypes.songSetlist: {
-      const setlistData = props.slide?.data as SongSetlistData | undefined
-      const activeItem = setlistData?.songs?.[setlistData?.activeSongIndex || 0]
-      relatedData.value = activeItem
-        ? await useSong(
-            activeItem.song || activeItem.songId,
+      const activeItem = setlistData.value.songs[setlistData.value.activeSongIndex]
+      return activeItem
+        ? useSong(
+            activeItem.song ? { ...activeItem.song } : activeItem.songId,
             props.slide?.slideStyle?.linesPerSlide
           )
-        : {}
-      break
+        : null
     }
+    default:
+      return null
   }
 }
 
@@ -284,7 +318,7 @@ const verseTranslations = computed<string[][]>(() => {
   const verses: string[] = relatedData.value?.verses || []
   if (props.slide?.type === slideTypes.hymn) return []
   const song =
-    [songOnSlide(props.slide), relatedData.value].find((candidate) =>
+    [songOnSlide(props.slide), relatedData.value as Song | null].find((candidate) =>
       getSongTranslation(candidate)
     ) || null
   const translation = getSongTranslation(song)
@@ -323,8 +357,51 @@ onMounted(() => {
   nextTick(() => scrollActiveVerseIntoView())
 })
 
+// The phone's list: where the highlight sits, measured from the active row.
+const glide = ref<{ top: number; height: number; moves: boolean } | null>(null)
+const activeRow = () =>
+  versesPreview.value?.querySelector<HTMLElement>(".mobile-verse-row--active")
+
+const placeGlide = () => {
+  const list = versesPreview.value
+  const row = activeRow()
+  if (!list || !row) {
+    glide.value = null
+    return
+  }
+  const previous = glide.value
+  const top = row.offsetTop
+  glide.value = {
+    top,
+    height: row.offsetHeight,
+    // Across half a chapter it would only streak past, so it jumps.
+    moves: !!previous && Math.abs(previous.top - top) < list.clientHeight,
+  }
+}
+
+// Keeps the active verse in the middle, so the next one is always in view.
+const followActiveVerse = () => {
+  const list = versesPreview.value
+  const settled = !!glide.value
+  placeGlide()
+  if (!list || !glide.value) return
+  const { top, height, moves } = glide.value
+  list.scrollTo({
+    top: top - (list.clientHeight - height) / 2,
+    behavior: settled && moves && !motionReduced() ? "smooth" : "instant",
+  })
+}
+
+if (props.inline) {
+  // The rows arrive after the chapter or song has loaded, and rewrap when the
+  // phone turns.
+  watch([allChapterVerses, relatedData], followActiveVerse, { flush: "post" })
+  useResizeObserver(versesPreview, placeGlide)
+}
+
 const scrollActiveVerseIntoView = () => {
   if (!versesPreview.value) return
+  if (props.inline) return followActiveVerse()
 
   let selector: string | null = null
 
@@ -340,10 +417,10 @@ const scrollActiveVerseIntoView = () => {
     }
   } else if (props.slide?.type === slideTypes.hymn) {
     // Hymn IDs: "chorus" or "verse-{n}"
-    if (props.verse === "Chorus") {
+    if (displayedVerse.value === "Chorus") {
       selector = "#chorus"
     } else {
-      const verseNum = props.verse?.split(" ")?.[1]
+      const verseNum = displayedVerse.value?.split(" ")?.[1]
       if (verseNum) selector = `#verse-${verseNum}`
     }
   } else {
@@ -393,8 +470,7 @@ watch(
 )
 
 watch(bibleChapter, () => {
-  getAllChapterVerses()
-  // console.log(bibleChapter.value)
+  if (props.slide.type === slideTypes.bible) getAllChapterVerses()
 })
 
 // Re-fetch chapter verses when the user switches Bible translation.
@@ -416,8 +492,14 @@ watch(
 
 watch(
   () => props.slide,
-  () => {
-    getSongOrHymnObj()
+  async (_slide, _previous, onCleanup) => {
+    if (props.section === "songs") return
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    const data = await getSongOrHymnObj()
+    if (cancelled) return
+    relatedData.value = data
+    if (props.section === "verses") nextTick(scrollActiveVerseIntoView)
   },
   { immediate: true }
 )
@@ -465,3 +547,83 @@ const getNumberRange = (number: number, rangeBound = 20) => {
   return Array.from(range)
 }
 </script>
+
+<style scoped>
+.mobile-verse-list {
+  position: relative;
+  background: transparent;
+}
+.mobile-verse-glide {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: 14px;
+  background: #222938;
+  pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1),
+    height 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.mobile-verse-glide--still {
+  transition: none;
+}
+.mobile-verse-list .mobile-verse-row {
+  align-items: baseline;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 4px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #a7afbd;
+  position: relative;
+  transition: color 0.2s ease, scale 0.16s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.mobile-verse-list .mobile-verse-row--active {
+  background: #222938;
+  color: white;
+}
+.mobile-verse-list--glides .mobile-verse-row--active {
+  background: transparent;
+}
+.mobile-verse-list .mobile-verse-row:active {
+  scale: 0.985;
+  color: white;
+}
+/* A tap leaves a phone's row in its hover state, which read as a second
+   active verse. */
+@media (hover: hover) {
+  .mobile-verse-list .mobile-verse-row:not(.mobile-verse-row--active):hover {
+    background: rgba(34, 41, 56, 0.6);
+    color: white;
+  }
+}
+.mobile-on-screen {
+  animation: on-screen-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes on-screen-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px) scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-verse-glide {
+    transition: none;
+  }
+  .mobile-on-screen {
+    animation: none;
+  }
+}
+.mobile-verse-row--bible .verse-reference {
+  flex: none;
+  min-width: 14px;
+  color: #c084fc;
+  font-size: 15px;
+}
+.mobile-verse-row--bible .verse-words {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+</style>

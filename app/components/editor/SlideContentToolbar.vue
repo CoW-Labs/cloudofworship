@@ -1,26 +1,30 @@
 <template>
   <div
     v-show="slide?.type !== slideTypes.presentation"
-    class="editor-floating-toolbar absolute z-30 top-[46px] left-2 right-2 flex"
+    class="editor-floating-toolbar flex"
+    :class="section ? 'mobile-format-toolbar shrink-0' : 'absolute z-30 top-[46px] left-2 right-2'"
   >
     <!-- The pill is the scroller, so a toolbar wider than the slide keeps its
          rounded ends and shadow and scrolls inside them. -->
     <div
-      class="content-toolbar-pill relative mx-auto min-w-0 max-w-full bg-white dark:bg-[#171d2b] rounded-full shadow-lg ring-1 ring-gray-200/70 dark:ring-white/5"
+      class="content-toolbar-pill relative min-w-0 max-w-full"
+      :class="section ? 'w-full' : 'mx-auto rounded-full bg-white shadow-lg ring-1 ring-gray-200/70 dark:bg-[#171d2b] dark:ring-white/5'"
     >
       <div
         ref="scrollStrip"
-        class="cow-scroll-strip cow-scroll-strip--bare overflow-x-auto rounded-full"
+        :class="section ? '' : 'cow-scroll-strip cow-scroll-strip--bare overflow-x-auto rounded-full'"
       >
         <!-- `relative` so the font and lines selects, which place their trigger
            absolutely, scroll with the row instead of staying put. -->
         <div
-          class="relative flex w-max items-center gap-1 px-2 py-1 text-gray-600 dark:text-[#a7afbd]"
+          class="relative items-center text-gray-600 dark:text-[#a7afbd]"
+          :class="section ? ['mobile-controls', `mobile-${section}-controls`] : 'flex w-max gap-1 px-2 py-1'"
         >
           <!-- CAMERA EFFECTS: a camera slide has no text, so these are all its
              toolbar shows. -->
-          <template v-if="isCamera">
+          <template v-if="isCamera && (!section || section === 'camera')">
             <UPopover
+              :class="{ 'mobile-effect': section }"
               v-model:open="effectMenuOpen"
               mode="click"
               :popper="{ placement: 'bottom-start', strategy: 'fixed' }"
@@ -57,9 +61,10 @@
 
             <UPopover
               v-if="effectPanel"
+              :class="{ 'mobile-adjust': section }"
               v-model:open="effectPanelOpen"
               mode="click"
-              :popper="{ placement: 'bottom', strategy: 'fixed' }"
+              :popper="{ placement: section ? 'top' : 'bottom', strategy: 'fixed' }"
               :ui="{
                 ring: 'ring-0',
                 background: 'bg-transparent',
@@ -97,10 +102,12 @@
             </UPopover>
           </template>
 
-          <template v-else>
+          <template v-else-if="!isCamera">
+            <template v-if="showTextControls">
             <!-- SLIDE CONTENT CASE CONTROLS -->
             <CowTooltip
               text="Uppercase"
+              :class="{ 'mobile-text-uppercase': section === 'text' }"
               :shortcut="shortcutIds.slideUppercase"
               v-if="
                 !(
@@ -110,7 +117,7 @@
                 )
               "
             >
-              <UButton
+              <UButton aria-label="Uppercase"
                 @click="
                   $emit('update-style', {
                     ...slide.slideStyle,
@@ -136,6 +143,7 @@
             <!-- SLIDE CONTENT BOLD CONTROLS -->
             <CowTooltip
               text="Bold text"
+              :class="{ 'mobile-text-bold': section === 'text' }"
               :shortcut="shortcutIds.slideBold"
               v-if="
                 !(
@@ -145,7 +153,7 @@
                 )
               "
             >
-              <UButton
+              <UButton aria-label="Bold text"
                 @click="
                   $emit('update-style', {
                     ...slide.slideStyle,
@@ -166,7 +174,7 @@
 
             <!-- SLIDE CONTENT LINE BACKGROUND CONTROLS -->
             <CowTooltip
-              text="Line background"
+              text="Line background" :class="{ 'mobile-highlight': section }"
               :shortcut="shortcutIds.slideLineBackground"
               v-if="
                 !(
@@ -175,7 +183,7 @@
                 )
               "
             >
-              <UButton
+              <UButton aria-label="Line background"
                 @click="
                   $emit('update-style', {
                     ...slide.slideStyle,
@@ -198,7 +206,7 @@
 
             <!-- TEXT STYLE TOGGLES: kept together at the front of the strip -->
             <!-- SONG TRANSLATION: only when the song on screen has one -->
-            <CowTooltip v-if="hasSongTranslation" text="Show translation">
+            <CowTooltip v-if="hasSongTranslation" text="Show translation" :class="{ 'mobile-translation': section }">
               <UButton
                 @click="
                   $emit('update-style', {
@@ -213,13 +221,15 @@
                 :aria-pressed="isTranslationShown(slide)"
                 aria-label="Show translation"
                 icon="i-ph-translate"
+                :label="section ? 'Translation' : undefined"
                 variant="ghost"
                 color="gray"
               />
             </CowTooltip>
 
+            </template>
             <CowTooltip
-              v-if="isMediaFileButNotExternalMedia"
+              v-if="(!section || section === 'background') && isMediaFileButNotExternalMedia"
               text="Background fill type"
             >
               <CowSelectMenu
@@ -256,19 +266,11 @@
             </CowTooltip>
 
             <!-- VIDEO MEDIA SLIDE OPTIONS -->
-            <template
-              v-if="
-        slide?.type === slideTypes.media &&
-        ((slide?.data as ExtendedFileT)?.type?.includes('video') ||
-          (slide?.data as ExtendedFileT)?.type?.includes('audio') ||
-          (slide?.data as any)?.type === 'youtube' ||
-          (slide?.data as any)?.type === 'vimeo')
-      "
-            >
+            <template v-if="showPlaybackControls && hasPlayableMedia">
               <UPopover
                 v-model:open="volumeOpen"
                 mode="click"
-                :popper="{ placement: 'bottom', strategy: 'fixed' }"
+                :popper="{ placement: section ? 'top' : 'bottom', strategy: 'fixed' }"
                 :ui="{
                   rounded: 'rounded-2xl',
                   shadow: 'shadow-xl',
@@ -334,7 +336,7 @@
                 >
               </CowTooltip>
               <CowTooltip
-                text="Play / pause media"
+                text="Play / pause media" :class="{ 'mobile-play': section }"
                 :shortcut="shortcutIds.playPauseMedia"
               >
                 <UButton
@@ -352,7 +354,7 @@
                   {{ mediaIsPlaying ? "Pause" : "Play" }}</UButton
                 >
               </CowTooltip>
-              <CowTooltip text="Restart media">
+              <CowTooltip text="Restart media" :class="{ 'mobile-restart': section }">
                 <UButton
                   @click="restartMedia"
                   :class="[
@@ -367,7 +369,7 @@
               <UPopover
                 v-model:open="seekOpen"
                 mode="click"
-                :popper="{ placement: 'bottom', strategy: 'fixed' }"
+                :popper="{ placement: section ? 'top' : 'bottom', strategy: 'fixed' }"
                 :ui="{
                   rounded: 'rounded-2xl',
                   shadow: 'shadow-xl',
@@ -432,7 +434,9 @@
                 </template>
               </UPopover>
             </template>
+            <template v-if="showTextControls">
             <FontSizeSelect
+              :class="{ 'mobile-text-size': section === 'text' }"
               v-if="
                 !(
                   slide?.type === slideTypes?.media ||
@@ -446,20 +450,23 @@
 
             <!-- SLIDE CONTENT LINE CONTROLS -->
             <SlideMaxLinesSelect
+              :inline="!!section"
               v-if="
                 slide?.type === slideTypes?.song ||
                 slide?.type === slideTypes?.songSetlist ||
                 slide?.type === slideTypes?.hymn
               "
               :selected-line="slide?.slideStyle?.linesPerSlide"
-              class="min-w-[120px] top-[-4px]"
+              :class="section ? 'mobile-lines' : 'min-w-[120px] top-[-4px]'"
               @change="$emit('update-lines-per-slide', $event)"
             />
 
+            </template>
+
             <!-- COUNTDOWN SLIDE CONTROLS -->
             <div
-              v-if="slide?.type === slideTypes.countdown"
-              class="button-group bg-gray-100 dark:bg-[#222938] rounded-full mx-1 p-1 flex items-center gap-1"
+              v-if="showPlaybackControls && slide?.type === slideTypes.countdown"
+              :class="section ? 'mobile-countdown' : 'button-group bg-gray-100 dark:bg-[#222938] rounded-full mx-1 p-1 flex items-center gap-1'"
             >
               <CowTooltip
                 :text="
@@ -479,12 +486,14 @@
                 >
                   <PauseIcon v-if="countdownIsPlaying" class="w-5 h-5" />
                   <PlayIcon v-else class="w-5 h-5" />
+                  <span v-if="section">{{ countdownIsPlaying ? "Pause" : "Start" }}</span>
                 </UButton>
               </CowTooltip>
               <CowTooltip text="Restart countdown">
                 <UButton
                   @click="useGlobalEmit(appWideActions.restartCountdown, slide)"
                   class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-100 dark:hover:bg-[#2b3242] hover:text-gray-900"
+                  :label="section ? 'Restart' : undefined"
                   icon="i-tabler-refresh"
                   variant="ghost"
                   color="gray"
@@ -492,12 +501,42 @@
               </CowTooltip>
             </div>
 
+            <template v-if="showTextControls">
+            <div v-if="section === 'text'" class="mobile-text-fonts flex w-full gap-2" aria-label="Common fonts">
+              <button
+                v-for="font in mobileTextFonts"
+                :key="font"
+                type="button"
+                class="min-w-0 flex-1 rounded-full bg-[#222938] px-1 text-sm text-[#d5dae3]"
+                :class="{ 'mobile-text-active': currentMobileFont === font }"
+                :style="{ fontFamily: font }"
+                :aria-pressed="currentMobileFont === font"
+                @click="$emit('update-font', font)"
+              >
+                {{ font }}
+              </button>
+            </div>
+            <div v-if="section === 'text' && supportsTextStyling" class="mobile-text-colours flex gap-1" aria-label="Common text colours">
+              <button
+                v-for="colour in mobileTextColours"
+                :key="colour.value"
+                type="button"
+                class="grid size-11 place-items-center rounded-full border-2 border-transparent"
+                :class="{ '!border-primary-400': currentTextColor === colour.value }"
+                :aria-label="`${colour.label} text`"
+                :aria-pressed="currentTextColor === colour.value"
+                @click="onTextColor(colour.value)"
+              >
+                <span class="size-[30px] rounded-full ring-1 ring-inset ring-white/25" :style="{ backgroundColor: colour.value }" />
+              </button>
+            </div>
             <!-- TEXT COLOUR: the same swatches as the text slide toolbar -->
             <UPopover
               v-if="supportsTextStyling"
+              :class="{ 'mobile-palette': section }"
               v-model:open="colorPaletteOpen"
               mode="click"
-              :popper="{ placement: 'bottom', strategy: 'fixed' }"
+              :popper="{ placement: section ? 'top-end' : 'bottom', strategy: 'fixed' }"
               :ui="{
                 ring: 'ring-0',
                 background: 'bg-transparent',
@@ -508,9 +547,17 @@
                 <button
                   type="button"
                   class="toolbar-color-btn"
+                  :class="{ 'mobile-custom-colour': section && isCustomTextColour }"
                   :aria-label="`Change text color, current color ${currentTextColor}`"
                 >
+                  <UIcon
+                    v-if="section && !isCustomTextColour"
+                    name="i-tabler-palette"
+                    class="size-[22px] text-[#d5dae3]"
+                    aria-hidden="true"
+                  />
                   <span
+                    v-else
                     class="h-[15px] w-[15px] rounded-full ring-1 ring-black/15 dark:ring-white/25"
                     :style="{ backgroundColor: currentTextColor }"
                   ></span>
@@ -535,13 +582,13 @@
                   slide?.type === slideTypes?.presentation
                 )
               "
-              class="button-group rounded-md p-1 flex items-center gap-1"
+              :class="section ? 'mobile-text-alignment' : 'button-group rounded-md p-1 flex items-center gap-1'"
             >
               <CowTooltip
                 text="Align left"
                 :shortcut="shortcutIds.slideAlignLeft"
               >
-                <UButton
+                <UButton aria-label="Align left"
                   @click="
                     $emit('update-style', {
                       ...slide.slideStyle,
@@ -564,7 +611,7 @@
                 text="Align centre"
                 :shortcut="shortcutIds.slideAlignCenter"
               >
-                <UButton
+                <UButton aria-label="Align centre"
                   @click="
                     $emit('update-style', {
                       ...slide.slideStyle,
@@ -587,7 +634,7 @@
                 text="Align right"
                 :shortcut="shortcutIds.slideAlignRight"
               >
-                <UButton
+                <UButton aria-label="Align right"
                   @click="
                     $emit('update-style', {
                       ...slide.slideStyle,
@@ -612,7 +659,7 @@
                  new ones is only offered on text slides for now. -->
             <div
               v-if="canvasAvailable && canvasHasLayout"
-              class="button-group rounded-md p-1 flex items-center gap-1"
+              :class="section ? 'mobile-reset' : 'button-group rounded-md p-1 flex items-center gap-1'"
             >
               <CowTooltip text="Reset text layout">
                 <UButton
@@ -620,6 +667,7 @@
                   class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-100 dark:hover:bg-[#2b3242]"
                   icon="i-ph-arrow-counter-clockwise"
                   aria-label="Reset text layout"
+                  :label="section ? 'Reset' : undefined"
                   variant="ghost"
                   color="gray"
                 />
@@ -632,7 +680,7 @@
                 slide?.type === slideTypes.song ||
                 slide?.type === slideTypes.songSetlist
               "
-              class="button-group song-controls bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 px-0 h-[36px] mt-[2px] flex items-center gap-1"
+              :class="section ? 'mobile-refresh' : 'button-group song-controls bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 px-0 h-[36px] mt-[2px] flex items-center gap-1'"
             >
               <CowTooltip
                 :text="
@@ -642,7 +690,7 @@
                 "
               >
                 <UButton
-                  :disabled="!refreshableSongId"
+                  :disabled="!refreshableSongId || isLoading"
                   @click="refreshSongLyrics()"
                   :class="[
                     'rounded-full text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] p-2 hover:bg-gray-100 dark:hover:bg-[#2b3242] hover:text-gray-900',
@@ -655,18 +703,19 @@
                     name="i-tabler-refresh"
                     :class="{ 'animate-spin': isLoading }"
                   />
-                  Song</UButton
+                  {{ mobile ? "Refresh lyrics" : "Song" }}</UButton
                 >
               </CowTooltip>
             </div>
             <!-- MORE: font, line spacing and auto-fit live behind one button -->
             <UPopover
               v-if="hasMoreItems"
+              :class="{ 'mobile-more': section }"
               v-model:open="morePopoverOpen"
               mode="click"
-              :popper="{ placement: 'bottom-end', strategy: 'fixed' }"
+              :popper="{ placement: section ? 'top-end' : 'bottom-end', strategy: 'fixed' }"
               :ui="{
-                rounded: 'rounded-full',
+                rounded: section ? 'rounded-2xl' : 'rounded-full',
                 shadow: 'shadow-xl',
                 container: 'z-50',
               }"
@@ -677,14 +726,16 @@
                   :class="{ 'toolbar-toggle-active': morePopoverOpen }"
                   :aria-expanded="morePopoverOpen"
                   icon="i-ph-dots-three-bold"
+                  :label="section ? 'More' : undefined"
                   aria-label="More formatting"
                   variant="ghost"
                   color="gray"
                 />
               </CowTooltip>
               <template #panel>
-                <div class="flex items-center gap-1 rounded-full px-3 py-2">
+                <div :class="section ? 'mobile-more-options' : 'flex items-center gap-1 rounded-full px-3 py-2'">
             <FontSelect
+              :inline="!!section"
               v-if="
                 !(
                   slide?.type === slideTypes?.media ||
@@ -711,7 +762,7 @@
               <CowSelectMenu
                 v-model="lineSpacing"
                 size="md"
-                :select-class="`h-10 border-0 shadow-none outline-none text-center w-[120px] bg-gray-100 dark:bg-[#222938] dark:text-white rounded-full`"
+                :select-class="`h-10 border-0 shadow-none outline-none text-center ${section ? 'w-full' : 'w-[120px]'} bg-gray-100 dark:bg-[#222938] dark:text-white rounded-full`"
                 variant="none"
                 color="gray"
                 clear-search-on-close
@@ -746,6 +797,7 @@
                     class="truncate capitalize"
                     >{{ lineSpacing }}</span
                   >
+                  <span v-else-if="section">Line spacing</span>
                 </template>
               </CowSelectMenu>
             </CowTooltip>
@@ -772,6 +824,7 @@
                 :aria-pressed="Boolean(slide?.slideStyle?.autoFitLines)"
                 aria-label="Fit each line on one row"
                 icon="i-tabler-arrow-autofit-width"
+                :label="section ? 'Fit lines' : undefined"
                 variant="ghost"
                 color="gray"
               />
@@ -780,10 +833,12 @@
                 </div>
               </template>
             </UPopover>
+            </template>
           </template>
         </div>
       </div>
       <CowScrollFade
+        v-if="!section"
         :start="fadeStart"
         :end="fadeEnd"
         color="var(--cow-toolbar-pill-bg)"
@@ -848,7 +903,12 @@ import {
 
 const props = defineProps<{
   slide: Slide
+  mobile?: boolean
+  section?: "text" | "background" | "playback" | "camera"
 }>()
+
+const showTextControls = computed(() => !props.section || props.section === "text")
+const showPlaybackControls = computed(() => !props.section || props.section === "playback")
 
 const backgroundFillType = ref<string>(
   props.slide.slideStyle?.backgroundFillType || ""
@@ -862,6 +922,20 @@ const morePopoverOpen = ref(false)
 
 // The colour of the slide's text, or of the selected text box (the editor
 // shows a box's own values here while one is selected).
+const mobileTextFonts = ["Inter", "Montserrat", "Lato"]
+const mobileTextColours = [
+  { label: "White", value: "#FFFFFF" },
+  { label: "Yellow", value: "#FDE68A" },
+  { label: "Lilac", value: "#E9D5FF" },
+  { label: "Black", value: "#111111" },
+]
+const isCustomTextColour = computed(
+  () => !mobileTextColours.some((colour) => colour.value === currentTextColor.value)
+)
+const currentMobileFont = computed(() => {
+  const font = props.slide.slideStyle?.font || appStore.currentState.settings.defaultFont || "Inter"
+  return font.split(",")[0]?.trim().replace(/^["']|["']$/g, "")
+})
 const colorPaletteOpen = ref(false)
 const currentTextColor = computed(() => {
   const color = props.slide?.slideStyle?.textColor || "#FFFFFF"
@@ -1044,34 +1118,35 @@ const hasSongTranslation = computed(() =>
 
 // A setlist slide holds several songs — refreshing acts on the one currently
 // showing, which is also the song the rest of this toolbar is editing.
+const activeSetlistItem = computed(() => {
+  if (props.slide?.type !== slideTypes.songSetlist) return
+  const data = props.slide?.data as SongSetlistData | undefined
+  return data?.songs?.[data?.activeSongIndex || 0]
+})
 const refreshableSongId = computed(() => {
-  if (props.slide?.type === slideTypes.songSetlist) {
-    const data = props.slide?.data as SongSetlistData | undefined
-    const activeItem = data?.songs?.[data?.activeSongIndex || 0]
-    return (
-      activeItem?.songId || activeItem?.song?._id || activeItem?.song?.id || ""
-    )
-  }
+  const item = activeSetlistItem.value
+  if (item) return item.songId || item.song?._id || item.song?.id || ""
   return props.slide?.songId || ""
 })
 
 const refreshSongLyrics = async () => {
   const songId = refreshableSongId.value
-  if (!songId) return
+  if (!songId || isLoading.value) return
+  const slideId = props.slide.id
+  const itemId = activeSetlistItem.value?.id
+  const lines = props.slide.slideStyle?.linesPerSlide
 
   isLoading.value = true
-  // useSong resolves to null when the lookup fails (song deleted, or offline
-  // with nothing cached). Emitting that null crashed the listener downstream.
-  // The id (not the slide's own copy) is the source of truth here — passing the
-  // cached object would just re-chunk the stale lyrics.
-  const song = await useSong(songId, props.slide?.slideStyle?.linesPerSlide)
+  const song = await useSong(songId, lines, { silent: true })
   isLoading.value = false
+  if (props.slide.id !== slideId || activeSetlistItem.value?.id !== itemId ||
+      refreshableSongId.value !== songId || props.slide.slideStyle?.linesPerSlide !== lines) return
 
   if (!song) {
     useToast().add({
       icon: "i-bx-error",
       title: "Could not refresh lyrics",
-      description: "This song could not be found. Check your connection.",
+      description: "The current lyrics are still on the slide.",
       color: "red",
     })
     return
@@ -1489,7 +1564,7 @@ const shortcutCleanups: Array<() => void> = []
 onMounted(() => {
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.slideBold, () => {
-      if (!supportsTextStyling.value) return false
+      if (!showTextControls.value || !supportsTextStyling.value) return false
       emit("update-style", {
         ...props.slide.slideStyle,
         textBold: !props.slide?.slideStyle?.textBold,
@@ -1500,7 +1575,7 @@ onMounted(() => {
 
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.slideUppercase, () => {
-      if (!supportsTextStyling.value) return false
+      if (!showTextControls.value || !supportsTextStyling.value) return false
       emit("update-style", {
         ...props.slide.slideStyle,
         lettercase:
@@ -1514,7 +1589,7 @@ onMounted(() => {
 
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.slideLineBackground, () => {
-      if (!supportsLineBackground.value) return false
+      if (!showTextControls.value || !supportsLineBackground.value) return false
       emit("update-style", {
         ...props.slide.slideStyle,
         textLinesBackground: !props.slide?.slideStyle?.textLinesBackground,
@@ -1531,7 +1606,7 @@ onMounted(() => {
   alignments.forEach(([id, alignment]) => {
     shortcutCleanups.push(
       useRegisteredShortcut(id, () => {
-        if (!supportsAlignment.value) return false
+        if (!showTextControls.value || !supportsAlignment.value) return false
         emit("update-style", { ...props.slide.slideStyle, alignment })
         return true
       })
@@ -1540,7 +1615,7 @@ onMounted(() => {
 
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.muteMedia, () => {
-      if (!hasPlayableMedia.value) return false
+      if (!showPlaybackControls.value || !hasPlayableMedia.value) return false
       toggleMediaMute()
       return true
     })
@@ -1548,7 +1623,7 @@ onMounted(() => {
 
   shortcutCleanups.push(
     useRegisteredShortcut(shortcutIds.playPauseMedia, () => {
-      if (!hasPlayableMedia.value) return false
+      if (!showPlaybackControls.value || !hasPlayableMedia.value) return false
       if (isFocusOnActivatableControl()) return false
       toggleMediaPlayback()
       return true
@@ -1562,6 +1637,189 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Six tracks keep pairs, thirds and individual touch targets aligned. */
+.mobile-format-toolbar {
+  container-type: inline-size;
+}
+.mobile-controls {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px 10px;
+  padding: 6px 0 12px;
+}
+.mobile-controls > *,
+.mobile-controls :deep([role="button"]),
+.mobile-controls :deep([role="button"] > div),
+.mobile-controls :deep(.select-menu-ctn),
+.mobile-refresh > *,
+.mobile-reset > * {
+  width: 100%;
+  min-width: 0;
+}
+.mobile-controls :deep(button),
+.mobile-more-options :deep(button) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.mobile-controls :deep(.toolbar-icon-btn),
+.mobile-controls .toolbar-color-btn,
+.mobile-playback-controls :deep(button),
+.mobile-camera-controls :deep(button) {
+  width: 100%;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 4px;
+  background: #222938;
+  color: #d5dae3;
+  font-size: 14px;
+}
+.mobile-controls :deep(.toolbar-toggle-active),
+.mobile-controls .mobile-text-active {
+  background: #7e22ce !important;
+  color: white !important;
+}
+.mobile-text-controls > * {
+  order: 5;
+}
+.mobile-text-controls > .mobile-text-size {
+  order: 0;
+  grid-column: span 3;
+  justify-content: space-between;
+  gap: 0;
+  padding: 0;
+}
+.mobile-text-size :deep(input) {
+  font-size: 15px;
+  font-weight: 600;
+}
+.mobile-text-controls > .mobile-text-bold,
+.mobile-text-controls > .mobile-text-uppercase,
+.mobile-text-controls > .mobile-highlight {
+  order: 1;
+}
+.mobile-text-controls > .mobile-text-fonts {
+  order: 2;
+  grid-column: 1 / -1;
+}
+.mobile-text-controls > .mobile-text-colours {
+  order: 3;
+  grid-column: span 5;
+  justify-content: space-between;
+}
+.mobile-text-controls > :deep(.mobile-palette) {
+  order: 3;
+}
+.mobile-text-controls .toolbar-color-btn > span {
+  width: 24px;
+  height: 24px;
+}
+/* The five colour choices share one row, evenly spaced. */
+.mobile-text-controls > .mobile-text-colours {
+  padding-right: 1rem;
+}
+.mobile-text-controls .toolbar-color-btn {
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+}
+.mobile-text-controls .mobile-custom-colour {
+  box-shadow: inset 0 0 0 2px #c084fc;
+}
+.mobile-text-controls > .mobile-text-alignment {
+  order: 4;
+  grid-column: span 3;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: #222938;
+  border-radius: 999px;
+}
+.mobile-text-controls > :deep(.mobile-more) {
+  order: 4;
+  grid-column: span 3;
+}
+.mobile-text-controls > .mobile-translation,
+.mobile-text-controls > .mobile-reset {
+  grid-column: span 3;
+}
+.mobile-text-controls:not(:has(.mobile-translation)) > .mobile-reset,
+.mobile-text-controls:not(:has(.mobile-reset)) > .mobile-translation,
+.mobile-text-controls:not(:has(.mobile-refresh)) > .mobile-lines {
+  grid-column: 1 / -1;
+}
+.mobile-refresh :deep(button) {
+  width: 100%;
+  justify-content: center;
+  background: #222938;
+  color: #d5dae3;
+}
+.mobile-text-controls > .mobile-lines,
+.mobile-text-controls > .mobile-refresh {
+  order: 6;
+  grid-column: span 3;
+}
+.mobile-lines :deep(button),
+.mobile-more-options :deep(button),
+.mobile-background-controls :deep(button) {
+  width: 100%;
+}
+.mobile-more-options {
+  display: grid;
+  gap: 12px;
+  width: min(17rem, calc(100vw - 2rem));
+  padding: 12px;
+}
+.mobile-more-options :deep(.select-menu-ctn) {
+  width: 100%;
+}
+.mobile-playback-controls > * {
+  grid-column: span 2;
+}
+.mobile-playback-controls > .mobile-play,
+.mobile-playback-controls > .mobile-restart {
+  order: -1;
+  grid-column: span 3;
+}
+.mobile-playback-controls > .mobile-countdown,
+.mobile-background-controls > *,
+.mobile-camera-controls > :deep(.mobile-effect) {
+  grid-column: 1 / -1;
+}
+.mobile-countdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mobile-camera-controls:has(.mobile-adjust) > :deep(.mobile-effect) {
+  grid-column: span 4;
+}
+.mobile-camera-controls > :deep(.mobile-adjust) {
+  grid-column: span 2;
+}
+.mobile-controls :deep(.mobile-effect button) {
+  justify-content: space-between;
+  padding-inline: 14px;
+}
+@container (max-width: 313px) {
+  .mobile-controls {
+    column-gap: 4px;
+  }
+  .mobile-refresh :deep(button),
+  .mobile-playback-controls :deep(button) {
+    gap: 3px;
+    font-size: 13px;
+  }
+}
+@container (max-width: 283px) {
+  .mobile-text-controls > .mobile-text-size,
+  .mobile-text-controls > .mobile-text-fonts {
+    grid-column: 1 / -1;
+  }
+  .mobile-text-controls > .mobile-text-bold,
+  .mobile-text-controls > .mobile-text-uppercase,
+  .mobile-text-controls > .mobile-highlight {
+    grid-column: span 2;
+  }
+}
 .toolbar-icon-btn {
   height: 34px;
   width: 34px;
@@ -1604,5 +1862,53 @@ onBeforeUnmount(() => {
 :global(html.dark) .toolbar-toggle-active {
   background-color: #2b3242 !important;
   color: white !important;
+}
+/* Every control on the phone is a pill, like the rest of CoW's buttons. */
+.mobile-controls :deep(button),
+.mobile-more-options :deep(button) {
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+/* The colour picker's swatches are not toolbar buttons: the 44px minimum made
+   them overlap and run off the screen. */
+.mobile-controls :deep([id^="headlessui-popover-panel"] .grid) {
+  width: min(19rem, calc(100vw - 2rem));
+  height: auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: auto;
+}
+.mobile-controls :deep([id^="headlessui-popover-panel"] .grid > button) {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+/* The light hover colour turned the button white while its picker was open. */
+.mobile-controls .toolbar-color-btn:hover {
+  background: #2b3242;
+}
+.mobile-more-options > *,
+.mobile-more-options :deep(div:has(button)),
+.mobile-more-options :deep([role="button"]),
+.mobile-more-options :deep([role="button"] > div) {
+  width: 100%;
+}
+.mobile-more-options :deep(button) {
+  background: #222938;
+  color: #d5dae3;
+  justify-content: center;
+}
+.mobile-more-options :deep(button[aria-pressed="true"]) {
+  background: #7e22ce;
+  color: white;
+}
+/* Short phones: close up the rows so they all fit above Go live. */
+@container (max-height: 700px) {
+  .mobile-controls {
+    row-gap: 10px;
+    padding-top: 2px;
+  }
 }
 </style>

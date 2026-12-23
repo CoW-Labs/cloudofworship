@@ -60,7 +60,7 @@
         No versions match “{{ versionSearch.trim() }}”.
       </p>
       <div
-        v-for="bibleVersion in filteredBibleVersions"
+        v-for="bibleVersion in visibleBibleVersions"
         :key="bibleVersion?.id"
         class="bible-version-card relative overflow-hidden rounded-2xl bg-white dark:bg-[#131a27] px-4 py-3 flex items-center justify-between gap-4"
       >
@@ -95,6 +95,33 @@
           {{ bibleVersion?.isDownloaded ? "Saved" : "Save" }}
         </CowButton>
       </div>
+      <button
+        v-if="canTruncateVersions"
+        type="button"
+        class="self-center px-3 py-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+        :aria-expanded="showAllVersions"
+        @click="toggleAllVersions"
+      >
+        {{
+          showAllVersions
+            ? "See less"
+            : `See ${filteredBibleVersions.length - VERSIONS_SHOWN} more`
+        }}
+      </button>
+    </SettingsGroup>
+
+    <SettingsGroup title="Verse Numbers">
+      <SettingsRow
+        label="Show verse numbers"
+        description="A small number before each verse."
+      >
+        <CowToggle
+          bare
+          label="Show verse numbers"
+          :model-value="appStore.currentState.settings.bibleVerseNumbers !== false"
+          @update:model-value="appStore.setBibleVerseNumbers($event)"
+        />
+      </SettingsRow>
     </SettingsGroup>
 
     <SettingsGroup
@@ -153,6 +180,28 @@ const filteredBibleVersions = computed(() =>
     bibleVersionMatches(version, versionSearch.value)
   )
 )
+
+// The list opens short. A search always shows every match.
+const VERSIONS_SHOWN = 6
+const showAllVersions = ref(false)
+const canTruncateVersions = computed(
+  () =>
+    !versionSearch.value.trim() &&
+    filteredBibleVersions.value.length > VERSIONS_SHOWN
+)
+const visibleBibleVersions = computed(() =>
+  canTruncateVersions.value && !showAllVersions.value
+    ? filteredBibleVersions.value.slice(0, VERSIONS_SHOWN)
+    : filteredBibleVersions.value
+)
+const toggleAllVersions = () => {
+  showAllVersions.value = !showAllVersions.value
+  if (showAllVersions.value) {
+    usePosthogCapture("BIBLE_VERSIONS_LIST_EXPANDED", {
+      versionCount: filteredBibleVersions.value.length,
+    })
+  }
+}
 
 const downloadedVersionIds = computed(() =>
   (bibleVersionOptions.value ?? [])

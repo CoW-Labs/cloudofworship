@@ -103,7 +103,7 @@
             <template #leading
               ><UIcon name="i-lucide-link" class="w-4 h-4"
             /></template>
-            Copy link
+            {{ canShareLinks() ? "Share link" : "Copy link" }}
           </UButton>
           <ConfirmDialog
             button-label="Delete"

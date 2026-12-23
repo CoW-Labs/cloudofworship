@@ -131,8 +131,6 @@ const { isTauri } = useTauri()
 const { checkRedirectResult } = useTauriGoogleAuth()
 // Desktop signs in with Google through the browser.
 const desktopSignin = useDesktopSignin()
-const route = useRoute()
-useGuestEntryToast("login", () => !desktopSignin.pending.value && route.query.from !== "guest")
 // console.log(runtimeConfig.public.BASE_URL, isDevEnvironment)
 
 const toast = useToast()

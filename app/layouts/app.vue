@@ -42,6 +42,7 @@
         <OnboardingTour />
         <SatisfactionPromptModal v-if="!isGuest" ref="satisfactionPrompt" />
         <LazyGuestModeHost v-if="isGuest" />
+        <LazyInstallGuideModal v-if="installGuideOpen" />
         <LazyPillarPanel
           v-if="pillarEnabled"
           :open-source="pillarOpenSource"
@@ -206,6 +207,7 @@ let pendingStreamGoLive = false
 // Set when the operator chose "Live window only" in the pre-flight check.
 let skipStreamThisGoLive = false
 const isTauriApp = useTauri().isTauri
+const { guideOpen: installGuideOpen } = useInstallApp()
 // The panel's code only downloads for churches the flag is on for.
 const { isEnabled: pillarEnabled } = useFeatureFlags("pillar")
 // Set by the mobile route while Quick Actions is open, so it can have the whole

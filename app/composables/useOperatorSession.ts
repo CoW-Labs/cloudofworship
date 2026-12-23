@@ -335,6 +335,7 @@ export const useOperatorSession = () => {
       ? [
           pair.id,
           pair.layout,
+          pair.transition ?? "",
           pair.audioSlideId ?? "",
           pair.hiddenSlideId ?? "",
           pair.slideIds.join(","),
@@ -383,7 +384,11 @@ export const useOperatorSession = () => {
   }
 
   watch(
-    () => [appStore.currentState.liveSlideId, livePairSignature.value] as const,
+    () => [
+      appStore.currentState.liveSlideId,
+      livePairSignature.value,
+      appStore.currentState.settings.bibleVerseNumbers !== false,
+    ] as const,
     sendCurrentLiveSlide
   )
 

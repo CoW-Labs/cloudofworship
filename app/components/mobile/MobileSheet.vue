@@ -3,7 +3,11 @@
        app navbar it is laid out between keep their place and the sheet reads as
        a tab rather than something stacked over the app. -->
   <Teleport to="body" :disabled="inline">
-    <Transition name="fade-sm">
+    <Transition
+      :name="fitViewport ? 'sheet-rise' : 'fade-sm'"
+      @before-enter="setSheetInert($event, false)"
+      @before-leave="setSheetInert($event, true)"
+    >
       <div
         v-if="modelValue || keepMounted"
         v-show="modelValue"
@@ -11,6 +15,7 @@
         :class="inline ? 'absolute inset-0 z-30' : 'fixed inset-0 z-40'"
         :style="sheetStyle"
         role="dialog"
+        :inert="!modelValue"
         aria-modal="true"
         :aria-label="title"
       >
@@ -43,7 +48,7 @@
              own chrome, and double padding would inset them twice. -->
         <div
           class="sheet-body flex-1 min-h-0 overflow-hidden"
-          :class="inline ? '' : 'p-2'"
+          :class="inline || fitViewport ? '' : 'p-2'"
         >
           <slot />
         </div>
@@ -74,6 +79,8 @@ const props = withDefaults(
      * it, so the way out of the app is never hidden behind the sheet.
      */
     belowNavbar?: boolean
+    /** Lets a full-screen editor follow the viewport when the keyboard opens. */
+    fitViewport?: boolean
     /**
      * Keeps the sheet in the DOM while it is closed (hidden with `v-show`
      * instead of torn down). For sheets whose contents own something that must
@@ -90,6 +97,9 @@ const emit = defineEmits<{
 }>()
 
 const close = () => emit("update:modelValue", false)
+const setSheetInert = (element: Element, inert: boolean) => {
+  ;(element as HTMLElement).inert = inert
+}
 
 // Registered once for the life of the component rather than on open, so the
 // sheet never has to be re-created to re-enter the stack. Returning false while
@@ -136,13 +146,61 @@ const headerPaddingTop = computed(() =>
   props.inline ? "0.75rem" : "max(0.75rem, env(safe-area-inset-top))"
 )
 
-const sheetStyle = computed(() =>
-  props.belowNavbar && navbarOffset.value > 0
+const viewport = ref<{ height: number; top: number }>()
+const updateViewport = () => {
+  const visual = window.visualViewport
+  if (!visual || visual.scale !== 1) {
+    viewport.value = undefined
+    return
+  }
+  viewport.value = { height: visual.height, top: visual.offsetTop }
+}
+if (props.fitViewport) {
+  onMounted(() => {
+    updateViewport()
+    window.visualViewport?.addEventListener("resize", updateViewport)
+    window.visualViewport?.addEventListener("scroll", updateViewport)
+  })
+  onUnmounted(() => {
+    window.visualViewport?.removeEventListener("resize", updateViewport)
+    window.visualViewport?.removeEventListener("scroll", updateViewport)
+  })
+}
+const sheetStyle = computed(() => {
+  if (props.fitViewport && viewport.value) {
+    return { top: `${viewport.value.top}px`, height: `${viewport.value.height}px`, bottom: "auto" }
+  }
+  return props.belowNavbar && navbarOffset.value > 0
     ? { top: `${navbarOffset.value}px` }
     : undefined
-)
+})
 
 onUnmounted(() => {
   if (typeof document !== "undefined") document.body.style.overflow = ""
 })
 </script>
+
+<style scoped>
+.mobile-sheet.fade-sm-leave-active,
+.mobile-sheet.sheet-rise-leave-active {
+  pointer-events: none;
+}
+/* The editor comes up from the grid and drops back into it. */
+.mobile-sheet.sheet-rise-enter-active {
+  transition: opacity 0.2s ease, transform 0.34s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.mobile-sheet.sheet-rise-leave-active {
+  transition: opacity 0.18s ease, transform 0.2s ease-in;
+}
+.mobile-sheet.sheet-rise-enter-from,
+.mobile-sheet.sheet-rise-leave-to {
+  opacity: 0;
+  transform: translateY(40px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sheet.sheet-rise-enter-from,
+  .mobile-sheet.sheet-rise-leave-to {
+    transform: none;
+  }
+}
+</style>

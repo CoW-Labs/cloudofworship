@@ -1,9 +1,10 @@
 import { io, Socket } from "socket.io-client"
+import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import { useApiSync } from "~/composables/useGuestMode"
 import { watch, onUnmounted, ref } from "vue"
 import { getLiveSourceId } from "~/utils/socketSource"
-import type { LivePayload, SlidePair } from "~/types"
+import type { LivePayload, Slide, SlidePair } from "~/types"
 
 interface SocketIOOptions {
   scheduleId: string
@@ -706,7 +707,14 @@ export const useSocketIO = (options: SocketIOOptions) => {
    * pair's members as an array, or null for blank.
    */
   const sendLiveSlide = (payload: LivePayload) => {
-    return emit('live-slide', payload)
+    // Viewers don't have the church's settings, so the verse number choice
+    // travels with the slide.
+    const verseNumbers = useAppStore().currentState.settings.bibleVerseNumbers !== false
+    const mark = (slide: Slide) => ({ ...slide, verseNumbers })
+    return emit(
+      'live-slide',
+      Array.isArray(payload) ? payload.map(mark) : payload && mark(payload)
+    )
   }
 
   /**

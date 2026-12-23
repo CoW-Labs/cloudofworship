@@ -1,5 +1,6 @@
 import type { Slide } from "~/types"
 import { slideTypes } from "~/utils/constants"
+import { stripVerseNumbers } from "~/utils/verseNumbers"
 
 const BLOCK_END = /<\/(p|div|h[1-6]|li|tr|blockquote)>/gi
 // Line breaks arrive in more than one shape: hymns and scripture emit a bare
@@ -43,7 +44,7 @@ const memoize = (compute: (slide: Slide) => string) => {
 export const htmlToPlainText = (html?: string): string => {
   if (!html) return ""
 
-  const withBreaks = html
+  const withBreaks = stripVerseNumbers(html)
     .replace(LINE_BREAK, "\n")
     .replace(BLOCK_END, "$&\n")
 
@@ -86,8 +87,7 @@ export const slideToPlainText = memoize((slide: Slide): string => {
 
   if (typeof document !== "undefined") {
     const container = document.createElement("div")
-    container.innerHTML = contents
-      .join("")
+    container.innerHTML = stripVerseNumbers(contents.join(""))
       .replace(LINE_BREAK, "\n")
       .replace(BLOCK_END, "$&\n")
 

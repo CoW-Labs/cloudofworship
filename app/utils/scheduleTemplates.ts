@@ -22,17 +22,6 @@ export const bibleRef = (
 // ── Public-domain songs used across templates ───────────────────────────────
 // Verses are separated by a blank line in `lyrics` (how `useSong` divides them)
 // and pre-split in `verses` (read directly by `createSongSlide`).
-const doxologySong: Song = {
-  id: "cow-tmpl-song-doxology",
-  title: "Praise God, from Whom All Blessings Flow",
-  artist: "Thomas Ken",
-  lyrics:
-    "Praise God, from whom all blessings flow;\nPraise Him, all creatures here below;\nPraise Him above, ye heavenly host;\nPraise Father, Son, and Holy Ghost. Amen.",
-  verses: [
-    "Praise God, from whom all blessings flow;\nPraise Him, all creatures here below;\nPraise Him above, ye heavenly host;\nPraise Father, Son, and Holy Ghost. Amen.",
-  ],
-}
-
 const comeThouFountSong: Song = {
   id: "cow-tmpl-song-come-thou-fount",
   title: "Come Thou Fount of Every Blessing",
@@ -57,6 +46,12 @@ const blessedAssuranceSong: Song = {
     "This is my story, this is my song,\nPraising my Savior all the day long;\nThis is my story, this is my song,\nPraising my Savior all the day long.",
   ],
 }
+
+export const bundledScheduleSong = (id: string) =>
+  [comeThouFountSong, blessedAssuranceSong].find((song) => song.id === id)
+
+export const bundledChorusOpening = (id: string) =>
+  id === blessedAssuranceSong.id ? "This is my story, this is my song," : undefined
 
 const unsplash = (id: string, w = 400) =>
   `https://images.unsplash.com/${id}?q=80&w=${w}`

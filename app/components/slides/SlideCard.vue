@@ -146,12 +146,13 @@
       />
       <h4
         v-else
-        class="pointer-events-auto min-w-0 truncate font-medium ws-nowrap mt-2 text-left text-xs"
-        :class="{ 'cursor-text': canRename }"
+        class="pointer-events-auto min-w-0 font-medium mt-2 text-left text-xs"
+        :class="[fullTitle ? 'line-clamp-2 break-words' : 'truncate', { 'cursor-text': canRename }]"
+        :title="fullTitle ? slide.name : undefined"
         @click.stop="onNameClick"
         @dblclick.stop="onCardDoubleClick"
       >
-        {{ useShortSlideName(slide) }}
+        {{ fullTitle ? slide.name : useShortSlideName(slide) }}
       </h4>
       <SlideChip
         :slide-type="slide?.type"
@@ -263,6 +264,7 @@
     >
       <UCheckbox
         name="select"
+        :aria-label="`Select ${slide.name || 'slide'}`"
         :model-value="checkboxSelected"
         :ui="{ base: 'h-6 w-6' }"
         @change="$emit('bulk-selected', $event)"
@@ -367,6 +369,7 @@ const props = defineProps<{
   selected: boolean
   selectable: boolean
   checkboxSelected: boolean
+  fullTitle?: boolean
   editingBy?: {
     userId: string
     userName: string

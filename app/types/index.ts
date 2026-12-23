@@ -165,6 +165,9 @@ export type SlidePairLayout =
   | "caption"
   | "lower-third"
 
+/** How a pair comes on, leaves and changes layout. */
+export type SlidePairTransition = "smooth" | "fade" | "cut"
+
 /**
  * A slide pair's own backdrop, the same shape as a slide's background. It
  * shows behind the side-by-side layout. Never copied onto a member slide.
@@ -196,6 +199,8 @@ export interface SlidePair extends SlidePairBackground {
    */
   activeSlideId: string
   layout: SlidePairLayout
+  /** Missing means smooth. */
+  transition?: SlidePairTransition
   /**
    * The camera whose microphone plays through the output, or null for none.
    * Off unless the operator turns it on: a room microphone sent to speakers in
@@ -216,6 +221,7 @@ export interface SlidePair extends SlidePairBackground {
 export interface LivePairStamp extends SlidePairBackground {
   pairId: string
   layout: SlidePairLayout
+  transition?: SlidePairTransition
   /** The camera whose microphone plays, or null. */
   audioSlideId: string | null
   hiddenSlideId?: string | null
@@ -564,6 +570,8 @@ export interface Scripture {
   labelShortFormat: string
   version: string
   content: string | BibleVerse[]
+  /** Where each verse begins in `content`, for the verse numbers on slides. */
+  verseStarts?: { verse: number; at: number }[]
 }
 
 export interface BibleVerse {
@@ -779,6 +787,8 @@ export interface SlideStyle {
    * Absent means the slide still follows the layout, padding and alignment.
    */
   textBoxes?: TextBox[]
+  /** Highlighted words, per text box. See utils/annotations. */
+  annotations?: TextAnnotation[]
   /** Colour of the slide's text (a hex). Missing means the slide's own. */
   textColor?: string
   /**
@@ -821,6 +831,18 @@ export interface TextBox {
   linesBackground?: boolean
   /** This box's font family. Missing follows the slide's. */
   font?: string
+}
+
+/** Highlighted words in one text box, as a range of its plain text. */
+export interface TextAnnotation {
+  /** The content slot ("0", "1") or a custom box's id. */
+  box: string
+  start: number
+  end: number
+  /** The words covered, and the length of the text they were picked from. */
+  quote: string
+  length: number
+  color: string
 }
 
 export type TransitionType = "fade" | "drift" | "breathe" | "cascade"
@@ -935,7 +957,7 @@ export interface ExtendedFileT extends File {
 }
 
 /** Key of one entry in AppSettings["defaultBackground"]. */
-export type SlideBackgroundKey = "default" | "hymn" | "bible" | "text"
+export type SlideBackgroundKey = "default" | "hymn" | "bible" | "text" | "pair"
 
 export interface DefaultBackgroundSetting {
   backgroundType: string
@@ -959,6 +981,8 @@ export interface AppSettings {
     hymn: DefaultBackgroundSetting
     bible: DefaultBackgroundSetting
     text: DefaultBackgroundSetting
+    /** Behind new slide pairs. Unset or `custom: false` means plain grey. */
+    pair?: DefaultBackgroundSetting
   }
   slideStyles: SlideStyle
   overlaySettings?: OverlaySettings
@@ -976,6 +1000,7 @@ export interface AppSettings {
   verseTransitionInterval?: number // Duration (seconds) of the verse/line-to-line transition
   footnotes?: boolean
   songAndHymnLabelsVisibility: boolean
+  bibleVerseNumbers?: boolean // Superscript verse numbers on Bible slides. Defaults to true.
   liveWindowFullscreen?: boolean // Whether live window opens in fullscreen mode
   closeLiveWindowWithOperator?: boolean // Whether live window closes when the operator tab/window closes
   ndiEnabled?: boolean // Device-local desktop NDI preference. Never synced to the backend.

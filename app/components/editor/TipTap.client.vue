@@ -9,12 +9,12 @@
       v-for="box in boxes"
       :key="box.id"
       class="slide-box absolute flex flex-col justify-center"
-      :class="boxStyleClasses(box)"
+      :class="[boxStyleClasses(box), { 'slide-box-own-color': box.color }]"
       :style="boxFrameStyle(box)"
       :data-box="box.id"
     >
       <TiptapEditorContent v-if="editorForBox(box)" :editor="editorForBox(box) ?? undefined" />
-      <div v-else v-html="box.html ?? ''"></div>
+      <div v-else v-html="withAnnotations(box.html ?? '', slide.slideStyle?.annotations, box.id)"></div>
     </div>
   </div>
   <div
@@ -139,6 +139,7 @@
 
 <script setup lang="ts">
 import type { Slide, TextBox } from "~/types"
+import { withAnnotations } from "~/utils/annotations"
 import { boxFrameStyle, boxStyleClasses, textBoxesOf } from "~/utils/textBoxes"
 import { useAppStore } from "~/store/app"
 import { Color } from "@tiptap/extension-color"
@@ -619,6 +620,11 @@ const uneditableEditorThree = ref(
 .ProseMirror ol,
 .ProseMirror li {
   color: #ffffff;
+}
+
+.slide-box-own-color .tiptap-editor,
+.slide-box-own-color .ProseMirror :is(p, h1, h2, h3, ul, ol, li) {
+  color: inherit;
 }
 
 /* Empty editor placeholder styling */

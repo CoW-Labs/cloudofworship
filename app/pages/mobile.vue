@@ -1,8 +1,4 @@
 <template>
-  <!-- The floating action bar sits over the page rather than under it, so the
-       content runs to the bottom of the screen and `--mobile-bar-space` is the
-       runway each scroller leaves at its end, so the last row can scroll clear
-       of the bar. The transcribing chip stacks above the bar, so it adds to it. -->
   <div
     class="mobile-operator relative flex h-full min-h-0 flex-col overflow-hidden px-2 pt-2"
     :class="{ 'mobile-operator--transcribing': showTranscribingBar }"
@@ -18,7 +14,10 @@
       <PreviewContent
         mobile
         class="h-full min-w-0 min-h-0"
+        :transcribing="isTranscribing"
         @slide-created="onSlideCreated"
+        @editor-visibility="mobileEditorOpen = $event"
+        @open-transcript="openTranscribe"
       />
 
       <!-- FIRST RUN: a new signup's first Sunday, over the grid. Only while no
@@ -27,12 +26,23 @@
       <Transition name="fade-sm">
         <div
           v-if="showFirstRun && activeTab === null"
-          class="absolute inset-x-0 bottom-[var(--mobile-bar-space)] z-10 p-1"
+          class="absolute inset-x-0 bottom-0 z-10 p-1"
         >
           <LazyMobileFirstRun
             @open-action="openQuickAction"
             @finish="firstRunClosed = true"
           />
+        </div>
+      </Transition>
+
+      <!-- INSTALL: offered once there is something worth coming back to, and
+           never again after it is closed. Still in the account menu. -->
+      <Transition name="fade-sm">
+        <div
+          v-if="showInstallCard"
+          class="absolute inset-x-0 bottom-0 z-10 p-1"
+        >
+          <LazyMobileInstallCard @dismiss="installCardClosed = true" />
         </div>
       </Transition>
 
@@ -96,9 +106,20 @@
         headerless
         @update:model-value="activeTab = null"
       >
-        <AppSection class="h-full min-h-0">
+        <AppSection heading="Schedules" class="h-full min-h-0">
+          <template #actions>
+            <CowButton
+              variant="primary"
+              size="sm"
+              class="min-h-10"
+              @click="createScheduleFromList"
+            >
+              <PlusIcon class="size-4" aria-hidden="true" />
+              Create schedule
+            </CowButton>
+          </template>
           <SchedulesList
-            class="h-full min-h-0 overflow-auto"
+            class="flex-1 min-h-0"
             @close="activeTab = null"
           />
         </AppSection>
@@ -139,6 +160,8 @@ import { useAppStore } from "~/store/app"
 import { appWideActions } from "~/utils/constants"
 import type { Song } from "~/types"
 import type { Emitter } from "mitt"
+import { useLocalStorage, useWakeLock } from "@vueuse/core"
+import { isInstalledDisplay } from "~/utils/installPlatform"
 
 definePageMeta({
   layout: "app",
@@ -165,13 +188,14 @@ useHead({
 // the grid now that the tabs have no close button of their own.
 type MobileTab = "quick-actions" | "schedules" | "live" | "transcribe"
 const activeTab = ref<MobileTab | null>(null)
+const mobileEditorOpen = ref(false)
 // Quick Actions takes the whole screen, so the app navbar steps aside for it.
 // The layout owns the navbar and reads this flag.
 const mobileChromeHidden = useState("mobile-chrome-hidden", () => false)
 watch(
-  activeTab,
-  (tab) => {
-    mobileChromeHidden.value = tab === "quick-actions"
+  [activeTab, mobileEditorOpen],
+  ([tab, editorOpen]) => {
+    mobileChromeHidden.value = editorOpen || tab === "quick-actions"
   },
   { immediate: true }
 )
@@ -202,6 +226,10 @@ watch(activeTab, (tab) => {
 // instead (LiveOutput ignores the event when it is mobile).
 const emitter = useNuxtApp().$emitter as Emitter<any>
 const route = useRoute()
+const createScheduleFromList = () => {
+  activeTab.value = null
+  emitter.emit(appWideActions.openScheduleModal)
+}
 const transcribeOpened = ref(false)
 const isTranscribing = ref(false)
 const showTranscribingBar = computed(
@@ -283,6 +311,7 @@ const stopOpenedWatch = watch(
     usePosthogCapture("MOBILE_APP_OPENED", {
       plan: isTeamsPlan.value ? "teams" : "free",
       newUser: route.query.newUser === "1",
+      installed: isInstalledDisplay(),
     })
     queueMicrotask(() => stopOpenedWatch())
   },
@@ -305,6 +334,56 @@ watch(
   }
 )
 
+const { canInstall, method: installMethod } = useInstallApp()
+const installCardClosed = useLocalStorage("cow-install-card-closed", false)
+const showInstallCard = computed(
+  () =>
+    canInstall.value &&
+    !installCardClosed.value &&
+    !showFirstRun.value &&
+    activeTab.value === null &&
+    !!appStore.currentState.activeSlides?.length
+)
+let installCardSeen = false
+watch(
+  showInstallCard,
+  (shown) => {
+    if (!shown || installCardSeen) return
+    installCardSeen = true
+    usePosthogCapture("INSTALL_PROMPT_SHOWN", {
+      source: "mobile-card",
+      method: installMethod.value,
+    })
+  },
+  { immediate: true }
+)
+
+// A phone that locks itself mid-song is no remote. Stay awake while the Live
+// tab is open or this phone is driving a screen; the rest of the time the
+// battery wins.
+const { isControllingRemoteHost } = useLiveOutputControl()
+const { request: requestWakeLock, release: releaseWakeLock } = useWakeLock()
+const keepAwake = computed(
+  () => activeTab.value === "live" || isControllingRemoteHost.value
+)
+const letSleep = () => releaseWakeLock().catch(() => {})
+let leftPage = false
+watch(
+  keepAwake,
+  async (awake) => {
+    if (!awake) return letSleep()
+    // Refused in low power mode, which is the phone's call to make.
+    await requestWakeLock("screen").catch(() => {})
+    // The tab can close before the phone answers.
+    if (leftPage || !keepAwake.value) letSleep()
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => {
+  leftPage = true
+  letSleep()
+})
+
 // Settings, upgrade prompts and the shortcuts modal are owned by the `app`
 // layout, which this route shares, so there is nothing to mount here.
 </script>
@@ -316,11 +395,11 @@ watch(
   --mobile-bar-top: calc(var(--mobile-bar-bottom) + var(--mobile-bar-height));
   --transcribing-bar-bottom: calc(var(--mobile-bar-top) + 0.75rem);
   --transcribing-bar-height: 2.25rem;
-  --mobile-bar-space: calc(var(--mobile-bar-top) + 1rem);
+  padding-bottom: calc(var(--mobile-bar-top) + 1rem);
 }
 
 .mobile-operator--transcribing {
-  --mobile-bar-space: calc(var(--transcribing-bar-bottom) + var(--transcribing-bar-height) + 1rem);
+  padding-bottom: calc(var(--transcribing-bar-bottom) + var(--transcribing-bar-height) + 1rem);
 }
 
 .transcribing-bar {
@@ -328,14 +407,4 @@ watch(
   min-height: var(--transcribing-bar-height);
 }
 
-/* The runway under each tab's scroller. The scrollers keep running to the
-   bottom of the screen, so rows slide under the bar; the padding is what lets
-   the last one stop above it. Sub-pages of Quick Actions are scrollers
-   themselves (`fade-in-right`), so they get it too. */
-.mobile-operator :deep(.slides-ctn),
-.mobile-operator :deep(.actions-ctn),
-.mobile-operator :deep(.transcript-content),
-.mobile-operator :deep(.fade-in-right) {
-  padding-bottom: var(--mobile-bar-space);
-}
 </style>

@@ -22,7 +22,7 @@ export type FeatureFlagKey = "livestream-link" | "view-slide-templates" | "trans
   | "overlays-v2"
   // Kill switch: on means Windows streams encode in FFmpeg, not on the GPU.
   | "disable-gpu-encoder"
-  // Offers guest mode on sign-up and log-in. A UX entry point,
+  // Offers guest mode on sign-up. A UX entry point,
   // not a paid gate: guests reach nothing paid.
   | "guest-mode-entry"
 

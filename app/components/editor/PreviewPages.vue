@@ -1,7 +1,8 @@
 <template>
   <div
     ref="pagesPreview"
-    class="verse-preview behavior-smooth absolute right-0 left-0 top-12 z-20 overflow-auto rounded-b-2xl bg-white dark:bg-[#222938] shadow-lg"
+    class="behavior-smooth overflow-auto bg-white dark:bg-[#222938]"
+    :class="inline ? 'overscroll-contain rounded-xl' : 'verse-preview absolute right-0 left-0 top-12 z-20 rounded-b-2xl shadow-lg'"
   >
     <!-- HEADER — stays put while the grid scrolls, so the operator always knows
          which page is live and how many there are. -->
@@ -12,7 +13,7 @@
         <span class="font-semibold text-gray-900 dark:text-white">
           {{ pageCount }} {{ pageCount === 1 ? "page" : "pages" }}
         </span>
-        <span class="hidden sm:inline"> — click a page to project it</span>
+        <span v-if="!inline" class="hidden sm:inline"> — click a page to project it</span>
       </p>
       <span
         class="shrink-0 whitespace-nowrap rounded-full bg-primary-500/10 px-2.5 py-1 text-[11px] font-semibold leading-none text-primary-600 dark:bg-primary-500/15 dark:text-primary-400"
@@ -26,13 +27,15 @@
         v-for="obj in slide.presentationObjects"
         :key="obj.page"
         :data-page="obj.page"
+        :aria-current="inline && obj.page === activePage ? 'page' : undefined"
         type="button"
         class="page-thumb group relative overflow-hidden rounded-xl bg-gray-100 ring-1 ring-inset transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:bg-[#171d2b]"
-        :class="
+        :class="[
+          inline && 'min-h-11',
           obj.page === activePage
             ? 'ring-2 ring-primary-500 dark:ring-primary-400'
             : 'ring-gray-200 hover:ring-gray-300 dark:ring-white/5 dark:hover:ring-white/20'
-        "
+        ]"
         @click="$emit('goto-page', obj.page)"
       >
         <!-- `contain`, not `cover`: a presentation page is a fixed composition
@@ -89,6 +92,7 @@ import type { Slide } from "~/types"
 
 const props = defineProps<{
   slide: Slide
+  inline?: boolean
 }>()
 
 defineEmits<{

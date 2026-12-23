@@ -29,12 +29,16 @@
 
       <SettingsRow
         v-if="activeGroupKey !== 'default'"
-        :label="`Give ${activeGroup.label} slides their own background`"
-        description="Turn off to follow the background set under “All slides”."
+        :label="overrideLabel"
+        :description="
+          activeGroupKey === 'pair'
+            ? 'Turn off to use the plain grey.'
+            : 'Turn off to follow the background set under “All slides”.'
+        "
       >
         <CowToggle
           bare
-          :label="`Give ${activeGroup.label} slides their own background`"
+          :label="overrideLabel"
           :model-value="isGroupCustomised(activeGroupKey)"
           @update:model-value="onToggleGroupOverride"
         />
@@ -116,6 +120,12 @@ const activeGroup = computed(
   () =>
     slideBackgroundGroups.find((group) => group.key === activeGroupKey.value) ||
     slideBackgroundGroups[0]!
+)
+
+const overrideLabel = computed(() =>
+  activeGroupKey.value === "pair"
+    ? "Give slide pairs their own background"
+    : `Give ${activeGroup.value.label} slides their own background`
 )
 
 const defaultBackground = computed(

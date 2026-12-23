@@ -1,23 +1,28 @@
 <template>
   <div
     v-if="isEditorReady || boxMode"
-    class="editor-floating-toolbar absolute z-10 top-[46px] left-2 right-2 flex"
+    class="editor-floating-toolbar flex"
+    :class="inline ? 'mobile-format-toolbar shrink-0' : 'absolute z-10 top-[46px] left-2 right-2'"
     @mousedown.capture="onToolbarMouseDown"
   >
     <!-- The pill is the scroller, so a toolbar wider than the slide keeps its
          rounded ends and shadow and scrolls inside them. -->
     <div
-      class="content-toolbar-pill relative mx-auto min-w-0 max-w-full bg-white dark:bg-[#171d2b] rounded-full shadow-lg ring-1 ring-gray-200/70 dark:ring-white/5"
+      class="content-toolbar-pill relative min-w-0 max-w-full"
+      :class="inline ? 'w-full' : 'mx-auto rounded-full bg-white shadow-lg ring-1 ring-gray-200/70 dark:bg-[#171d2b] dark:ring-white/5'"
     >
     <div
       ref="scrollStrip"
-      class="cow-scroll-strip cow-scroll-strip--bare overflow-x-auto rounded-full"
+      :class="inline ? '' : 'cow-scroll-strip cow-scroll-strip--bare overflow-x-auto rounded-full'"
     >
     <div
-      class="relative flex w-max items-center gap-1 px-2 py-1 text-gray-600 dark:text-[#a7afbd]"
+      class="relative items-center text-gray-600 dark:text-[#a7afbd]"
+      :class="inline ? 'mobile-text-grid' : 'flex w-max gap-1 px-2 py-1'"
     >
-      <CowTooltip text="Bold" shortcut="bold">
+      <CowTooltip text="Bold" shortcut="bold" :class="{ 'mobile-bold': inline }">
         <UButton
+          aria-label="Bold"
+          :aria-pressed="isOn('bold')"
           @click="boxMode ? boxToggle('bold') : toggleBold()"
           class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-100 dark:hover:bg-[#2b3242]"
           :class="{
@@ -30,8 +35,10 @@
           <BoldIcon class="w-4 h-4" />
         </UButton>
       </CowTooltip>
-      <CowTooltip text="Italic" shortcut="italic">
+      <CowTooltip text="Italic" shortcut="italic" :class="{ 'mobile-italic': inline }">
         <UButton
+          aria-label="Italic"
+          :aria-pressed="isOn('italic')"
           @click="boxMode ? boxToggle('italic') : runCommand((chain) => chain.toggleItalic())"
           class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-100 dark:hover:bg-[#2b3242]"
           :class="{
@@ -54,16 +61,18 @@
       variant="ghost"
     /> -->
       <TipTapFontSizeSelect
-        class="mx-1"
+        :class="inline ? 'mobile-size' : 'mx-1'"
         :editor="editor"
         :value="boxMode ? selectedBox?.fontSizePercent ?? 100 : undefined"
         @change="onFontSizeChange"
       />
       <div
-        class="button-group bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 flex items-center gap-1"
+        :class="inline ? 'mobile-alignment' : 'button-group bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 flex items-center gap-1'"
       >
         <CowTooltip text="Align left" shortcut="align-left">
           <UButton
+            aria-label="Align left"
+            :aria-pressed="isOn({ textAlign: 'left' })"
             @click="boxMode ? patchBox({ alignment: 'left' }) : runCommand((chain) => chain.setTextAlign('left'))"
             class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-200 dark:hover:bg-[#2b3242]"
             :class="{
@@ -78,6 +87,8 @@
         </CowTooltip>
         <CowTooltip text="Align centre" shortcut="align-center">
           <UButton
+            aria-label="Align center"
+            :aria-pressed="isOn({ textAlign: 'center' })"
             @click="boxMode ? patchBox({ alignment: 'center' }) : runCommand((chain) => chain.setTextAlign('center'))"
             class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-200 dark:hover:bg-[#2b3242]"
             :class="{
@@ -92,6 +103,8 @@
         </CowTooltip>
         <CowTooltip text="Align right" shortcut="align-right">
           <UButton
+            aria-label="Align right"
+            :aria-pressed="isOn({ textAlign: 'right' })"
             @click="boxMode ? patchBox({ alignment: 'right' }) : runCommand((chain) => chain.setTextAlign('right'))"
             class="toolbar-icon-btn text-gray-600 dark:text-[#a7afbd] dark:hover:text-[#d5dae3] hover:bg-gray-200 dark:hover:bg-[#2b3242]"
             :class="{
@@ -105,7 +118,7 @@
           </UButton>
         </CowTooltip>
       </div>
-      <CowTooltip text="Font" :prevent="fontMenuOpen">
+      <CowTooltip :class="{ 'mobile-font': inline }" text="Font" :prevent="fontMenuOpen">
         <TipTapFontSelect
           :editor="editor!"
           :value="fontShown"
@@ -117,9 +130,10 @@
         />
       </CowTooltip>
       <UPopover
+        :class="{ 'mobile-colour': inline }"
         v-model:open="colorPaletteOpen"
         mode="click"
-        :popper="{ placement: 'bottom', strategy: 'fixed' }"
+        :popper="{ placement: inline ? 'top-end' : 'bottom', strategy: 'fixed' }"
         :ui="{
           ring: 'ring-0',
           background: 'bg-transparent',
@@ -153,7 +167,7 @@
       <!-- TEXT BOXES: free-form text on the slide's canvas -->
       <div
         v-if="canvasAvailable"
-        class="button-group bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 flex items-center gap-1"
+        :class="inline ? 'mobile-boxes' : 'button-group bg-gray-100 dark:bg-[#171d2b] rounded-full mx-1 p-1 flex items-center gap-1'"
       >
         <CowTooltip text="Add text box">
           <UButton
@@ -164,6 +178,7 @@
             aria-label="Add text box"
             variant="ghost"
             color="gray"
+            :label="inline ? 'Add text box' : undefined"
           />
         </CowTooltip>
         <CowTooltip v-if="canvasHasLayout" text="Reset text layout">
@@ -180,9 +195,10 @@
       <!-- MORE: the less-used block formats -->
       <UPopover
         v-if="!boxMode"
+        :class="{ 'mobile-more': inline }"
         v-model:open="morePopoverOpen"
         mode="click"
-        :popper="{ placement: 'bottom', strategy: 'fixed' }"
+        :popper="{ placement: inline ? 'top' : 'bottom', strategy: 'fixed' }"
         :ui="{
           rounded: 'rounded-full',
           shadow: 'shadow-xl',
@@ -201,11 +217,13 @@
             aria-label="More formatting"
             variant="ghost"
             color="gray"
+            :label="inline ? 'More' : undefined"
           />
         </CowTooltip>
         <template #panel>
           <div
             class="flex items-center gap-1 px-2 py-1 rounded-full overflow-hidden"
+            :class="{ 'mobile-block-formats': inline }"
             @mousedown.prevent
           >
             <CowTooltip text="Strikethrough" shortcut="strike">
@@ -299,6 +317,7 @@
     </div>
     </div>
     <CowScrollFade
+      v-if="!inline"
       :start="fadeStart"
       :end="fadeEnd"
       color="var(--cow-toolbar-pill-bg)"
@@ -317,6 +336,7 @@ import { useCanvasEditor } from "~/composables/useCanvasEditor"
 import { textColorPalette } from "~/utils/textColors"
 
 const props = defineProps<{
+  inline?: boolean
   editor?: Editor
   /** The slide being edited, so the toolbar can reach its text boxes. */
   slideId?: string
@@ -630,6 +650,106 @@ const setParagraph = () => {
 </script>
 
 <style scoped>
+/* Keep the three rows aligned even when the canvas has no reset action. */
+.mobile-format-toolbar {
+  container-type: inline-size;
+}
+.mobile-text-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-areas:
+    "font font font size size size"
+    "bold italic align align align colour"
+    "boxes boxes boxes boxes more more";
+  gap: 16px 10px;
+  padding: 6px 0 12px;
+}
+.mobile-font { grid-area: font; }
+.mobile-size { grid-area: size; }
+.mobile-bold { grid-area: bold; }
+.mobile-italic { grid-area: italic; }
+.mobile-text-grid > :deep(.mobile-colour) { grid-area: colour; }
+.mobile-text-grid > :deep(.mobile-more) { grid-area: more; }
+.mobile-alignment {
+  grid-area: align;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 999px;
+  background: #222938;
+}
+.mobile-boxes {
+  grid-area: boxes;
+  display: flex;
+  gap: 8px;
+}
+.mobile-boxes > :first-child {
+  flex: 1;
+}
+.mobile-text-grid :deep(button),
+.mobile-block-formats :deep(button) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.mobile-text-grid :deep(.toolbar-icon-btn),
+.mobile-text-grid .toolbar-color-btn {
+  width: 100%;
+  gap: 6px;
+  background: #222938;
+  color: #d5dae3;
+  font-size: 14px;
+  font-weight: 500;
+}
+.mobile-text-grid :deep(.toolbar-icon-btn[aria-pressed="true"]) {
+  background: #7e22ce;
+  color: white;
+}
+.mobile-text-grid :deep(.toolbar-icon-btn svg) {
+  width: 18px;
+  height: 18px;
+}
+.mobile-text-grid .mobile-size {
+  justify-content: space-between;
+  padding: 0;
+  gap: 0;
+}
+.mobile-size :deep(input) {
+  font-size: 15px;
+  font-weight: 600;
+}
+.mobile-font :deep(.select-menu-ctn),
+.mobile-font :deep(button),
+.mobile-text-grid :deep(.mobile-colour [role="button"]),
+.mobile-text-grid :deep(.mobile-more [role="button"]),
+.mobile-text-grid :deep(.mobile-colour [role="button"] > div),
+.mobile-text-grid :deep(.mobile-more [role="button"] > div) {
+  width: 100%;
+  min-width: 0;
+}
+.mobile-text-grid .toolbar-color-btn > span {
+  width: 24px;
+  height: 24px;
+}
+.mobile-block-formats {
+  max-width: calc(100vw - 2rem);
+  flex-wrap: wrap;
+  justify-content: center;
+  border-radius: 16px;
+}
+@container (max-width: 313px) {
+  .mobile-text-grid {
+    column-gap: 4px;
+  }
+}
+@container (max-width: 283px) {
+  .mobile-text-grid {
+    grid-template-areas:
+      "font font font font font font"
+      "size size size size bold italic"
+      "align align align align colour colour"
+      "boxes boxes boxes boxes more more";
+  }
+}
+
 .toolbar-icon-btn {
   height: 34px;
   width: 34px;
@@ -659,6 +779,32 @@ const setParagraph = () => {
   background: #171d2b;
 }
 :global(html.dark) .toolbar-color-btn:hover {
+  background: #2b3242;
+}
+/* Every control on the phone is a pill, like the rest of CoW's buttons. */
+.mobile-text-grid :deep(button),
+.mobile-block-formats :deep(button) {
+  border-radius: 9999px;
+  font-weight: 600;
+}
+
+/* The colour picker's swatches are not toolbar buttons: the 44px minimum made
+   them overlap and run off the screen. */
+.mobile-text-grid :deep([id^="headlessui-popover-panel"] .grid) {
+  width: min(19rem, calc(100vw - 2rem));
+  height: auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: auto;
+}
+.mobile-text-grid :deep([id^="headlessui-popover-panel"] .grid > button) {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+/* The light hover colour turned the button white while its picker was open. */
+.mobile-text-grid .toolbar-color-btn:hover {
   background: #2b3242;
 }
 </style>

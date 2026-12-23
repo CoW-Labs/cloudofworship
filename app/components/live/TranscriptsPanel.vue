@@ -289,7 +289,8 @@
           <div
             v-for="segment in segments"
             :key="segment.id"
-            class="segment group relative -mx-2 rounded-lg py-1 pl-2 pr-[4.5rem] text-sm leading-relaxed transition-colors hover:bg-gray-100 dark:hover:bg-[#222938]"
+            class="segment group relative -mx-2 rounded-lg py-1 pl-2 text-sm leading-relaxed transition-colors hover:bg-gray-100 dark:hover:bg-[#222938]"
+            :class="templatesEnabled && overlaysEnabled ? 'pr-24' : 'pr-[4.5rem]'"
           >
             <TranscriptText
               :text="segment.text"
@@ -310,6 +311,17 @@
                   aria-label="Make a slide with a template"
                   class="shadow-sm ring-1 ring-gray-200 dark:ring-[#2c3446]"
                   @click.stop="openTemplates(segment)"
+                />
+              </UTooltip>
+              <UTooltip v-if="overlaysEnabled" text="Make an overlay">
+                <UButton
+                  icon="i-ph-stack"
+                  color="gray"
+                  variant="solid"
+                  size="2xs"
+                  aria-label="Make an overlay"
+                  class="shadow-sm ring-1 ring-gray-200 dark:ring-[#2c3446]"
+                  @click.stop="openOverlay(segment)"
                 />
               </UTooltip>
               <UTooltip :text="copiedSegmentId === segment.id ? 'Copied' : 'Copy line'">
@@ -699,12 +711,30 @@ const copySegment = async (segment: { id: string; text: string }) => {
 }
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 
+// Opens a Quick Actions panel. On a phone those sit in another tab, which has
+// to be opened first or nothing is listening.
+const openQuickActionPanel = (action: string, payload: Record<string, string>) => {
+  if (props.mobile) useGlobalEmit(appWideActions.openQuickActionPanel, { action, payload })
+  else useGlobalEmit(action, payload)
+}
+
 // The palette sends the line to the templates gallery, which makes a slide
 // with it as the main text.
 const { isEnabled: templatesEnabled } = useFeatureFlags("view-slide-templates")
 const openTemplates = (segment: { id: string; text: string }) => {
-  useGlobalEmit(appWideActions.newTemplates, { text: segment.text })
+  openQuickActionPanel(appWideActions.newTemplates, { text: segment.text })
   usePosthogCapture("TRANSCRIPT_LINE_TEMPLATE_OPENED")
+}
+
+// The overlay button opens the overlay panel with the line as its text.
+const { isEnabled: overlaysEnabled } = useFeatureFlags("overlays-v2")
+const openOverlay = (segment: { id: string; text: string }) => {
+  openQuickActionPanel(appWideActions.newOverlay, {
+    type: "text",
+    source: "transcript",
+    text: segment.text,
+  })
+  usePosthogCapture("TRANSCRIPT_LINE_OVERLAY_OPENED")
 }
 
 const transcriptContainer = ref<HTMLElement | null>(null)

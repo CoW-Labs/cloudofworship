@@ -77,6 +77,21 @@ export const overlayTextLines = (text = "") => {
   return { headline, rest, sentence: rest.length === 0 && headline.length > 40 }
 }
 
+/** The most characters an overlay's text can hold. */
+export const OVERLAY_TEXT_MAX = 280
+
+/**
+ * A spoken line as overlay text: one paragraph, so none of it is taken for a
+ * headline, and cut at a word when it is longer than an overlay can hold.
+ */
+export const overlayTextFromLine = (line = "") => {
+  const text = line.replace(/\s+/g, " ").trim()
+  if (text.length <= OVERLAY_TEXT_MAX) return text
+  const cut = text.slice(0, OVERLAY_TEXT_MAX - 1)
+  const lastSpace = cut.lastIndexOf(" ")
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:.]+$/, "")}…`
+}
+
 const DEFAULT_ZONE: Record<OverlayType, OverlayZone> = {
   clock: "top-right",
   countdown: "top-right",

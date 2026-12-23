@@ -1,5 +1,6 @@
 import { useAppStore } from "~/store/app"
 import { timeSlideLabelHtml } from "~/utils/slideContentHtml"
+import { numberedScripture } from "~/utils/verseNumbers"
 import type {
   Countdown,
   Hymn,
@@ -32,7 +33,7 @@ const useSlideContent = (
       data = data as Scripture
       if (appStore.currentState.settings.footnotes) {
         return [
-          `<p class="scripture-content">${data?.content}</>`,
+          `<p class="scripture-content">${numberedScripture(data)}</>`,
           `<p class="scripture-label"><b>${data?.label}</b> • ${
             data?.version
           }</p>
@@ -44,7 +45,7 @@ const useSlideContent = (
         ]
       }
       return [
-        `<p class="scripture-content">${data?.content}</>`,
+        `<p class="scripture-content">${numberedScripture(data)}</>`,
         `<p class="scripture-label"><b>${data?.label}</b> • ${data?.version}</p>`,
       ]
     case slideTypes.hymn:

@@ -154,7 +154,7 @@
             'bg-white/70 dark:bg-[#2b3242]/70': index === focusedActionIndex,
           }"
           @click="focusedActionIndex = index"
-          @mouseenter="onRowMouseEnter(index)"
+          @mouseenter="onRowMouseEnter(index, action)"
         />
       </div>
 
@@ -232,7 +232,7 @@
               'bg-white/70 dark:bg-[#2b3242]/70': index === focusedActionIndex,
             }"
             @click="focusedActionIndex = index"
-            @mouseenter="onRowMouseEnter(index)"
+            @mouseenter="onRowMouseEnter(index, action)"
           >
             <template #desc>
               <span v-html="highlightText(action.desc ?? '', searchQuery)" />
@@ -297,7 +297,7 @@
     />
 
     <!-- TEMPLATES SECTION-->
-    <LazyTemplatesList
+    <TemplatesList
       v-else-if="page === 'templates'"
       class="fade-in-right h-full min-h-0 overflow-auto"
       :look-slide-id="templatesLookSlideId"
@@ -319,6 +319,7 @@
       v-else-if="page === 'overlays'"
       :initial-type="overlayInitialType"
       :source="overlaySource"
+      :prefill="overlayPrefill"
       class="fade-in-right h-full min-h-0 overflow-auto"
       @close="page = ''"
     />
@@ -422,6 +423,7 @@ import {
 import { escapePriority } from "~/composables/useEscapeKey"
 import { quickActionIntroKey } from "~/composables/useFeatureIntros"
 import { INTRO_ANIMATIONS } from "~/utils/introAnimations"
+import { warmTemplateArt } from "~/composables/useTemplates"
 import { useDebounceFn, useOnline } from "@vueuse/core"
 import fuzzysort from "fuzzysort"
 const db = useIndexedDB()
@@ -676,7 +678,8 @@ const handleSearchBlur = () => {
 }
 const focusedActionIndex = ref<number>(0)
 const hasInteracted = ref(false)
-const onRowMouseEnter = (index: number) => {
+const onRowMouseEnter = (index: number, action?: QuickAction) => {
+  if (action?.action === appWideActions.newTemplates) warmTemplateArt()
   focusedActionIndex.value = index
   // Hover previews are owned by ActionCard. Keep `active` exclusively for
   // keyboard navigation so it cannot become sticky after the pointer leaves.
@@ -1287,10 +1290,13 @@ onEmitter(appWideActions.newSchedulesList, () => {
 // Which type the overlay panel opens on, and from where (for analytics).
 const overlayInitialType = ref<OverlayType | undefined>(undefined)
 const overlaySource = ref("quick_action")
+// A transcript line to start a text overlay with.
+const overlayPrefill = ref<{ text: string } | undefined>(undefined)
 
-onEmitter(appWideActions.newOverlay, (payload?: { type?: OverlayType; source?: string }) => {
+onEmitter(appWideActions.newOverlay, (payload?: { type?: OverlayType; source?: string; text?: string }) => {
   overlayInitialType.value = payload?.type
   overlaySource.value = payload?.source || "quick_action"
+  overlayPrefill.value = payload?.text ? { text: payload.text } : undefined
   page.value = "overlays"
 })
 
@@ -1300,6 +1306,7 @@ onEmitter("new-alert", () => {
   if (overlaysV2Enabled.value) {
     overlayInitialType.value = "alert"
     overlaySource.value = "alert_action"
+    overlayPrefill.value = undefined
     page.value = "overlays"
     return
   }

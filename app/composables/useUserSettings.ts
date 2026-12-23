@@ -130,6 +130,14 @@ export const useUserSettings = () => {
               appStore.currentState.settings.defaultBackground?.text,
               userSettings.defaultBackground?.text
             ),
+            // No seeded entry, so it is only added once someone has one.
+            ...((appStore.currentState.settings.defaultBackground?.pair ||
+              userSettings.defaultBackground?.pair) && {
+              pair: mergeBackgroundEntry(
+                appStore.currentState.settings.defaultBackground?.pair,
+                userSettings.defaultBackground?.pair
+              ),
+            }),
           },
           // Deep merge slideStyles to preserve all properties.
           // lineSpacing is coerced back to "normal" when the account predates
@@ -159,6 +167,11 @@ export const useUserSettings = () => {
           keepCameraOn: userSettings.keepCameraOn ?? true,
           footnotes: userSettings.footnotes,
           songAndHymnLabelsVisibility: userSettings.songAndHymnLabelsVisibility,
+          // An API that predates this field omits it; keep the local choice.
+          bibleVerseNumbers:
+            userSettings.bibleVerseNumbers ??
+            appStore.currentState.settings.bibleVerseNumbers ??
+            true,
           liveWindowFullscreen: userSettings.liveWindowFullscreen,
           closeLiveWindowWithOperator: userSettings.closeLiveWindowWithOperator,
           transcriptionAutoActions: userSettings.transcriptionAutoActions ?? true,
@@ -244,6 +257,7 @@ export const useUserSettings = () => {
         keepCameraOn: settingsToSave.keepCameraOn ?? true,
         footnotes: settingsToSave.footnotes,
         songAndHymnLabelsVisibility: settingsToSave.songAndHymnLabelsVisibility,
+        bibleVerseNumbers: settingsToSave.bibleVerseNumbers ?? true,
         liveWindowFullscreen: settingsToSave.liveWindowFullscreen,
         closeLiveWindowWithOperator: settingsToSave.closeLiveWindowWithOperator,
         transcriptionAutoActions: settingsToSave.transcriptionAutoActions ?? true,

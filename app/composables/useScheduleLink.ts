@@ -86,12 +86,20 @@ export const useScheduleLink = () => {
   const scheduleLink = (schedule: Schedule) =>
     `${shareableAppOrigin(appUrl)}/?${SCHEDULE_QUERY_KEY}=${schedule._id}`
 
+  const nuxtApp = useNuxtApp()
   const copyScheduleLink = async (schedule: Schedule) => {
     // A guest's schedule exists only on this computer: nothing to link to.
     if (useGuestMode().isGuest.value) {
       useGlobalEmit(appWideActions.showGuestSignup, { reason: "share" })
       return
     }
+    const shared = await shareLink(schedule.name || "Schedule", scheduleLink(schedule))
+    if (shared === "shared") {
+      nuxtApp.runWithContext(() =>
+        usePosthogCapture("LINK_SHARED", { linkType: "schedule" })
+      )
+    }
+    if (shared !== "unavailable") return
     try {
       await navigator.clipboard.writeText(scheduleLink(schedule))
     } catch {

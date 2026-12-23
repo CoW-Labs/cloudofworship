@@ -978,6 +978,57 @@ html.dark .cow-search-input input::placeholder {
 .tiptap.live-content .scripture-content {
   font-weight: 500;
 }
+.tiptap.live-content .verse-number {
+  margin-right: 0.2em;
+  font-size: 0.5em;
+  line-height: 0;
+  vertical-align: super;
+  opacity: 0.7;
+}
+/* Highlighted words. Dark on a light fill, so they read on any background.
+   The side padding is cancelled by the margin, so a highlight never re-wraps
+   the verse. */
+.slide-annotation:not(.is-new),
+.slide-annotation:not(.is-new) * {
+  color: #1b1030 !important;
+  text-shadow: none !important;
+}
+.slide-annotation {
+  margin: 0 -0.1em;
+  padding: 0 0.1em;
+  border-radius: 0.12em;
+  background: linear-gradient(var(--annotation), var(--annotation)) 0 50% / 100% 100% no-repeat;
+}
+/* A new highlight on the live screen: the fill sweeps along the words in
+   reading order, line after line, while the words darken together. */
+.slide-annotation.is-new {
+  color: #1b1030;
+  text-shadow: none;
+  animation: annotation-sweep 0.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes annotation-sweep {
+  from {
+    background-size: 0 100%;
+  }
+  0%,
+  15% {
+    color: inherit;
+  }
+  50% {
+    color: #1b1030;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slide-annotation.is-new {
+    animation: none;
+  }
+}
+.no-animations .slide-annotation.is-new {
+  animation: none;
+}
 .tiptap.live-content .song-content {
   font-weight: 600;
 }
@@ -1086,7 +1137,7 @@ html.dark .cow-search-input input::placeholder {
 
 .tiptap.live-content .scripture-label {
   margin-top: 3%;
-  font-size: 2cqw;
+  font-size: 2.5cqw;
 }
 
 .tiptap.live-content .song-label {
@@ -1164,7 +1215,24 @@ html.dark .cow-search-input input::placeholder {
    resized carry .box-scaled, and this sits before the preview rules below so
    the thumbnails keep their own sizes. */
 .tiptap.live-content .box-scaled .scripture-label {
-  font-size: calc(2cqw * var(--box-scale));
+  font-size: calc(2.5cqw * var(--box-scale));
+}
+/* Saved free-layout boxes hug the reference at its earlier 2cqw size, so the
+   text gets 25% more room than its box, on the side it grows towards, rather
+   than wrapping onto a second line. */
+.slide-box.bible-label .scripture-label {
+  margin-inline: -12.5%;
+}
+.left-live-content .slide-box.bible-label .scripture-label,
+.slide-boxes .slide-box.bible-label[style*="text-align: left"] .scripture-label {
+  margin-inline: 0 -25%;
+}
+.right-live-content .slide-box.bible-label .scripture-label,
+.slide-boxes .slide-box.bible-label[style*="text-align: right"] .scripture-label {
+  margin-inline: -25% 0;
+}
+.slide-boxes .slide-box.bible-label[style*="text-align: center"] .scripture-label {
+  margin-inline: -12.5%;
 }
 .box-scaled.bible-label-large .scripture-label {
   font-size: calc(3vw * var(--box-scale)) !important;
@@ -1189,6 +1257,9 @@ html.dark .cow-search-input input::placeholder {
 .md-preview .tiptap.live-content .countdown-label,
 .md-preview .tiptap.live-content .song-label {
   font-size: 0.075vw;
+}
+.md-preview .tiptap.live-content .scripture-label {
+  font-size: 0.094vw;
 }
 
 .md-preview .tiptap.live-content .copyright-content {
@@ -1255,6 +1326,9 @@ html.dark .cow-search-input input::placeholder {
 .sm-preview .tiptap.live-content .countdown-label,
 .sm-preview .tiptap.live-content .song-label {
   font-size: 0.1vw;
+}
+.sm-preview .tiptap.live-content .scripture-label {
+  font-size: 0.125vw;
 }
 
 .sm-preview .tiptap.live-content .copyright-content {

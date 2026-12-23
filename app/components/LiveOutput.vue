@@ -2,17 +2,14 @@
   <div
     ref="liveColumn"
     class="live-output-column flex flex-col h-full w-full"
-    :class="mobile ? 'gap-2' : ''"
+    :class="{ 'mobile-live-output gap-2': mobile }"
   >
     <!-- LIVE PREVIEW (headerless, video panel) -->
     <div
-      :style="
-        mobile
-          ? { aspectRatio: '16 / 9', width: '100%', flexShrink: 0 }
-          : { height: livePreviewHeight + 'px', flexShrink: 0 }
-      "
+      :style="mobile ? undefined : { height: livePreviewHeight + 'px' }"
+      :class="{ 'mobile-live-preview': mobile }"
       data-tour="live-preview"
-      class="min-h-0 overflow-hidden rounded-2xl bg-black shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
+      class="min-h-0 shrink-0 overflow-hidden rounded-2xl bg-black shadow-[0_1px_3px_rgba(15,23,42,0.08)]"
     >
       <div class="relative w-full h-full flex items-center justify-center">
         <Transition name="cow-pair">
@@ -27,7 +24,7 @@
             class="lg-preview w-full h-full"
           />
         </Transition>
-        <Transition name="cow-single">
+        <Transition name="cow-single" :css="!pairCuts(livePairSlides)">
           <LiveProjectionOnly
             v-if="!livePairSlides"
             slide-label
@@ -280,7 +277,7 @@
                   size="4"
                 />
               </template>
-              Copy livestream link
+              {{ linkVerb }} livestream link
               <IconWrapper
                 v-if="!canUseLivestreamLink"
                 name="i-ph-crown-simple-fill"
@@ -321,7 +318,7 @@
                   size="4"
                 />
               </template>
-              Copy stage display link
+              {{ linkVerb }} stage display link
               <IconWrapper
                 v-if="!canUseStageStreamLink"
                 name="i-ph-crown-simple-fill"
@@ -589,6 +586,7 @@ import type { Slide } from "~/types"
 import {
   canBePairTarget,
   continueAsSolo,
+  pairCuts,
   foldPairs,
   isCameraSlide,
   pairRejection,
@@ -694,6 +692,7 @@ const {
 } = useLivestreamLink()
 const { canUseStageStreamLink, isStageLinkCopying, copyStageStreamURL } =
   useStageStreamLink()
+const linkVerb = canShareLinks() ? "Share" : "Copy"
 
 const online = useApiSync()
 const { hasAccessToFeature, isPlanKnown } = useSubscription()
@@ -1318,6 +1317,22 @@ const handleDropOnScheduleSlide = (targetSlide: Slide) => {
 </script>
 
 <style scoped>
+.mobile-live-output {
+  container-type: size;
+}
+
+.mobile-live-preview {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  width: min(100%, calc(40cqh * 16 / 9));
+  max-height: 40%;
+  margin-inline: auto;
+}
+
+.mobile-live-preview :deep(.slide-layout-ctn) {
+  min-height: 0;
+}
+
 .live-output-column :deep(.lg-preview),
 .live-output-column :deep(.live-output-ctn),
 .live-output-column :deep(.live-output:not(.template-canvas-frame)) {

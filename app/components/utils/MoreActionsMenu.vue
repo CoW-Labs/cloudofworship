@@ -5,9 +5,13 @@
       variant="ghost"
       color="gray"
       :class="['p-1', triggerClass]"
+      :aria-label="triggerLabel"
+      :aria-expanded="mobile ? open : undefined"
       @click.stop="toggle"
     >
+      <UIcon v-if="mobile" name="i-tabler-dots-vertical" class="size-[22px] text-[#d5dae3]" aria-hidden="true" />
       <MoreIcon
+        v-else
         :class="['w-5 h-5', iconClass || 'text-gray-500 dark:text-[#9aa3b2]']"
       />
     </UButton>
@@ -27,6 +31,7 @@
           class="more-modal fixed z-50 flex flex-col shadow-lg"
           :class="[
             flipped ? 'more-modal--up' : 'more-modal--down',
+            { 'more-modal--mobile dark': mobile },
             { 'opacity-0 pointer-events-none': suppressed },
             flush
               ? 'more-modal--flush min-w-[158px] rounded-xl overflow-hidden bg-white dark:bg-[#131724] ring-1 ring-gray-100 dark:ring-[#0d0f1a]'
@@ -44,7 +49,9 @@
 import MoreIcon from "~/components/svgs/MoreIcon.vue"
 import { escapePriority } from "~/composables/useEscapeKey"
 
-defineProps<{
+const props = defineProps<{
+  mobile?: boolean
+  triggerLabel?: string
   // Full-bleed rows separated by dividers, instead of padded, spaced buttons
   flush?: boolean
   triggerClass?: string
@@ -85,11 +92,27 @@ const openMenu = async () => {
       right: `${window.innerWidth - rect.right}px`,
     }
   }
+  if (props.mobile && rect) {
+    const viewport = window.visualViewport
+    const top = viewport?.offsetTop ?? 0
+    const bottom = top + (viewport?.height ?? window.innerHeight)
+    const below = bottom - rect.bottom - 12
+    const above = rect.top - top - 12
+    flipped.value = below < 220 && above > below
+    panelStyle.value = {
+      right: `${window.innerWidth - rect.right}px`,
+      ...(flipped.value
+        ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+        : { top: `${rect.bottom + 4}px` }),
+      maxHeight: `${Math.max(0, flipped.value ? above : below)}px`,
+    }
+  }
   open.value = true
   startListeningForScroll()
   emit("update:open", true)
 
   // Flip above the trigger when the panel would run past the viewport bottom.
+  if (props.mobile) return
   await nextTick()
   const panelHeight = panelRef.value?.getBoundingClientRect().height
   if (rect && panelHeight && rect.bottom + 4 + panelHeight > window.innerHeight - 8) {
@@ -125,7 +148,8 @@ useEscapeKey(
 
 // Close instead of tracking scroll offsets — avoids the menu drifting out of
 // sync with its trigger when the (often virtualized) list underneath it scrolls.
-const handleScroll = () => {
+const handleScroll = (event: Event) => {
+  if (props.mobile && event.target instanceof Node && panelRef.value?.contains(event.target)) return
   // Closing unmounts the row's dialog, so a scroll while it is open (the
   // modal's own scroll lock, a list re-layout) must not take it down.
   if (suppressed.value) return
@@ -141,6 +165,20 @@ defineExpose({ close, open: openMenu })
 
 <!-- Not scoped: the panel is teleported and its rows come from the parent's slot -->
 <style>
+/* A phone's menu looks like the slide card's. It only scrolls, and its rows
+   are tall enough to tap. */
+.more-modal.more-modal--mobile {
+  width: 210px;
+  max-width: calc(100vw - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.more-modal--mobile.more-modal--flush > button,
+.more-modal--mobile.more-modal--flush > * > button {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
 /* Expand out of the corner nearest the trigger */
 .more-modal--down {
   transform-origin: top right;
@@ -194,7 +232,7 @@ defineExpose({ close, open: openMenu })
   border-top: 1px solid rgb(243 244 246);
 }
 
-html.dark .more-modal--flush > * + * {
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) > * + * {
   border-top-color: #0d0f1a;
 }
 
@@ -211,8 +249,8 @@ html.dark .more-modal--flush > * + * {
   color: #4b5563;
 }
 
-html.dark .more-modal--flush > button,
-html.dark .more-modal--flush > * > button {
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) > button,
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) > * > button {
   color: #9ba3b2;
 }
 
@@ -221,8 +259,8 @@ html.dark .more-modal--flush > * > button {
   background-color: #f3f4f6;
 }
 
-html.dark .more-modal--flush > button:hover,
-html.dark .more-modal--flush > * > button:hover {
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) > button:hover,
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) > * > button:hover {
   background-color: #2b3140;
 }
 
@@ -238,7 +276,7 @@ html.dark .more-modal--flush > * > button:hover {
 
 /* Destructive rows keep their red text (beats the row rule on specificity) */
 .more-modal--flush .more-item-danger,
-html.dark .more-modal--flush .more-item-danger {
+:is(html.dark .more-modal--flush, .more-modal--flush.dark) .more-item-danger {
   color: #ef4444;
 }
 </style>

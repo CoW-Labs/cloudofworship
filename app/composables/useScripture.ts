@@ -241,12 +241,16 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
     // By number, not as a run of rows from the first one: a version that
     // leaves a verse out (NIV has no Matthew 17:21) would otherwise pull in
     // the verse after the range, or one from the next chapter.
-    const scripture = verses
-      .map((verse) => verseMap.get(`${book}:${chapter}:${verse}`))
-      .filter((position): position is number => position !== undefined)
-      .map((position) => data[position]?.scripture)
-      .filter(Boolean)
-      .join(' ')
+    let scripture = ''
+    const verseStarts: { verse: number; at: number }[] = []
+    for (const verse of verses) {
+      const position = verseMap.get(`${book}:${chapter}:${verse}`)
+      const text = position === undefined ? '' : data[position]?.scripture
+      if (!text) continue
+      if (scripture) scripture += ' '
+      verseStarts.push({ verse, at: scripture.length })
+      scripture += text
+    }
 
     if (!scripture?.trim()) {
       toast.add({
@@ -282,6 +286,7 @@ const useScripture = async (label: string = '1:1:1', version: string = ''): Prom
     return {
       label: `${bibleBooks?.[book - 1]} ${chapter}:${shown}`,
       content: scripture,
+      verseStarts,
       version,
       labelShortFormat: shortLabel,
     }

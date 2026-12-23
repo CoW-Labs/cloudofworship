@@ -1,6 +1,7 @@
 import type { ComputedRef } from "vue"
 import { useAppStore } from "~/store/app"
 import { shareableAppOrigin } from "~/composables/useScheduleLink"
+import { shareLink } from "~/utils/shareLink"
 
 /**
  * A shareable viewer link for the active schedule, and copying it to the
@@ -13,6 +14,8 @@ import { shareableAppOrigin } from "~/composables/useScheduleLink"
  */
 const useScheduleViewerLink = (options: {
   route: string
+  /** Heads the phone's share sheet. */
+  shareTitle: string
   copiedTitle: string
   copiedDescription?: ComputedRef<string | undefined>
   canUse: ComputedRef<boolean>
@@ -20,6 +23,7 @@ const useScheduleViewerLink = (options: {
   const appStore = useAppStore()
   const { currentState } = storeToRefs(appStore)
   const toast = useToast()
+  const nuxtApp = useNuxtApp()
   const runtimeConfig = useRuntimeConfig()
 
   // Drives the tick-vs-clipboard icon on the trigger for a few seconds.
@@ -42,6 +46,13 @@ const useScheduleViewerLink = (options: {
       useGlobalEmit(appWideActions.showGuestSignup, { reason: "livestream" })
       return
     }
+    const shared = await shareLink(options.shareTitle, url.value)
+    if (shared === "shared") {
+      nuxtApp.runWithContext(() =>
+        usePosthogCapture("LINK_SHARED", { linkType: options.route })
+      )
+    }
+    if (shared !== "unavailable") return
     isClipboardCopying.value = true
     await navigator.clipboard.writeText(url.value)
     toast.add({
@@ -93,6 +104,7 @@ export const useLivestreamLink = () => {
 
   const link = useScheduleViewerLink({
     route: "livestream",
+    shareTitle: "Watch the service live",
     copiedTitle: "Livestream URL copied to clipboard",
     copiedDescription: computed(() =>
       livestreamSessionsLabel.value
@@ -126,6 +138,7 @@ export const useStageStreamLink = () => {
   const { hasAccessToFeature } = useSubscription()
   const link = useScheduleViewerLink({
     route: "stagestream",
+    shareTitle: "Stage display",
     copiedTitle: "Stage display link copied to clipboard",
     canUse: computed(() => hasAccessToFeature("stagestream-url")),
   })

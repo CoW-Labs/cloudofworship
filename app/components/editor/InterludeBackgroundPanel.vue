@@ -1,20 +1,32 @@
 <template>
   <div
-    class="interlude-background-panel flex flex-col md:flex-row h-full w-full overflow-hidden bg-gray-50 text-gray-800 dark:bg-[#131724] dark:text-[#F8F9FB]"
+    class="interlude-background-panel flex flex-col h-full w-full overflow-hidden bg-gray-50 text-gray-800 dark:bg-[#131724] dark:text-[#F8F9FB]"
+    :class="inline ? '!bg-transparent' : 'md:flex-row'"
   >
+    <CowMobileEditorTabs
+      v-if="inline"
+      secondary
+      class="mb-3"
+      label="Interlude tools"
+      :items="sections"
+      :model-value="sections.findIndex(section => section.key === activeSection)"
+      @update:model-value="activeSection = sections[$event]!.key"
+    />
     <aside
-      class="flex md:block w-full md:w-[158px] h-auto md:h-full shrink-0 overflow-x-auto md:overflow-x-visible border-b md:border-b-0 md:border-r border-gray-200 bg-[#f1f3f6] dark:border-white/[0.06] dark:bg-[#131724]"
+      v-else
+      class="flex w-full h-auto shrink-0 border-b border-gray-200 bg-[#f1f3f6] dark:border-white/[0.06] dark:bg-[#131724] overflow-x-auto md:block md:w-[158px] md:h-full md:overflow-x-visible md:border-b-0 md:border-r"
     >
       <button
         v-for="section in sections"
         :key="section.key"
         type="button"
-        class="flex h-9 w-auto md:w-full shrink-0 items-center whitespace-nowrap border-b-0 md:border-b border-gray-200 px-[15px] text-left text-[12px] font-normal leading-none transition-colors duration-150 dark:border-[#0D0F1A]"
-        :class="
+        class="flex w-auto shrink-0 items-center whitespace-nowrap border-b-0 border-gray-200 px-[15px] text-left text-[12px] font-normal leading-none transition-colors duration-150 dark:border-[#0D0F1A]"
+        :class="[
+          'h-9 md:w-full md:border-b',
           activeSection === section.key
             ? 'bg-white text-gray-900 dark:bg-[#2B3140] dark:text-[#F8F9FB]'
             : 'bg-[#f1f3f6] text-gray-500 hover:bg-white hover:text-gray-900 dark:bg-[#131724] dark:text-[#9BA3B2] dark:hover:bg-[#1a1f2d] dark:hover:text-[#F8F9FB]'
-        "
+        ]"
         :aria-pressed="activeSection === section.key"
         @click="activeSection = section.key"
       >
@@ -34,7 +46,8 @@
         class="min-h-0 flex-1 overflow-y-auto flex flex-col gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-[#222838] dark:shadow-none dark:ring-0"
         @submit.prevent="saveTexts"
       >
-        <div class="flex flex-col gap-3 md:flex-row">
+        <div class="flex flex-col gap-3"
+    :class="inline ? '' : 'md:flex-row'">
           <CowInput
             v-model="draft.heading"
             label="Heading"
@@ -87,7 +100,8 @@
         v-else
         class="min-h-0 flex-1 overflow-y-auto rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200/70 dark:bg-[#222838] dark:shadow-none dark:ring-0"
       >
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-[8.5px]">
+        <div class="grid grid-cols-2 gap-[8.5px]"
+    :class="inline ? '' : 'md:grid-cols-4'">
           <button
             v-for="variant in interludeVariants"
             :key="variant.id"
@@ -147,6 +161,7 @@ type InterludeTexts = Pick<
 >
 
 const props = defineProps<{
+  inline?: boolean
   slide?: Slide
 }>()
 

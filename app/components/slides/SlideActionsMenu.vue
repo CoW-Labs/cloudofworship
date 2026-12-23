@@ -3,6 +3,8 @@
     ref="menuRef"
     v-slot="{ close }"
     flush
+    :mobile="mobile"
+    :trigger-label="mobile ? 'Slide actions' : undefined"
     :trigger-class="triggerClass"
     :icon-class="iconClass"
     @update:open="$emit('update:open', $event)"
@@ -202,6 +204,7 @@
       Unpair Slides
     </UButton>
 
+    <slot />
     <ConfirmDialog
       button-icon="i-tabler-trash"
       no-tooltip
@@ -249,6 +252,7 @@ const { canDownloadMedia, downloadSlideMedia } = useSlideMediaDownload()
 
 const props = defineProps<{
   slide: Slide
+  mobile?: boolean
   triggerClass?: string
   iconClass?: string
 }>()

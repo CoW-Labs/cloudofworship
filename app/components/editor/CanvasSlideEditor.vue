@@ -14,6 +14,7 @@
       :class="{
         'is-selected': box.id === selectedId,
         'is-editing': box.id === editingId,
+        'is-annotating': box.id === annotatingId,
         // A text slide's own boxes hold a live editor, so only their edge and
         // corners take the pointer; a custom box has nothing to type into.
         'is-pass': passThrough && box.source !== 'custom',
@@ -32,7 +33,7 @@
         ></span>
       </template>
 
-      <template v-if="box.id === selectedId && box.id !== editingId">
+      <template v-if="box.id === selectedId && box.id !== editingId && box.id !== annotatingId">
         <span
           v-for="corner in corners"
           :key="corner"
@@ -57,6 +58,68 @@
         @keydown.enter.exact.prevent="finishEdit(true)"
         @keydown.esc.stop.prevent="finishEdit(false)"
       ></div>
+    </div>
+
+    <!-- The words being dragged over -->
+    <span
+      v-for="(rect, i) in draftRects"
+      :key="`w${i}`"
+      class="absolute pointer-events-none rounded-sm opacity-50"
+      :style="{ ...rect, backgroundColor: annotationColor }"
+    ></span>
+
+    <!-- Annotate: opens from the selected box, then turns into its controls -->
+    <div
+      v-if="selected && canAnnotate(selected) && !editingId && !gesture.active.value"
+      class="canvas-popover pointer-events-auto absolute z-30 flex items-center gap-1 whitespace-nowrap rounded-full bg-white p-1 text-xs font-medium text-gray-700 shadow-lg ring-1 ring-gray-200/70 dark:bg-[#171d2b] dark:text-[#d5dae3] dark:ring-white/5"
+      :style="popoverStyle"
+      @pointerdown.stop
+      @dblclick.stop
+    >
+      <button
+        v-if="!annotatingId"
+        type="button"
+        class="flex items-center gap-1.5 rounded-full px-3 py-1.5 hover:bg-gray-100 dark:hover:bg-[#2b3242]"
+        @click="startAnnotating(selected)"
+      >
+        <HighlightIcon class="h-4 w-4" />
+        Annotate
+      </button>
+      <template v-else>
+        <button
+          v-for="color in annotationColors"
+          :key="color.value"
+          type="button"
+          class="ml-1 h-5 w-5 rounded-full"
+          :class="
+            color.value === annotationColor
+              ? 'ring-2 ring-primary-500 ring-offset-1 dark:ring-offset-[#171d2b]'
+              : 'ring-1 ring-inset ring-black/10'
+          "
+          :style="{ backgroundColor: color.value }"
+          :aria-label="color.name"
+          :aria-pressed="color.value === annotationColor"
+          @click="annotationColor = color.value"
+        ></button>
+        <span v-if="!hasAnnotations" class="px-2 text-gray-500 dark:text-[#9aa3b2]">
+          Drag over words
+        </span>
+        <button
+          v-else
+          type="button"
+          class="ml-1 rounded-full px-3 py-1.5 hover:bg-gray-100 dark:hover:bg-[#2b3242]"
+          @click="clearAnnotations"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-3 py-1.5 text-primary-600 hover:bg-gray-100 dark:text-primary-400 dark:hover:bg-[#2b3242]"
+          @click="stopAnnotating"
+        >
+          Done
+        </button>
+      </template>
     </div>
 
     <!-- Guides while a box moves: the slide's centre, always, and any edge or
@@ -90,6 +153,15 @@ import {
   publishCanvasEditor,
   releaseCanvasEditor,
 } from "~/composables/useCanvasEditor"
+import { useAppStore } from "~/store/app"
+import {
+  addAnnotation,
+  annotationColors,
+  nearestWord,
+  readWords,
+  shownAnnotations,
+  type AnnotationWord,
+} from "~/utils/annotations"
 import { cancelLayoutJob, scheduleLayoutJob, type LayoutJob } from "~/utils/layoutBatch"
 import {
   boxFrameStyle,
@@ -257,6 +329,7 @@ const onBoxDown = (event: PointerEvent, box: TextBox) => {
   // A press on a text slide's own box that is not on its edge belongs to the
   // editor inside it. (The edge strips and custom boxes land here.)
   if (editingId.value === box.id) return
+  if (annotatingId.value === box.id) return beginHighlight(event, box)
   selectedId.value = box.id
   claimFocus()
   gesture.begin(event, box, "move")
@@ -337,7 +410,7 @@ const NUDGE = 0.005
 // the key was an arrow.
 const nudge = (event: KeyboardEvent) => {
   const box = selected.value
-  if (!box) return false
+  if (!box || annotatingId.value) return false
   const step = event.shiftKey ? NUDGE * 4 : NUDGE
   const moves: Record<string, [number, number]> = {
     ArrowLeft: [-step, 0],
@@ -362,6 +435,12 @@ const nudge = (event: KeyboardEvent) => {
 const onKeydown = (event: KeyboardEvent) => {
   const box = selected.value
   if (!box || editingId.value) return
+  if (annotatingId.value) {
+    if (event.key === "Escape") stopAnnotating()
+    return
+  }
+  // Keys on the popover's button belong to the button.
+  if ((event.target as HTMLElement | null)?.closest(".canvas-popover")) return
   if (nudge(event)) return
   if (event.key === "Delete" || event.key === "Backspace") {
     event.preventDefault()
@@ -483,7 +562,7 @@ const realBlock = (id: string) =>
   root.value?.parentElement?.querySelector<HTMLElement>(`[data-box="${CSS.escape(id)}"]`) ?? null
 
 const startEdit = (box: TextBox) => {
-  if (box.source !== "custom" || editingId.value) return
+  if (box.source !== "custom" || editingId.value || annotatingId.value) return
   const block = realBlock(box.id)
   if (!block) return
   const style = getComputedStyle(block)
@@ -550,6 +629,176 @@ watch(
   },
   { flush: "post" }
 )
+
+// ── Annotating ──────────────────────────────────────────────────────────────
+// Words are highlighted by dragging over them (or clicking one), and a click on
+// a highlight removes it. The words are measured once, when the press starts.
+const appStore = useAppStore()
+const annotatingId = ref<string | null>(null)
+const annotationColor = ref<string>(annotationColors[0].value)
+const draftRects = ref<Record<string, string>[]>([])
+let endHighlight: (() => void) | null = null
+
+// A text slide's own boxes hold a live editor, and a countdown or clock
+// changes its text by itself.
+const canAnnotate = (box: TextBox) =>
+  box.source === "custom" ||
+  (!props.passThrough &&
+    props.slide.layout !== slideLayoutTypes.countdown &&
+    props.slide.layout !== slideLayoutTypes.time)
+
+const boxKey = (box: TextBox) =>
+  box.source === "custom" ? box.id : String(box.source)
+
+const annotations = computed(() => props.slide.slideStyle?.annotations)
+const isLive = () => appStore.currentState.liveSlideId === props.slide.id
+
+// What the box shows right now, read again when the words or highlights change.
+const boxText = ref("")
+watch(
+  () => [annotatingId.value, props.slide.contents?.join("|"), annotations.value],
+  () => {
+    const block = annotatingId.value ? blockFor(annotatingId.value) : null
+    boxText.value = block ? readWords(block).text : ""
+  },
+  { flush: "post" }
+)
+const annotationsHere = (box: TextBox, text: string) =>
+  shownAnnotations(annotations.value, boxKey(box), text)
+const hasAnnotations = computed(
+  () => !!selected.value && annotationsHere(selected.value, boxText.value).length > 0
+)
+
+const saveAnnotations = (next: NonNullable<SlideStyle["annotations"]>) =>
+  emit("update-style", { ...props.slide.slideStyle, annotations: next })
+
+const startAnnotating = (box: TextBox) => {
+  annotatingId.value = box.id
+  claimFocus()
+  usePosthogCapture("ANNOTATE_OPENED", { slideType: props.slide.type })
+}
+const stopAnnotating = () => {
+  endHighlight?.()
+  annotatingId.value = null
+  claimFocus()
+}
+// Selecting another box, or none, leaves annotating.
+watch(selectedId, (id) => {
+  if (annotatingId.value && annotatingId.value !== id) {
+    endHighlight?.()
+    annotatingId.value = null
+  }
+})
+
+const beginHighlight = (event: PointerEvent, box: TextBox) => {
+  if (event.button !== 0) return
+  event.preventDefault()
+  claimFocus()
+  endHighlight?.()
+  const block = blockFor(box.id)
+  const frame = root.value?.getBoundingClientRect()
+  if (!block?.isConnected || !frame) return
+  const { text, words } = readWords(block)
+  const slideId = props.slide.id
+  const from = nearestWord(words, event.clientX, event.clientY)
+  if (from < 0) return
+  let to = from
+
+  const covered = (): AnnotationWord[] =>
+    words.slice(Math.min(from, to), Math.max(from, to) + 1)
+  const draw = () => {
+    draftRects.value = covered().flatMap((word) =>
+      word.rects.map((r) => ({
+        left: `${((r.left - frame.left) / frame.width) * 100}%`,
+        top: `${((r.top - frame.top) / frame.height) * 100}%`,
+        width: `${(r.width / frame.width) * 100}%`,
+        height: `${(r.height / frame.height) * 100}%`,
+      }))
+    )
+  }
+  const onMove = (move: PointerEvent) => {
+    if (move.pointerId !== event.pointerId) return
+    const next = nearestWord(words, move.clientX, move.clientY)
+    if (next === to) return
+    to = next
+    draw()
+  }
+  const onUp = (up: PointerEvent) => {
+    if (up.pointerId !== event.pointerId) return
+    endHighlight?.()
+    if (props.slide.id !== slideId) return
+    const picked = covered()
+    const start = picked[0]!.start
+    const end = picked[picked.length - 1]!.end
+    const pressed =
+      from === to
+        ? annotationsHere(box, text).find((mark) => mark.start < end && start < mark.end)
+        : undefined
+    if (pressed) {
+      saveAnnotations((annotations.value ?? []).filter((mark) => mark !== pressed))
+      usePosthogCapture("ANNOTATION_REMOVED", {
+        slideType: props.slide.type,
+        method: "click",
+        isLive: isLive(),
+      })
+      return
+    }
+    saveAnnotations(
+      addAnnotation(annotations.value, {
+        box: boxKey(box),
+        start,
+        end,
+        quote: text.slice(start, end),
+        length: text.length,
+        color: annotationColor.value,
+      })
+    )
+    usePosthogCapture("ANNOTATION_ADDED", {
+      slideType: props.slide.type,
+      color: annotationColors.find((c) => c.value === annotationColor.value)?.name.toLowerCase(),
+      wordCount: picked.length,
+      isLive: isLive(),
+    })
+  }
+  const cancel = () => endHighlight?.()
+  endHighlight = () => {
+    window.removeEventListener("pointermove", onMove)
+    window.removeEventListener("pointerup", onUp)
+    window.removeEventListener("pointercancel", cancel)
+    draftRects.value = []
+    endHighlight = null
+  }
+  window.addEventListener("pointermove", onMove)
+  window.addEventListener("pointerup", onUp)
+  window.addEventListener("pointercancel", cancel)
+  draw()
+}
+
+const clearAnnotations = () => {
+  const box = selected.value
+  if (!box) return
+  const here = annotationsHere(box, boxText.value)
+  saveAnnotations((annotations.value ?? []).filter((mark) => !here.includes(mark)))
+  usePosthogCapture("ANNOTATION_REMOVED", {
+    slideType: props.slide.type,
+    method: "clear",
+    isLive: isLive(),
+  })
+}
+
+// Under the box where there is room, above it for a box low on the slide, and
+// along the slide's bottom edge for one that fills it. The top is left to the
+// toolbar that floats there.
+const popoverStyle = computed(() => {
+  const box = selected.value
+  if (!box) return {}
+  const left = `clamp(8.5rem, ${(box.x + box.w / 2) * 100}%, calc(100% - 8.5rem))`
+  if (box.y + box.h < 0.86)
+    return { left, top: `calc(${(box.y + box.h) * 100}% + 10px)`, transform: "translateX(-50%)" }
+  if (box.y > 0.35)
+    return { left, top: `calc(${box.y * 100}% - 10px)`, transform: "translate(-50%, -100%)" }
+  return { left, bottom: "8px", transform: "translateX(-50%)" }
+})
 
 // ── What the toolbars see ───────────────────────────────────────────────────
 // What the selected box actually draws, read from the page once per change.
@@ -656,6 +905,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  endHighlight?.()
   releaseDragBlock()
   if (hidden) hidden.style.visibility = ""
   cancelLayoutJob(measureJob)
@@ -690,6 +940,11 @@ onBeforeUnmount(() => {
 .canvas-box.is-pass {
   pointer-events: none;
   cursor: text;
+}
+/* The words are what is grabbed now, not the box. */
+.canvas-box.is-annotating {
+  cursor: text;
+  background-color: transparent;
 }
 .canvas-box.is-editing {
   display: flex;
