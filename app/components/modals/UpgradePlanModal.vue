@@ -19,13 +19,14 @@
         <!-- Close -->
         <button
           class="absolute top-5 right-5 p-2 hover:bg-gray-100 dark:hover:bg-white/5 rounded-full transition-colors z-20"
+          aria-label="Close"
           @click="handleDismiss"
         >
           <IconWrapper name="i-heroicons-x-mark-20-solid" class="w-5 h-5" />
         </button>
 
         <!-- Heading -->
-        <div class="text-center mb-6">
+        <div class="text-center mb-8 lg:mb-10">
           <h2
             class="text-2xl sm:text-[1.75rem] font-bold text-gray-900 dark:text-white"
           >
@@ -45,7 +46,10 @@
           <!-- LEFT — Plan chooser -->
           <div class="flex flex-col">
             <!-- Billing toggle -->
-            <div class="flex items-center gap-3 mb-4">
+            <div
+              class="flex items-center gap-3"
+              :class="compact ? 'mb-4' : 'mb-6'"
+            >
               <UTabs
                 v-model="billingTabIndex"
                 :items="billingTabs"
@@ -79,23 +83,28 @@
               </UTabs>
             </div>
 
-            <!-- One card per plan this church can pick -->
+            <!-- One card per plan this church can pick. Three sit a little
+                 tighter than two, so the window still fits a laptop. -->
             <button
               v-for="option in tierOptions"
               :key="option.tier"
               type="button"
-              class="text-left border-2 rounded-[18px] p-4 mb-2.5 transition-all relative bg-gray-50 dark:bg-white/[0.045]"
-              :class="
+              class="text-left border-2 rounded-[20px] transition-all relative bg-gray-50 dark:bg-white/[0.045]"
+              :class="[
+                compact ? 'px-5 py-3.5 mb-2.5' : 'p-6 mb-4',
                 selectedTier === option.tier
                   ? 'border-primary-500'
-                  : 'border-transparent hover:border-gray-200 dark:hover:border-white/10'
-              "
+                  : 'border-transparent hover:border-gray-200 dark:hover:border-white/10',
+              ]"
               :aria-pressed="selectedTier === option.tier"
               @click="selectedTier = option.tier"
             >
-              <span class="absolute top-4 right-4">
+              <span
+                class="absolute"
+                :class="compact ? 'top-3.5 right-5' : 'top-6 right-6'"
+              >
                 <span
-                  class="flex items-center justify-center w-6 h-6 rounded-full border-2 transition-colors"
+                  class="flex items-center justify-center w-8 h-8 rounded-full border-2 transition-colors"
                   :class="
                     selectedTier === option.tier
                       ? 'border-primary-500 bg-primary-500'
@@ -105,74 +114,42 @@
                   <IconWrapper
                     v-if="selectedTier === option.tier"
                     name="i-heroicons-check-20-solid"
-                    class="w-4 h-4 text-white shrink-0"
+                    size="5"
+                    class="text-white shrink-0"
                   />
                 </span>
               </span>
 
               <p
-                class="flex flex-wrap items-center gap-2 pr-10 text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400 mb-1.5"
+                class="pr-10 text-xs font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400"
+                :class="compact ? 'mb-2' : 'mb-3'"
               >
                 {{ option.name }}
                 <span
                   v-if="option.badge"
-                  class="text-[10px] font-semibold normal-case tracking-normal bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-200 px-2 py-1 rounded-full leading-none"
+                  class="ml-1.5 normal-case tracking-normal text-primary-600 dark:text-primary-300"
                 >
                   {{ option.badge }}
                 </span>
               </p>
               <h3
-                class="text-2xl leading-none font-bold text-gray-900 dark:text-white mb-1.5"
+                class="leading-none font-bold text-gray-900 dark:text-white"
+                :class="compact ? 'text-[2rem] mb-2' : 'text-[2.5rem] mb-3'"
               >
                 {{ option.price }}
-                <span
-                  v-if="option.tier !== 'free'"
-                  class="text-sm font-normal text-gray-500 dark:text-gray-400"
-                >
-                  {{ option.period }}
-                </span>
               </h3>
-              <p class="text-sm text-gray-500 dark:text-gray-400">
+              <p
+                class="text-[15px] leading-snug text-gray-500 dark:text-gray-400"
+              >
                 {{ option.description }}
               </p>
-              <ul
-                v-if="option.features.length && selectedTier === option.tier"
-                class="mt-2 space-y-1 text-sm text-gray-700 dark:text-gray-300"
-              >
-                <li
-                  v-for="feature in option.features"
-                  :key="feature"
-                  class="flex items-start gap-2"
-                >
-                  <IconWrapper
-                    name="i-heroicons-check-20-solid"
-                    class="w-4 h-4 mt-0.5 text-primary-500 shrink-0"
-                  />
-                  {{ feature }}
-                </li>
-              </ul>
             </button>
 
             <!-- Stays in view while the plans scroll on a short window, so the
                  price is always beside the button that agrees to it. -->
             <div
-              class="sticky -bottom-8 -mb-8 z-10 -mx-1 px-1 pt-2 pb-8 bg-white dark:bg-[#161b28]"
+              class="sticky -bottom-8 -mb-8 mt-auto z-10 -mx-1 px-1 pt-5 pb-8 bg-white dark:bg-[#161b28]"
             >
-              <!-- What the API will charge, and the days it adds -->
-              <div
-                v-if="selectedTier !== 'free' && (quoteText || planNotice)"
-                class="mb-3 text-sm text-gray-700 dark:text-gray-300"
-                role="status"
-              >
-                <template v-if="quoteText">
-                  <p class="font-medium">{{ quoteText.price }}</p>
-                  <p v-if="quoteText.credit" class="mt-1 text-gray-500 dark:text-gray-400">
-                    {{ quoteText.credit }}
-                  </p>
-                </template>
-                <p v-else>{{ planNotice }}</p>
-              </div>
-
               <CowButton
                 block
                 :loading="loading && selectedTier !== 'free'"
@@ -182,36 +159,44 @@
                 Continue
               </CowButton>
 
-              <p
-                v-if="awaitingConfirmation"
-                class="mt-3 text-center text-sm text-gray-500 dark:text-gray-400"
-                role="status"
+              <!-- Under the button, so a price that lands late never moves it -->
+              <div
+                class="mt-4 min-h-[20px] text-center text-sm leading-5 text-gray-500 dark:text-gray-400 text-balance"
               >
-                Waiting for your mobile money payment to go through…
-              </p>
-              <template v-else-if="selectedTier !== 'free'">
-                <p
-                  v-if="selectedProvider === 'bachs'"
-                  class="mt-3 text-center text-sm text-gray-500 dark:text-gray-400"
-                >
-                  Pay with mobile money, such as M-Pesa, MTN MoMo or Airtel Money.
+                <p v-if="awaitingConfirmation" role="status">
+                  Waiting for your mobile money payment to go through…
                 </p>
-                <button
-                  v-if="alternativeOption"
-                  type="button"
-                  class="mt-2 w-full text-center text-sm text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
-                  :disabled="loading"
-                  @click="switchPaymentOption"
-                >
-                  {{ alternativeOption.label }}
-                </button>
-              </template>
+                <template v-else-if="selectedTier !== 'free'">
+                  <!-- What the API will charge, and the days it adds -->
+                  <div role="status">
+                    <template v-if="quoteText">
+                      <p class="text-gray-700 dark:text-gray-300">
+                        {{ quoteText.price }}
+                      </p>
+                      <p v-if="quoteText.credit">{{ quoteText.credit }}</p>
+                    </template>
+                    <p v-else-if="planNotice">{{ planNotice }}</p>
+                  </div>
+                  <p v-if="selectedProvider === 'bachs'">
+                    Pay with mobile money, such as M&#8209;Pesa, MTN MoMo or Airtel Money.
+                  </p>
+                  <button
+                    v-if="alternativeOption"
+                    type="button"
+                    class="mt-1 text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-50"
+                    :disabled="loading"
+                    @click="switchPaymentOption"
+                  >
+                    {{ alternativeOption.label }}
+                  </button>
+                </template>
+              </div>
             </div>
           </div>
 
           <!-- RIGHT — Mission visual -->
           <div
-            class="mission-card relative rounded-[20px] overflow-hidden min-h-[560px]"
+            class="mission-card relative rounded-[20px] overflow-hidden min-h-[560px] md:min-h-[600px]"
           >
             <!-- Drifting clouds -->
             <div class="cloud-drift cloud-drift--1"></div>
@@ -240,11 +225,11 @@
             <!-- Floating info cards — slanted, bleeding off opposite edges -->
             <div
               ref="card1El"
-              class="mission-float-card absolute -left-5 bottom-[110px] w-[68%] bg-white rounded-[18px] p-5 shadow-2xl"
+              class="mission-float-card absolute -left-5 bottom-[128px] w-[74%] bg-white rounded-[18px] py-4 pl-7 pr-5 shadow-2xl"
               style="transform: rotate(-6deg)"
             >
-              <PieChartIcon class="w-11 h-11 mb-3" />
-              <p class="text-sm leading-snug text-gray-800">
+              <PieChartIcon class="w-9 h-9 mb-2" />
+              <p class="text-[13px] leading-snug text-gray-800">
                 <span class="font-bold">90% of profits</span> from Teams plan
                 sales go directly to efforts pushing the gospel forward in
                 churches across Africa and other regions.
@@ -253,11 +238,11 @@
 
             <div
               ref="card2El"
-              class="mission-float-card absolute -right-6 -bottom-2 w-[60%] bg-[#f6efdc] rounded-[18px] p-5 shadow-2xl"
+              class="mission-float-card absolute -right-6 -bottom-2 w-[64%] bg-[#f6efdc] rounded-[18px] p-4 pl-5 pr-8 shadow-2xl"
               style="transform: rotate(5deg)"
             >
-              <EarthIcon class="w-11 h-11 mb-3" />
-              <p class="text-sm leading-snug text-gray-800">
+              <EarthIcon class="w-9 h-9 mb-2" />
+              <p class="text-[13px] leading-snug text-gray-800">
                 Your subscription helps equip ministries with the tools they
                 need to spread the good news.
               </p>
@@ -557,34 +542,23 @@ for (const tier of PAID_TIERS) {
   )
 }
 
-const TIER_DESCRIPTIONS: Record<PlanTier, string> = {
+// Plus leads with what churches buy it for: streaming and Pillar.
+const tierDescriptions = computed<Record<PlanTier, string>>(() => ({
   free: "For churches with a single steward",
   teams: "For churches that need collaboration tools for multiple stewards.",
-  teams_plus: "Everything in Teams, plus the tools for a bigger team.",
-}
-
-const tierFeatures = (tier: PlanTier): string[] => {
-  if (tier === "free") return []
-  const room = `${PLAN_LIMITS[tier].people} people and ${PLAN_LIMITS[tier].storage} of storage`
-  if (tier === "teams") return [room, "3 hours of transcription a week"]
-  return [
-    // Pillar is still rolling out: only churches that can see it are told.
-    ...(checkFlag("pillar")
-      ? ["Turn photos of notes into slides with Pillar"]
-      : []),
-    "Go live on YouTube straight from the desktop app",
-    room,
-    "6 hours of transcription a week",
-  ]
-}
+  // Pillar is still rolling out: only churches that can see it are told.
+  teams_plus: checkFlag("pillar")
+    ? "Live stream right from Cloud of Worship, and turn images into a prepared schedule."
+    : `Live stream right from Cloud of Worship, with room for ${PLAN_LIMITS.teams_plus.people} people.`,
+}))
 
 const badgeFor = (tier: PlanTier): string | null => {
   if (tier !== "free") {
     const plan = planFor(tier)
-    if (plan?.offer) return `${plan.offer.percentOff}% off your first month`
+    if (plan?.offer) return `${plan.offer.percentOff}% off the first month`
   }
   if (tier !== currentTier.value || tier === "free") return null
-  return planFor(tier)?.legacyPrice ? "Your plan, at your price" : "Your plan"
+  return "Your plan"
 }
 
 const tierOptions = computed(() => {
@@ -603,19 +577,16 @@ const tierOptions = computed(() => {
       name: PLAN_NAMES[tier],
       badge: badgeFor(tier),
       price: formatAmount(price, selectedCurrency.value, {
-        keepDecimals:
-          tier === "free" || !Number.isInteger(priceToday(tier)),
+        keepDecimals: tier === "free" || !Number.isInteger(priceToday(tier)),
       }),
-      period: offer
-        ? `first month, then ${formatAmount(offer.fullAmount, selectedCurrency.value)}`
-        : selectedPlan.value === "yearly"
-        ? "a year"
-        : "a month",
-      description: TIER_DESCRIPTIONS[tier],
-      features: tierFeatures(tier),
+      // The full price always sits beside a discounted one.
+      description: offer
+        ? `Then ${formatAmount(offer.fullAmount, selectedCurrency.value)} a month. ${tierDescriptions.value[tier]}`
+        : tierDescriptions.value[tier],
     }
   })
 })
+const compact = computed(() => tierOptions.value.length > 2)
 
 // ─── What the API would charge for the plan picked ──────────────────────────
 
