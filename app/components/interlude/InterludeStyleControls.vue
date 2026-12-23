@@ -11,38 +11,12 @@
           <p class="mb-1.5 text-[12px] leading-[17px] text-gray-500 dark:text-[#9BA3B2]">
             Colours
           </p>
-          <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
-            <button
-              v-for="option in themeOptions"
-              :key="option.id ?? 'default'"
-              type="button"
-              class="group min-w-0 rounded-xl p-1.5 text-left ring-1 transition-shadow"
-              :class="
-                option.selected
-                  ? 'bg-white ring-2 ring-primary-500 dark:bg-[#222838]'
-                  : 'bg-white/70 ring-gray-200 hover:ring-gray-300 dark:bg-[#222838] dark:ring-white/10 dark:hover:ring-white/20'
-              "
-              :aria-pressed="option.selected"
-              :aria-label="`${option.name} colours`"
-              @click="pickTheme(option)"
-            >
-              <span class="flex h-7 w-full overflow-hidden rounded-md">
-                <span
-                  v-if="!option.colors.length"
-                  class="interlude-style-swatch--empty h-full w-full"
-                />
-                <span
-                  v-for="(colour, i) in option.colors"
-                  :key="i"
-                  class="h-full flex-1"
-                  :style="{ backgroundColor: colour }"
-                />
-              </span>
-              <span class="mt-1 block truncate px-0.5 text-[11px] leading-4 text-gray-700 dark:text-[#d4d9e3]">
-                {{ option.name }}
-              </span>
-            </button>
-          </div>
+          <CowThemeSwatches
+            :model-value="modelValue.themeId"
+            original-name="Animation's own"
+            :custom-colour="legacyColour"
+            @update:model-value="pickTheme"
+          />
         </div>
 
         <CowDropdown
@@ -93,12 +67,13 @@ import { createReusableTemplate, watchDebounced } from "@vueuse/core"
 
 const [DefineControls, ReuseControls] = createReusableTemplate()
 import type { InterludeSlideData } from "~/types"
+import CowThemeSwatches from "~/components/cow/CowThemeSwatches.vue"
 import {
   INTERLUDE_SIZE,
   INTERLUDE_SPEED,
   interludeScale,
 } from "~/utils/interlude/engine"
-import { getInterludeTheme, interludeThemes } from "~/utils/interlude/themes"
+import { getInterludeTheme } from "~/utils/interlude/themes"
 
 export type InterludeStyle = Pick<
   InterludeSlideData,
@@ -161,38 +136,9 @@ const legacyColour = computed(() =>
     : null
 )
 
-const themeOptions = computed(() => [
-  {
-    id: null as string | null,
-    name: "Animation's own",
-    colors: [] as string[],
-    selected: !props.modelValue.themeId && !legacyColour.value,
-    legacy: false,
-  },
-  ...(legacyColour.value
-    ? [
-        {
-          id: null as string | null,
-          name: "Custom colour",
-          colors: [legacyColour.value],
-          selected: true,
-          legacy: true,
-        },
-      ]
-    : []),
-  ...interludeThemes.map((theme) => ({
-    id: theme.id as string | null,
-    name: theme.name,
-    colors: [...theme.colors],
-    selected: props.modelValue.themeId === theme.id,
-    legacy: false,
-  })),
-])
-
-const pickTheme = (option: { id: string | null; selected: boolean; legacy: boolean }) => {
-  if (option.legacy || option.selected) return
-  update({ themeId: option.id, color: null })
-  usePosthogCapture("INTERLUDE_THEME_CHANGED", { themeId: option.id ?? "default" })
+const pickTheme = (themeId: string | null) => {
+  update({ themeId, color: null })
+  usePosthogCapture("INTERLUDE_THEME_CHANGED", { themeId: themeId ?? "default" })
 }
 
 const summary = computed(() => {
@@ -214,17 +160,3 @@ const onTone = (label: string) => {
 }
 
 </script>
-
-<style scoped>
-/* No colour yet: a diagonal slash, like an empty swatch. */
-.interlude-style-swatch--empty {
-  background: linear-gradient(
-      to top right,
-      transparent calc(50% - 1px),
-      #ef4444 calc(50% - 1px),
-      #ef4444 calc(50% + 1px),
-      transparent calc(50% + 1px)
-    ),
-    #ffffff;
-}
-</style>

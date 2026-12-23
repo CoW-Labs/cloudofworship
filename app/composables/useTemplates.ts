@@ -2,6 +2,7 @@ import type { Template, TemplateCategory, TemplateDesign, TemplateLook } from "~
 import { useTemplateStore } from "~/store/template"
 import { useAuthStore } from "~/store/auth"
 import { isUsableTemplate, looksOfDesign } from "~/utils/templates/apply"
+import { starterTemplates } from "~/utils/templates/starters"
 
 export interface NewTemplate {
   name: string
@@ -10,10 +11,33 @@ export interface NewTemplate {
   design: TemplateDesign
 }
 
+let artWarmed = false
+
 /**
- * Starter templates ship in the app and are imported on first use, so a church
- * that never opens the gallery never loads them. A church's own templates come
- * from the API once per session.
+ * Fetch the starters' pictures and headline fonts before the gallery opens, so
+ * its cards draw complete. Called on hover, once. A failure is silent: the
+ * card asks for the file again when it is drawn.
+ */
+export const warmTemplateArt = () => {
+  if (artWarmed) return
+  artWarmed = true
+  const pictures = new Set(
+    starterTemplates
+      .filter(({ design }) => design.backgroundType === "image")
+      .map(({ design }) => design.background)
+  )
+  for (const src of pictures) if (src) new Image().src = src
+  for (const weight of [200, 700, 800])
+    document.fonts
+      ?.load(`${weight} 1em "Bricolage Grotesque Condensed"`)
+      .catch(() => {})
+}
+
+/**
+ * Starter templates ship in the operator's bundle (about 4 KB gzipped).
+ * Importing them on first use put a request, slow on a church's connection,
+ * between the click and the cards. A church's own templates come from the API
+ * once per session.
  */
 export default function useTemplates() {
   const store = useTemplateStore()
@@ -25,7 +49,6 @@ export default function useTemplates() {
     try {
       localStorage.removeItem("template")
     } catch {}
-    const { starterTemplates } = await import("~/utils/templates/starters")
     return starterTemplates
   }
 

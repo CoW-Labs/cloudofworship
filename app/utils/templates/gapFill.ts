@@ -1,5 +1,6 @@
 import type { Slide } from "~/types"
 import { hexContrast } from "~/utils/colorContrast"
+import { painterFor } from "~/utils/templates/themes"
 
 // Match the base colors of the artwork shipped in public/templates/bg.
 // Use the saved artwork path so this also works for slides created earlier.
@@ -34,8 +35,9 @@ export const templateGapColor = (slide: Slide) => {
     case "gradient":
       return background.match(/#[\da-f]{3,8}\b/i)?.[0]
     case "image": {
-      const artwork = background.match(/^\/templates\/bg\/([a-z]+)(?:-base)?\.svg$/)?.[1]
-      return artwork ? artworkBaseColors.get(artwork) : undefined
+      const artwork = background.match(/^\/templates\/bg\/([a-z]+)(?:-base)?(?:--[a-z-]+)?\.svg$/)?.[1]
+      const base = artwork && artworkBaseColors.get(artwork)
+      return base ? painterFor(background)(base) : undefined
     }
   }
 }

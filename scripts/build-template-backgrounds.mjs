@@ -3,10 +3,12 @@
 // Each is a small, self-contained vector (a few KB): it scales to any
 // projector, has nothing to decode, and uses no filters or web fonts, which
 // are the costly parts on a weak GPU. Run with `npm run templates:bg` after
-// changing one, and commit the files it writes.
+// changing one (or a theme in app/utils/interlude/themes.ts), and commit the files it writes.
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { interludeThemes } from "../app/utils/interlude/themes.ts"
+import { artRoles, paletteFor, repaint } from "../app/utils/templates/themeColours.ts"
 import { lightsBokeh, lightsFairy, lightsGlow, lightsSky, lightsStill } from "../app/utils/templates/lightsArt.mjs"
 
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "templates", "bg")
@@ -101,6 +103,15 @@ ${[35.5, 55.4, 75.2].map((y) => `<circle cx="85" cy="${y}" r="3.6" fill="#0c0f19
   "sidepanel-base": svg(`<rect width="160" height="90" fill="#0c0f19"/><rect width="60" height="90" fill="#a855f7"/><clipPath id="c"><rect width="60" height="90"/></clipPath>
 <g clip-path="url(#c)"><circle cx="14" cy="88" r="44" fill="#c084fc" opacity=".42"/></g>`),
 })
+
+// Every picture again in each colour theme, as `<name>--<theme>.svg`. The app
+// loads one only when a church picks it.
+for (const [name, body] of Object.entries({ ...files })) {
+  const art = name.replace(/-base$/, "")
+  if (!artRoles[art]) continue
+  for (const theme of interludeThemes)
+    files[`${name}--${theme.id}`] = repaint(body, paletteFor(art, theme.colors))
+}
 
 for (const [name, body] of Object.entries(files)) {
   writeFileSync(join(out, `${name}.svg`), body)

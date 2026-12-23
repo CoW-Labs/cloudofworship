@@ -11,7 +11,7 @@
     >
       <TemplatePreview :design="template.design" />
       <span
-        v-if="isOriginal"
+        v-if="isOriginal && !isThemed"
         aria-hidden="true"
         class="absolute bottom-0 z-10 bg-gray-950/90 px-1.5 text-[10px] font-medium leading-3 text-white"
         :class="badgeOnRight ? 'right-0 rounded-tl-md' : 'left-0 rounded-tr-md'"
@@ -32,12 +32,6 @@
           Motion
         </span>
       </h4>
-      <p
-        v-if="template.description"
-        class="line-clamp-2 text-xs text-gray-500 dark:text-[#9aa3b2]"
-      >
-        {{ template.description }}
-      </p>
     </div>
 
     <button
@@ -54,6 +48,7 @@
 
 <script setup lang="ts">
 import type { Template } from "~/types"
+import { themedArtOf } from "~/utils/templates/themes"
 
 const props = defineProps<{
   template: Template
@@ -61,6 +56,8 @@ const props = defineProps<{
 }>()
 
 const isOriginal = computed(() => props.template.source === "starter")
+// "Original" would read as "original colours" on a recoloured card.
+const isThemed = computed(() => !!themedArtOf(props.template.design.background)?.themeId)
 // The name bar puts its speaker caption in the lower-left corner.
 const badgeOnRight = computed(() => props.template._id === "starter:name-bar")
 
