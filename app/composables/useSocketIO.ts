@@ -161,6 +161,8 @@ export const useSocketIO = (options: SocketIOOptions) => {
   let retryCount = 0
   let reconnectTimer: NodeJS.Timeout | null = null
   let isIntentionallyClosed = false
+  // One console error per outage, however many attempts it takes to return.
+  let dropLogged = false
 
   // Connection state for reactivity
   const isConnectedRef = ref(false)
@@ -369,6 +371,7 @@ export const useSocketIO = (options: SocketIOOptions) => {
       // Connection events
       socket.on('connect', () => {
         retryCount = 0
+        dropLogged = false
         isConnectedRef.value = true
         isReconnecting.value = false
         flushMessageQueue()
@@ -408,13 +411,17 @@ export const useSocketIO = (options: SocketIOOptions) => {
       })
 
       socket.on('connect_error', (error: any) => {
-        console.error('Socket.IO connection error:', error.message)
-        console.error('Socket.IO error details:', {
-          type: error?.type,
-          description: error?.description,
-          context: error?.context,
-          transport: socket?.io?.engine?.transport?.name,
-        })
+        if (!dropLogged) {
+          dropLogged = true
+          console.error('Socket.IO connection error:', error?.message, {
+            transport: socket?.io?.engine?.transport?.name,
+            // Polling reports the HTTP status here; 0 means nothing answered.
+            status:
+              typeof error?.description === 'number'
+                ? error.description
+                : undefined,
+          })
+        }
         isConnectedRef.value = false
         onError?.(error)
 

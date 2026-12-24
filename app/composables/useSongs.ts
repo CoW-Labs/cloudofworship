@@ -4,6 +4,7 @@ import type { Song } from '~/types'
 import { rememberSongSearch } from './useSongSearchLog'
 import { safeDBOperation } from './useIndexedDB'
 import { splitSongIntoVerses } from '~/utils/songVerses'
+import { toStorableCopy } from '~/utils/storableCopy'
 
 const guestSearchCache = new Map<string, { songs: Song[]; expiresAt: number }>()
 const guestSearchRequests = new Map<string, Promise<Song[]>>()
@@ -82,7 +83,8 @@ const writeClaimedSong = (churchId: string, song: Song) => {
   safeDBOperation((db) =>
     db.cached.put({
       id: claimedSongKey(churchId, songId),
-      content: song,
+      // The song comes out of a ref, so it is a proxy.
+      content: toStorableCopy(song),
       createdAt: now,
       updatedAt: now,
     } as any)

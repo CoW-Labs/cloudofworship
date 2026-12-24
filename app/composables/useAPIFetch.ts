@@ -196,19 +196,9 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
     delete retryOptions.dedupe;
     delete retryOptions.watch;
     delete retryOptions.onRequest;
-    delete retryOptions.onRequestError;
-    delete retryOptions.onResponseError;
     delete retryOptions.offlineReplay;
     delete retryOptions.queueOffline;
     return retryOptions;
-  };
-
-  options.onRequestError = ({ error }: { error: any }) => {
-    handleRequestError(error);
-  };
-
-  options.onResponseError = ({ response }: { response: any }) => {
-    handleResponseError(response);
   };
 
   if (isOffline()) {
@@ -304,7 +294,13 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
   const fetchPending = ref(false);
   const fetchStatus = ref<AsyncDataRequestStatus>("idle");
 
-  const fetchOptions = { timeout: DEFAULT_GET_TIMEOUT_MS, ...options };
+  const fetchOptions = {
+    timeout: DEFAULT_GET_TIMEOUT_MS,
+    ...options,
+    // Runs on every attempt: stop the slide loader at the first failure
+    // rather than holding it through the retry.
+    onRequestError: () => appStore.setSlidesLoading(false),
+  };
   delete fetchOptions.key;
   delete fetchOptions.dedupe;
   delete fetchOptions.watch;
@@ -325,6 +321,8 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
       fetchData.value = await $fetch<ResT>(path as string, fetchOptions);
       fetchStatus.value = "success";
     } catch (err: any) {
+      // Reported here, once the retry has failed too. ofetch's error hooks run
+      // on every attempt, which logged one failure up to three times.
       fetchError.value = err as ErrorT;
       fetchStatus.value = "error";
       const response = err?.response || err;

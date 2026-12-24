@@ -477,8 +477,7 @@ const socketManager = useSocketIO({
       scheduleId,
     })
   },
-  onError: (error) => {
-    console.error("❌ Socket error:", error)
+  onError: () => {
     connectionStatus.value = "disconnected"
   },
   onMaxRetriesReached: () => {

@@ -7,6 +7,7 @@ import type { ShallowRef } from 'vue'
 import fuzzysort from 'fuzzysort'
 import { safeDBGet } from './useIndexedDB'
 import { isSongNewer } from '~/utils/songVersion'
+import { toStorableCopy } from '~/utils/storableCopy'
 
 // Shared by every useLibrary() caller, so the startup refresh in the app layout
 // and each mount of the Library panel don't each re-download the catalog.
@@ -116,27 +117,19 @@ export default function useLibrary() {
 
   const toCacheableSlide = (slide: Slide): Slide | null => {
     try {
-      return structuredClone(toRaw(slide))
-    } catch {
-      try {
-        return JSON.parse(JSON.stringify(toRaw(slide))) as Slide
-      } catch (error) {
-        console.error('Unable to prepare slide for library cache:', error)
-        return null
-      }
+      return toStorableCopy(slide)
+    } catch (error) {
+      console.error('Unable to prepare slide for library cache:', error)
+      return null
     }
   }
 
   const toCacheableSong = (song: Song): Song | null => {
     try {
-      return structuredClone(toRaw(song))
-    } catch {
-      try {
-        return JSON.parse(JSON.stringify(toRaw(song))) as Song
-      } catch (error) {
-        console.error('Unable to prepare song for library cache:', error)
-        return null
-      }
+      return toStorableCopy(song)
+    } catch (error) {
+      console.error('Unable to prepare song for library cache:', error)
+      return null
     }
   }
 
@@ -605,14 +598,13 @@ export default function useLibrary() {
       const libraryItem: LibraryItem = {
         id: song._id || song.id,
         type: libraryTypes.song,
-        content: song,
+        content: toStorableCopy(song),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       }
 
-      await db.library
-        .put(libraryItem)
-        .catch((err) => console.error('Failed to add song to library:', err))
+      // A failure reaches the catch below, so the operator is told.
+      await db.library.put(libraryItem)
 
       // toast.add({ icon: 'i-bx-save', title: 'Song saved to Library' })
       return libraryItem
@@ -636,7 +628,7 @@ export default function useLibrary() {
       const libraryItem: LibraryItem = {
         id: slide._id || slide.id,
         type: libraryTypes.slide,
-        content: slide,
+        content: toStorableCopy(slide),
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       }
