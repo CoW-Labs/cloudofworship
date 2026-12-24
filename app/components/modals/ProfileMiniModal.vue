@@ -4,15 +4,7 @@
   >
     <!-- IDENTITY -->
     <div class="px-4 pb-4 pt-6 text-center">
-      <UAvatar
-        :src="user?.avatar"
-        :text="user?.fullname?.split(' ')?.[0]?.[0]"
-        size="md"
-        :ui="{
-          text: `text-[${user?.theme}] dark:text-[${user?.theme}] font-semibold`,
-        }"
-        :class="`mx-auto bg-[${user?.theme}20] dark:bg-[${user?.theme}20]`"
-      />
+      <CowAvatar :person="user" size="md" />
       <h5
         class="mt-2 truncate text-sm leading-[18px] text-gray-900 dark:text-[#F8F9FB]"
       >

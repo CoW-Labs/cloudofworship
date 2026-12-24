@@ -145,6 +145,8 @@ export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
   appWideActions.newSongSearch,
   appWideActions.newTranscribe,
   appWideActions.slidePair,
+  // The Cloud's Team section: sending an invite or copying the link commits.
+  appWideActions.openInviteModal,
   'mobile-remote-control',
 ])
 

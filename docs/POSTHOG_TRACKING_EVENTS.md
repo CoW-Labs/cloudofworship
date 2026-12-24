@@ -291,7 +291,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `APP_INSTALLED` | - | PWA installed | ✅ Exists |
 | `APP_INSTALL_CANCELLED` | - | Installation prompt dismissed | ✅ Exists |
 | `APP_UPDATED` | - | App updated to new version | ✅ Exists |
-| `OPEN_INVITE_MODAL` | - | Invite team modal opened | ✅ Exists |
+| `OPEN_INVITE_MODAL` | `location?` (`cloud`) | The Cloud's Team section opened. Without `location`: the old invite modal | ✅ Exists |
 
 ---
 
@@ -367,6 +367,30 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, `teams_required` when an alert or stage countdown needs Teams, `schedule_limit` when a free church has no room for a new schedule, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
+
+---
+
+## ☁️ Cloud (storage, uploads, sermons, team)
+
+No file names, titles, preachers or transcript text are ever sent.
+
+| Event Name | Properties | Description | Status |
+| --- | --- | --- | --- |
+| `CLOUD_NUDGE_SHOWN` | `nudge` (`intro`, `upload`, `storage`, `sermon`) | The card under the Cloud button appeared | ✅ Exists |
+| `CLOUD_NUDGE_DISMISSED` | `nudge` | "Later" on that card | ✅ Exists |
+| `CLOUD_OPENED` | `location` (`navbar`, `quick-action`, `invite-action`, `nudge-intro`, `nudge-upload`, `nudge-storage`, `nudge-sermon`), `tier` | Cloud modal opened | ✅ Exists |
+| `CLOUD_SECTION_OPENED` | `section` (`storage`, `uploads`, `sermons`, `team`) | A section opened | ✅ Exists |
+| `CLOUD_LOAD_FAILED` | `section`, `error` (status code or `network`) | A section's data didn't load | ✅ Exists |
+| `CLOUD_UPLOADS_FILTERED` | `fileType` (`all`, `image`, `video`, `presentation`, `other`) | Uploads narrowed to one type | ✅ Exists |
+| `CLOUD_FILE_PREVIEWED` | `fileType` | An upload opened full size, once per opening | ✅ Exists |
+| `CLOUD_FILE_PREVIEW_FAILED` | `fileType` | An upload opened but its picture or video didn't load | ✅ Exists |
+| `CLOUD_FILE_DELETED` | `fileType` | An upload was deleted for good | ✅ Exists |
+| `CLOUD_FILE_DELETE_FAILED` | `fileType`, `error` (`in-use`, status code or `network`) | A delete was refused or failed | ✅ Exists |
+| `SERMON_OPENED` | `hasTitle`, `hasPreacher` | A past sermon opened | ✅ Exists |
+| `SERMON_TRANSCRIPT_OPENED` | `from` (`button`, `scripture`) | The full transcript opened from the sermon summary, once per visit | ✅ Exists |
+| `SERMON_TAGS_CHANGED` | `hasTitle`, `hasPreacher`, `location` | Title or preacher saved | ✅ Exists |
+
+`UPGRADE_PROMPT_SHOWN` fires with `feature: "cloud-storage"`, `location: "cloud"` from "Get more room".
 
 ---
 

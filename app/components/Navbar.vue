@@ -150,9 +150,13 @@
           @close="scheduleModalVisible = false"
         />
 
-        <InviteUsersModal
-          :visible="inviteModalVisible"
-          @close="inviteModalVisible = false"
+        <!-- Loaded and mounted on the first click, never before. -->
+        <LazyCloudModal
+          v-if="cloudOpened"
+          ref="cloudModal"
+          v-model="cloudVisible"
+          :start-at="cloudStartAt"
+          :from="cloudFrom"
         />
 
         <ChangelogModal :app-version="appVersion" />
@@ -186,24 +190,28 @@
           </UButton>
         </CowTooltip>
 
-        <!-- INVITE PEOPLE BUTTON — hidden on phones, where it is the widest
-             control in the bar and never used mid-service. Still reachable
-             from Quick Actions ("Invite to Workspace"). -->
-        <CowTooltip
-          text="Invite your church media team"
-          placement="bottom"
-          class="hidden md:block"
-        >
-          <CowButton
-            variant="primary"
-            size="sm"
-            class="!px-4 gap-1.5"
-            @click="handleInviteClick"
-          >
-            <UserIcon class="w-4 h-4" />
-            Invite
-          </CowButton>
-        </CowTooltip>
+        <!-- CLOUD: storage, uploads, sermons and the team. Takes Invite's place. -->
+        <div class="relative">
+          <CowTooltip text="Your church's cloud" placement="bottom">
+            <CowButton
+              variant="primary"
+              size="sm"
+              class="gap-1.5 md:!px-4"
+              aria-label="Cloud"
+              aria-haspopup="dialog"
+              @click="handleCloudClick"
+            >
+              <CloudMini :used="cloudUsed" :limit="cloudLimit" />
+              <span class="hidden md:inline">Cloud</span>
+            </CowButton>
+          </CowTooltip>
+          <LazyCloudNudge
+            ref="cloudNudge"
+            :used="cloudUsed"
+            :limit="cloudLimit"
+            @open="handleCloudNudge"
+          />
+        </div>
 
         <!-- COMMUNITY — same pill surface as the theme toggle beside it. -->
         <CowTooltip
@@ -307,23 +315,14 @@
                   class="relative h-8 w-8 grid place-items-center transition-transform duration-200 ease-out hover:translate-x-1"
                   :aria-label="onlineUser.userName"
                 >
-                  <UAvatar
-                    :src="onlineUser.avatar"
-                    :alt="onlineUser.userName"
-                    :text="
-                      !onlineUser.avatar
-                        ? onlineUser.userName?.charAt(0)?.toUpperCase()
-                        : undefined
-                    "
-                    size="sm"
+                  <CowAvatar
+                    :person="{
+                      fullname: onlineUser.userName,
+                      avatar: onlineUser.avatar,
+                      theme: onlineUser.theme,
+                    }"
                     class="relative z-[1] transition-all duration-200 cursor-pointer hover:scale-110"
                     :class="{ 'grayscale opacity-50': !online }"
-                    :style="{
-                      backgroundColor: onlineUser?.theme || '#6366f1',
-                      color: !onlineUser.avatar
-                        ? onlineUser?.theme || '#6366f1'
-                        : undefined,
-                    }"
                   />
                   <span
                     v-if="online"
@@ -419,15 +418,7 @@
                 class="absolute left-0.5 top-0.5 z-40 h-2.5 w-2.5 rounded-full bg-primary-500 ring-2 ring-gray-100 dark:ring-[#111722]"
                 aria-hidden="true"
               />
-              <UAvatar
-                :src="user?.avatar"
-                :text="user?.fullname?.split(' ')?.[0]?.[0]"
-                size="sm"
-                :ui="{
-                  text: `text-[${user?.theme}] dark:text-[${user?.theme}] font-semibold`,
-                }"
-                :class="`relative z-30 border-[${user?.theme}] bg-[${user?.theme}20] dark:bg-[${user?.theme}20]`"
-              />
+              <CowAvatar :person="user" class="relative z-30" />
               <MenuIcon class="text-gray-500 dark:text-gray-400" />
             </button>
           </CowTooltip>
@@ -459,14 +450,17 @@ const settingsPage = ref("")
 const colorMode = useColorMode()
 const authStore = useAuthStore()
 const appStore = useAppStore()
-const inviteModalVisible = ref(false)
 const scheduleModalVisible = ref(false)
 const shortcutsModalVisible = ref(false)
 const restoreModalVisible = ref(false)
 
 // Subscription check
-const { hasAccessToFeature, hasLapsedTeamsSubscription, isTeamsPlan } =
-  useSubscription()
+const {
+  hasLapsedTeamsSubscription,
+  isTeamsPlan,
+  currentTier,
+  getStorageLimit,
+} = useSubscription()
 const toast = useToast()
 
 const { isUpdateReady } = useAppUpdater()
@@ -670,25 +664,44 @@ const handleRestoreAccount = () => {
   })
 }
 
-const handleInviteClick = () => {
-  // A guest has no church to invite anyone into.
-  if (useGuestMode().isGuest.value) {
-    useGlobalEmit(appWideActions.showGuestSignup, { reason: "team" })
-    return
-  }
-  // hasAccessToFeature returns true when the paywall is switched off app-wide,
-  // so the "gating disabled" branch this used to carry is no longer needed.
-  if (hasAccessToFeature("open-invite-modal")) {
-    inviteModalVisible.value = true
-    usePosthogCapture("OPEN_INVITE_MODAL")
-    return
-  }
+const cloudOpened = ref(false)
+const cloudVisible = ref(false)
+const cloudStartAt = ref<CloudSection | null>(null)
+const cloudFrom = shallowRef<HTMLElement | null>(null)
+// What the button's little cloud shows. Already in memory: no request.
+const cloudUsed = computed(() => authStore.church?.storageUsed ?? 0)
+const cloudLimit = computed(() => getStorageLimit() * 1024 * 1024)
 
-  useGlobalEmit("show-upgrade-modal", { feature: "open-invite-modal" })
-  usePosthogCapture("UPGRADE_PROMPT_SHOWN", {
-    feature: "Invite to Workspace",
-    location: "navbar",
-  })
+const cloudModal = ref<{ go: (section: CloudSection) => void } | null>(null)
+
+const openCloud = (location: string, startAt: CloudSection | null = null) => {
+  // Already open, say behind the upgrade screen: go straight to the section.
+  if (cloudVisible.value && cloudModal.value) {
+    if (startAt) cloudModal.value.go(startAt)
+    return
+  }
+  cloudStartAt.value = startAt
+  cloudOpened.value = true
+  cloudVisible.value = true
+  cloudNudge.value?.close()
+  markCloudOpened()
+  usePosthogCapture("CLOUD_OPENED", { location, tier: currentTier.value })
+}
+
+const cloudNudge = ref<{ close: () => void } | null>(null)
+
+const handleCloudNudge = (section: CloudSection | null, kind: string) => {
+  cloudFrom.value = null
+  openCloud(`nudge-${kind}`, section)
+}
+
+const handleCloudClick = (event: MouseEvent) => {
+  if (useGuestMode().isGuest.value) {
+    useGlobalEmit(appWideActions.showGuestSignup, { reason: "cloud-media" })
+    return
+  }
+  cloudFrom.value = event.currentTarget as HTMLElement
+  openCloud("navbar")
 }
 
 defineProps({
@@ -800,8 +813,13 @@ emitter?.on("open-schedule-modal", (data) => {
 })
 
 emitter?.on("open-invite-modal", () => {
-  inviteModalVisible.value = true
-  usePosthogCapture("OPEN_INVITE_MODAL")
+  cloudFrom.value = null
+  openCloud("invite-action", "team")
+})
+
+emitter?.on(appWideActions.openCloud, (section?: CloudSection | "") => {
+  cloudFrom.value = null
+  openCloud("quick-action", section || null)
 })
 
 emitter?.on("toggle-dark-mode", () => {

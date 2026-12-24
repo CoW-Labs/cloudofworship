@@ -9,17 +9,7 @@
          screen. -->
     <div class="flex items-center gap-2.5 px-4 pb-3 pt-4">
       <div class="relative shrink-0">
-        <UAvatar
-          :src="avatar"
-          :alt="name"
-          :text="name?.charAt(0)?.toUpperCase()"
-          size="sm"
-          :ui="{ text: 'font-semibold' }"
-          :style="{
-            backgroundColor: `${theme}20`,
-            color: theme,
-          }"
-        />
+        <CowAvatar :person="{ fullname: name, avatar, theme }" />
         <span
           v-if="controlling"
           class="absolute -bottom-1 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-white dark:bg-[#222838]"

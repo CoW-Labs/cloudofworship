@@ -7,19 +7,7 @@
     @contextmenu.prevent="!isRenaming && moreActionsMenuRef?.open()"
   >
     <div class="flex items-center gap-3 min-w-0">
-      <UAvatar
-        :text="scheduleAuthor?.fullname?.split(' ')?.[0]?.[0]"
-        :src="scheduleAuthor?.avatar"
-        size="lg"
-        :ui="{
-          text: `text-[${scheduleAuthor?.theme}] dark:text-[${scheduleAuthor?.theme}] font-semibold`,
-        }"
-        :class="
-          scheduleAuthor?.avatar
-            ? 'shrink-0 bg-transparent dark:bg-transparent'
-            : `shrink-0 dark:border border-[${scheduleAuthor?.theme}] bg-[${scheduleAuthor?.theme}20] dark:bg-[${scheduleAuthor?.theme}20]`
-        "
-      />
+      <CowAvatar :person="scheduleAuthor" size="lg" />
       <div class="title-and-date min-w-0 text-start">
         <div class="title font-medium flex items-center gap-2 truncate">
           <input

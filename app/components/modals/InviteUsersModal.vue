@@ -77,16 +77,7 @@
               class="member flex items-center justify-between"
             >
               <div class="photo-name flex gap-4 items-center font-medium">
-                <UAvatar
-                  :src="member?.avatar"
-                  :text="member?.fullname?.split(' ')?.[0]?.[0]"
-                  size="sm"
-                  :ui="{
-                    rounded: 'rounded-full',
-                    text: `text-[${member?.theme}] dark:text-[${member?.theme}] font-semibold`,
-                  }"
-                  :class="`border-[${member?.theme}] bg-[${member?.theme}20] dark:bg-[${member?.theme}20]`"
-                />
+                <CowAvatar :person="member" />
                 {{ member?.fullname }}
               </div>
               <div class="role text-sm text-gray-500 dark:text-[#9aa3b2]">
@@ -135,8 +126,12 @@ const props = defineProps<{
 
 const visible = ref<boolean>(props.visible)
 const emailInput = ref<string>("")
-const loading = ref<boolean>(false)
-const copied = ref<boolean>(false)
+const {
+  sending: loading,
+  copied,
+  copyInviteLink: copyToClipboard,
+  sendInvites,
+} = useTeamInvites()
 
 watch(
   () => props.visible,
@@ -150,94 +145,10 @@ const closeModal = () => {
   emit("close")
 }
 
-const copyToClipboard = async () => {
-  const churchId = authStore.user?.churchId
-  if (!churchId) return
-
-  const { data, error } = await useAPIFetch<{ token: string }>(
-    `/church/${churchId}/invite-link`,
-    { method: "POST" }
-  )
-
-  if (error.value || !data.value?.token) {
-    const reason = (error.value as any)?.data?.error
-    useToast().add({
-      title: reason || "Unable to create an invitation link.",
-      color: "red",
-      icon: "i-bx-error",
-    })
-    return
-  }
-
-  const inviteUrl = `${location.origin}/signup/${churchId}?invite=${encodeURIComponent(
-    data.value.token
-  )}`
-
-  try {
-    await navigator.clipboard.writeText(inviteUrl)
-  } catch {
-    const input = document.createElement("input")
-    input.value = inviteUrl
-    document.body.appendChild(input)
-    input.select()
-    document.execCommand("copy")
-    document.body.removeChild(input)
-  }
-
-  copied.value = true
-  setTimeout(() => {
-    copied.value = false
-  }, 2000)
-}
-
 const sendEmailInvite = async () => {
-  loading.value = true
-  const { data, error } = await useAPIFetch(
-    `/church/${authStore.user?.churchId}/emailinvite`,
-    {
-      method: "POST",
-      body: {
-        churchId: authStore.user?.churchId,
-        recipients: emailInput.value
-          .split(",")
-          ?.map((email) => ({ email: email?.trim() })),
-      },
-    }
+  const result = await sendInvites(
+    emailInput.value.split(",").map((email) => email.trim())
   )
-  if (error.value) {
-    // The API explains itself for the cases a user can act on — notably
-    // SEAT_LIMIT, where the answer is "upgrade to Teams" rather than "retry".
-    const reason = (error.value as any)?.data?.error
-    const requiredTier = (error.value as any)?.data?.requiredTier
-    useToast().add({
-      title: reason || "Error sending email.",
-      color: "red",
-      icon: "i-bx-error",
-      ...(requiredTier === "teams_plus"
-        ? {
-            actions: [
-              {
-                label: "See Teams Plus",
-                click: () =>
-                  useGlobalEmit(appWideActions.showUpgradeModal, {
-                    feature: "more-people",
-                    tier: "teams_plus",
-                  }),
-              },
-            ],
-          }
-        : {}),
-    })
-  } else {
-    useToast().add({
-      title: `Emails sent to ${
-        emailInput.value?.split(",").length
-      } recipients! 🎉`,
-      color: "green",
-    })
-    usePosthogCapture("INVITED_USERS_EMAIL_SENT")
-    emit("close")
-  }
-  loading.value = false
+  if (result === "sent") emit("close")
 }
 </script>
