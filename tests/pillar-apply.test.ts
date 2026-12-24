@@ -95,6 +95,22 @@ it("adds a reply's changes to the schedule when the reply ends, without a tap", 
   }
 })
 
+it("sends a PDF as its own kind of file, and leaves it out when there is none", async () => {
+  const { pillar, scope, requests } = setup({ reply: () => stream({ type: "message", text: "Read it." }, done) })
+  const pdf = { mediaType: "application/pdf" as const, data: "AAAA" }
+  try {
+    await pillar.start()
+    await pillar.send("", [], [], undefined, [pdf])
+    await pillar.send("Thanks")
+    const [withPdf, without] = requests.filter((request) => request.path.endsWith("/messages")).map((request) => request.body)
+    expect(withPdf).toMatchObject({ documents: [pdf] })
+    expect(without).not.toHaveProperty("documents")
+    expect(pillar.entries.value[0]).toMatchObject({ role: "user", documents: 1 })
+  } finally {
+    scope.stop()
+  }
+})
+
 it("adds them once, not again on a later reply that changes nothing", async () => {
   let replies = 0
   const { pillar, scope, saveSchedule } = setup({

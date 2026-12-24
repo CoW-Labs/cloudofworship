@@ -116,6 +116,11 @@ export function joinDictation(typed: string, spoken: string): string {
 export const MAX_PHOTOS = 10
 
 export type PillarPhoto = { mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string }
+/** A PDF of notes, sent as it is: base64 without a data: prefix. */
+export type PillarDocument = { mediaType: "application/pdf"; data: string }
+export const MAX_DOCUMENTS = 3
+/** Photos and PDFs together, as base64: the most one message can carry (the API takes 10 MB in all). */
+export const MAX_FILE_CHARS = 9_800_000
 /** Object URLs for showing a photo in this window: a small thumbnail and the full page. */
 export type PillarPhotoPreview = { thumb: string; full: string }
 

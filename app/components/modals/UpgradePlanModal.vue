@@ -326,7 +326,7 @@ const FEATURE_UPGRADE_COPY: Record<
       "Stream straight to YouTube with no other software. Streaming through OBS or vMix stays on Teams.",
   },
   "pillar-notes": {
-    title: "Turn photos of notes into slides with Teams Plus",
+    title: "Turn photos and PDFs of notes into slides with Teams Plus",
     description: "Snap the pastor's notes and Pillar makes the slides.",
   },
   "more-people": {

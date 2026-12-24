@@ -21,6 +21,7 @@ import {
   slidesToSwap,
   slidesToSetlist,
   actionsOf,
+  type PillarDocument,
   type PillarEvent,
   type PillarPhoto,
   type PillarPhotoPreview,
@@ -47,7 +48,7 @@ export type PillarChatSummary = { id: string; title: string; updatedAt: string }
 
 export type PillarChatEntry =
   | {
-    type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; streaming?: boolean
+    type: "message"; role: "user" | "pillar"; text: string; attachments?: number; photos?: number; documents?: number; streaming?: boolean
     /** Photos sent from this window, for thumbnails. Never sent to the API, so a reloaded chat shows only the count. */
     previews?: PillarPhotoPreview[]
   }
@@ -515,7 +516,7 @@ export const usePillar = (
         const json = await response.json().catch(() => ({}))
         if (!signal.aborted) {
           notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
-          // Photos of notes are part of Teams Plus. The API decides, because
+          // Photos and PDFs of notes are part of Teams Plus. The API decides, because
           // churches invited to the beta keep them on Teams.
           if (json?.code === "NOTES_UPGRADE") {
             needsUpgrade.value = "teams_plus"
@@ -545,11 +546,11 @@ export const usePillar = (
     return await pickUpReply(expected, reason, arrived ? PICK_UP_MS : PICK_UP_UNSENT_MS, signal)
   })
 
-  /** Sends a typed message, with any pasted text as attachments and any photos of notes. */
-  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[]) => {
+  /** Sends a typed message, with any pasted text as attachments and any photos and PDFs of notes. */
+  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[], documents: PillarDocument[] = []) => {
     if (busy.value || starting.value || (!chatId.value && !blank.value)) return false
     const message: PillarChatEntry = {
-      type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined,
+      type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined, documents: documents.length || undefined,
       previews: previews?.length ? markRaw(previews) : undefined,
     }
     // The message shows at once; a New chat that hasn't been created yet is created now, behind it.
@@ -558,11 +559,11 @@ export const usePillar = (
       entries.value = entries.value.filter((entry) => entry !== message)
       return false
     }
-    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length })
+    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length, documents: documents.length })
     // Typing instead of tapping answers the question in words; the card closes.
     if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
-    await addToSchedule(await stream({ text, attachments, ...liveSlide(), ...(photos.length ? { images: photos } : {}) }))
+    await addToSchedule(await stream({ text, attachments, ...liveSlide(), ...(photos.length ? { images: photos } : {}), ...(documents.length ? { documents } : {}) }))
     return true
   }
 
