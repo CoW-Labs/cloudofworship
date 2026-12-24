@@ -155,7 +155,7 @@ const features = computed(() => {
     ...(props.tier === "teams_plus"
       ? ["Go live on YouTube straight from the desktop app"]
       : ["Unlimited presentations & slides"]),
-    "Access over 15,000+ songs in our global library",
+    "Access over 17,000 songs in our global library",
     `Room for ${limits.people} people in your workspace`,
     `${limits.storage} of cloud storage for your fellow stewards`,
     "Priority support",

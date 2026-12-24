@@ -160,7 +160,7 @@ const scheduleListLimit = ref<number>(5)
 
 const props = defineProps<{
   visible: boolean
-  activeSchedule: Schedule
+  activeSchedule: Schedule | null
 }>()
 
 const visible = ref<boolean>(props.visible)

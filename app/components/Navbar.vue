@@ -159,8 +159,6 @@
           :from="cloudFrom"
         />
 
-        <ChangelogModal :app-version="appVersion" />
-
         <ShortcutsModal
           :visible="shortcutsModalVisible"
           @close="shortcutsModalVisible = false"
@@ -194,14 +192,18 @@
         <div class="relative">
           <CowTooltip text="Your church's cloud" placement="bottom">
             <CowButton
-              variant="primary"
+              variant="secondary"
               size="sm"
               class="gap-1.5 md:!px-4"
               aria-label="Cloud"
               aria-haspopup="dialog"
               @click="handleCloudClick"
             >
-              <CloudMini :used="cloudUsed" :limit="cloudLimit" />
+              <CloudMini
+                :used="cloudUsed"
+                :limit="cloudLimit"
+                class="text-primary-600 dark:text-primary-400"
+              />
               <span class="hidden md:inline">Cloud</span>
             </CowButton>
           </CowTooltip>
@@ -213,7 +215,10 @@
           />
         </div>
 
-        <!-- COMMUNITY — same pill surface as the theme toggle beside it. -->
+        <!-- WHAT'S NEW: the few key features, never the whole changelog. -->
+        <WhatsNew />
+
+        <!-- COMMUNITY — same surface as the What's new bell beside it. -->
         <CowTooltip
           v-if="showCommunity"
           text="Join our Discord community"
@@ -229,50 +234,6 @@
             <UIcon name="i-bi-discord" class="w-4 h-4" />
           </button>
         </CowTooltip>
-
-        <!-- DARK / LIGHT MODE TOGGLE (sliding switch) — hidden on phones. The
-             60px switch plus its gap is a meaningful slice of a 375px bar, and
-             a phone already follows the OS theme by default. Still reachable
-             from Quick Actions ("Toggle Dark Mode") and Other Settings. -->
-        <ClientOnly>
-          <CowTooltip
-            :text="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
-            placement="bottom"
-            class="hidden md:block"
-          >
-            <button
-              type="button"
-              class="theme-toggle relative flex items-center w-[60px] h-8 rounded-full bg-gray-100 dark:bg-[#171d2b] transition-colors"
-              role="switch"
-              :aria-checked="isDark"
-              aria-label="Toggle dark mode"
-              @click="setDark(!isDark)"
-            >
-              <span
-                class="theme-toggle__thumb absolute top-[3px] left-[3px] w-[26px] h-[26px] rounded-full grid place-items-center transition-transform duration-300 ease-out"
-                :class="
-                  isDark
-                    ? 'translate-x-[28px] bg-white'
-                    : 'translate-x-0 bg-gray-900'
-                "
-              >
-                <LightModeIcon v-if="!isDark" class="w-3.5 h-3.5 text-white" />
-                <DarkModeIcon v-else class="w-3.5 h-3.5 text-gray-900" />
-              </span>
-              <LightModeIcon
-                class="absolute left-[8px] w-3.5 h-3.5 transition-opacity duration-200"
-                :class="isDark ? 'opacity-40 text-gray-400' : 'opacity-0'"
-              />
-              <DarkModeIcon
-                class="absolute right-[8px] w-3.5 h-3.5 transition-opacity duration-200"
-                :class="isDark ? 'opacity-0' : 'opacity-40 text-gray-400'"
-              />
-            </button>
-          </CowTooltip>
-          <template #fallback>
-            <div class="hidden md:block w-[60px] h-8" />
-          </template>
-        </ClientOnly>
 
         <!-- ONLINE TEAMMATES — each avatar opens a presence card, so "who is
              this?" is answerable by clicking the face rather than by hovering
@@ -442,6 +403,7 @@ import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import { shortcutIds } from "~/utils/shortcuts"
 import { appWideActions } from "~/utils/constants"
+import WhatsNew from "~/components/utils/WhatsNew.vue"
 import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 
 const route = useRoute()
@@ -709,15 +671,6 @@ defineProps({
   online: Boolean,
 })
 
-const isDark = computed({
-  get() {
-    return colorMode.value === "dark"
-  },
-  set() {
-    colorMode.preference = colorMode.value === "dark" ? "light" : "dark"
-  },
-})
-
 const profileCompletion = useProfileCompletion()
 
 const openProfileFromNudge = () => {
@@ -737,11 +690,6 @@ const { isEnabled: showCommunity } = useFeatureFlags("discord-community")
 const openCommunity = () => {
   usePosthogCapture("COMMUNITY_OPENED", { source: "navbar" })
   useOpenExternal(COMMUNITY_URL)
-}
-
-// Explicit theme setter for the segmented toggle (each half targets one mode)
-const setDark = (dark: boolean) => {
-  colorMode.preference = dark ? "dark" : "light"
 }
 
 onMounted(() => {
@@ -823,10 +771,9 @@ emitter?.on(appWideActions.openCloud, (section?: CloudSection | "") => {
 })
 
 emitter?.on("toggle-dark-mode", () => {
-  isDark.value = !isDark.value
-  usePosthogCapture("TOGGLE_DARK_MODE", {
-    mode: isDark.value ? "dark" : "light",
-  })
+  const mode = colorMode.value === "dark" ? "light" : "dark"
+  colorMode.preference = mode
+  usePosthogCapture("TOGGLE_DARK_MODE", { mode, source: "quick-action" })
 })
 
 emitter?.on("join-community", () => {
@@ -920,10 +867,10 @@ emitter?.on("sign-out", () => {
   }
 }
 
-/* Dark/light toggle — CowButton-style solid ledge that compresses on press.
+/* The round buttons in the bar (community, and the What's new bell, which is its own component, hence :deep) — CowButton-style solid ledge that compresses on press.
    Ledge depth (5px) and press travel (4px) match CowButton's primary/sm
    variant (the Invite button) so the two feel like the same height. */
-.theme-toggle {
+.navbar-ctn :deep(.theme-toggle) {
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 5px 0 0 #cbd5e1,
     0 10px 16px -10px rgba(15, 23, 42, 0.35);
   transition: transform 0.08s ease, box-shadow 0.08s ease,
@@ -931,17 +878,17 @@ emitter?.on("sign-out", () => {
   will-change: transform;
 }
 
-.theme-toggle:active {
+.navbar-ctn :deep(.theme-toggle:is(:active, [aria-expanded="true"])) {
   transform: translateY(4px);
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 1px 0 0 #cbd5e1;
 }
 
-html.dark .theme-toggle {
+html.dark .navbar-ctn :deep(.theme-toggle) {
   box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 5px 0 0 #0d1320,
     0 10px 16px -10px rgba(0, 0, 0, 0.6);
 }
 
-html.dark .theme-toggle:active {
+html.dark .navbar-ctn :deep(.theme-toggle:is(:active, [aria-expanded="true"])) {
   box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 1px 0 0 #0d1320;
 }
 

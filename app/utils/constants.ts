@@ -645,7 +645,7 @@ export const quickActionsArr: QuickAction[] = [
   {
     icon: "i-ph-newspaper",
     name: "What's New",
-    desc: "See the latest updates and release notes",
+    desc: "See the latest key features",
     action: appWideActions.showChangelog,
     meta: "changelog release updates version new features",
     searchableOnly: true,

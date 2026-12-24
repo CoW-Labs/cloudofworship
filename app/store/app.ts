@@ -27,6 +27,7 @@ import { writeWithoutSharing } from "~/utils/sharedStateSync"
 import posthog from "posthog-js"
 import { preserveDeviceNdiSetting } from "~/utils/ndiSettings"
 import { preserveDevicePerformanceSettings } from "~/utils/performanceSettings"
+import useAppVersion from "~/composables/useAppVersion"
 import {
   cancelAllPendingSlideShadowPuts,
   flushSlideShadowWrites,
@@ -166,7 +167,8 @@ export const useAppStore = defineStore("app", {
         outputBlanked: false,
         emitter: null,
         settings: {
-          appVersion: "0.1.0",
+          // A fresh install starts on this build. Saved settings retain the previous build.
+          appVersion: useAppVersion().appVersion,
           defaultBibleVersion: "KJV",
           defaultFont: "Inter",
           defaultBackground: {

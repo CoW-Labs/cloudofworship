@@ -113,6 +113,7 @@ import { guestStarterTemplate } from "~/utils/scheduleTemplates"
 import { onSocketConnected } from "~/composables/useSocketIO"
 import { cloneDurableSlide } from "~/utils/durableSlide"
 import { stageTimerReading } from "~/utils/stageTimer"
+import { isMajorOrMinorUpdate } from "~/utils/whatsNew"
 
 // Shown through 31 December, the church's local time. Keep in step with the
 // same date in app/spa-loading-template.html. Remove both, and the attribute
@@ -1029,31 +1030,26 @@ const downloadEssentialResources = async () => {
   }
 }
 
+let whatsNewTimer: ReturnType<typeof setTimeout>
+onBeforeUnmount(() => clearTimeout(whatsNewTimer))
+
 const overrideAppSettings = async () => {
   const currentAppSettings = appStore.currentState.settings
   // Override App Settings if current app version mismatches appVersion in state
   // TODO: When appSettings is editable by user, it must take preference over system settings and override
-  if (currentAppSettings.appVersion !== props.appVersion) {
-    setTimeout(() => {
-      // Only show changelog modal for major or minor version bumps, not patch updates
-      // e.g. 0.43.8 -> 0.44.0 shows changelog, but 0.43.8 -> 0.43.9 does not
-      const prevParts = (currentAppSettings.appVersion || "0.0.0")
-        .split(".")
-        .map(Number)
-      const newParts = (props.appVersion || "0.0.0").split(".").map(Number)
-      const isMajorOrMinorUpdate =
-        newParts[0] > prevParts[0] || // major bump
-        (newParts[0] === prevParts[0] && newParts[1] > prevParts[1]) // minor bump
-      if (isMajorOrMinorUpdate) {
-        useGlobalEmit(appWideActions.showChangelog)
-      }
-    }, 2000)
+  if (props.appVersion && currentAppSettings.appVersion !== props.appVersion) {
+    clearTimeout(whatsNewTimer)
+    if (currentAppSettings.appVersion && isMajorOrMinorUpdate(currentAppSettings.appVersion, props.appVersion)) {
+      whatsNewTimer = setTimeout(() => {
+        useGlobalEmit(appWideActions.showChangelog, "version-update")
+      }, 2000)
+    }
 
     // Any setting added here overrides user and previous system setting
     // Remove setting property here if it is defined by the user.
     appStore.setAppSettings({
       ...currentAppSettings,
-      appVersion: props.appVersion!!,
+      appVersion: props.appVersion,
       // TODO: Remove commented settings and TODO above if all checks out - after upload
       // defaultBackground: {
       //   hymn: {

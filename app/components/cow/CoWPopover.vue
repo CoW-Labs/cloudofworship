@@ -5,14 +5,7 @@
     </div>
 
     <Teleport v-if="resolvedBoundary" to="body">
-      <Transition
-        enter-active-class="transition duration-150 ease-out"
-        enter-from-class="translate-y-1 opacity-0"
-        enter-to-class="translate-y-0 opacity-100"
-        leave-active-class="transition duration-100 ease-in"
-        leave-from-class="translate-y-0 opacity-100"
-        leave-to-class="translate-y-1 opacity-0"
-      >
+      <Transition v-bind="transitionProps">
         <div
           v-if="open"
           ref="panelRef"
@@ -38,12 +31,17 @@ const props = withDefaults(
     boundary?: HTMLElement | null
     maxWidth?: number
     maxHeight?: number
+    /** Let a bottom panel shrink to its content within the available height. */
+    fitContent?: boolean
     offset?: number
     boundaryPadding?: number
     boundaryOverflow?: number
     panelClass?: string
     /** Which side of the trigger the panel opens on. */
     placement?: "bottom" | "top"
+    /** A Vue transition name, for a panel that brings its own open and close
+     * motion. `--popover-x` / `--popover-y` on the panel point at the trigger. */
+    transitionName?: string
   }>(),
   {
     open: false,
@@ -55,7 +53,21 @@ const props = withDefaults(
     boundaryOverflow: 0,
     panelClass: "",
     placement: "bottom",
+    transitionName: "",
   }
+)
+
+const transitionProps = computed(() =>
+  props.transitionName
+    ? { name: props.transitionName }
+    : {
+        enterActiveClass: "transition duration-150 ease-out",
+        enterFromClass: "translate-y-1 opacity-0",
+        enterToClass: "translate-y-0 opacity-100",
+        leaveActiveClass: "transition duration-100 ease-in",
+        leaveFromClass: "translate-y-0 opacity-100",
+        leaveToClass: "translate-y-1 opacity-0",
+      }
 )
 
 const emit = defineEmits<{
@@ -69,6 +81,7 @@ const resolvedBoundary = shallowRef<HTMLElement | null>(null)
 const panelStyle = ref<CSSProperties>({ visibility: "hidden" })
 
 let boundaryObserver: ResizeObserver | undefined
+let positionFrame: number | undefined
 
 const resolveBoundary = () =>
   props.boundary ||
@@ -128,9 +141,27 @@ const updatePosition = () => {
     top: `${top}px`,
     left: `${left}px`,
     width: `${width}px`,
-    height: `${height}px`,
+    ...(props.fitContent && props.placement === "bottom"
+      ? { maxHeight: `${height}px` }
+      : { height: `${height}px` }),
     visibility: "visible",
+    "--popover-x": `${triggerRect.left + triggerRect.width / 2 - left}px`,
+    "--popover-y": `${triggerRect.top + triggerRect.height / 2 - top}px`,
   }
+}
+
+const queuePositionUpdate = () => {
+  if (positionFrame !== undefined) return
+  positionFrame = requestAnimationFrame(() => {
+    positionFrame = undefined
+    updatePosition()
+  })
+}
+
+const onScroll = (event: Event) => {
+  // Scrolling the panel's own content never moves its trigger.
+  if (event.target instanceof Node && panelRef.value?.contains(event.target)) return
+  queuePositionUpdate()
 }
 
 const observeBoundary = () => {
@@ -138,13 +169,22 @@ const observeBoundary = () => {
 
   const boundary = getBoundary()
   if (boundary && typeof ResizeObserver !== "undefined") {
-    boundaryObserver = new ResizeObserver(updatePosition)
+    boundaryObserver = new ResizeObserver(queuePositionUpdate)
     boundaryObserver.observe(boundary)
   }
 }
 
 const close = () => emit("update:open", false)
 const toggle = () => emit("update:open", !props.open)
+
+const stopPositionTracking = () => {
+  boundaryObserver?.disconnect()
+  if (positionFrame !== undefined) cancelAnimationFrame(positionFrame)
+  positionFrame = undefined
+  window.removeEventListener("resize", queuePositionUpdate)
+  window.removeEventListener("scroll", onScroll, true)
+  document.removeEventListener("pointerdown", onPointerDown)
+}
 
 const onPointerDown = (event: PointerEvent) => {
   if (
@@ -167,20 +207,21 @@ useEscapeKey(
   { priority: escapePriority.popover }
 )
 
-watch(
-  () => props.open,
-  async (open) => {
-    if (!open) {
-      boundaryObserver?.disconnect()
-      return
-    }
+const startPositionTracking = async () => {
+  panelStyle.value = { visibility: "hidden" }
+  await nextTick()
+  if (!props.open || !rootRef.value) return
+  updatePosition()
+  observeBoundary()
+  window.addEventListener("resize", queuePositionUpdate)
+  window.addEventListener("scroll", onScroll, true)
+  document.addEventListener("pointerdown", onPointerDown)
+}
 
-    panelStyle.value = { visibility: "hidden" }
-    await nextTick()
-    updatePosition()
-    observeBoundary()
-  }
-)
+watch(() => props.open, (open) => {
+  if (open) void startPositionTracking()
+  else stopPositionTracking()
+})
 
 watch(
   () => props.boundary,
@@ -194,7 +235,7 @@ watch(
 )
 
 watch(
-  () => [props.maxWidth, props.maxHeight, props.boundaryOverflow],
+  () => [props.maxWidth, props.maxHeight, props.boundaryOverflow, props.fitContent],
   async () => {
     if (!props.open) return
     await nextTick()
@@ -204,17 +245,10 @@ watch(
 
 onMounted(() => {
   resolvedBoundary.value = resolveBoundary()
-  document.addEventListener("pointerdown", onPointerDown)
-  window.addEventListener("resize", updatePosition)
-  window.addEventListener("scroll", updatePosition, true)
+  if (props.open) void startPositionTracking()
 })
 
-onBeforeUnmount(() => {
-  boundaryObserver?.disconnect()
-  document.removeEventListener("pointerdown", onPointerDown)
-  window.removeEventListener("resize", updatePosition)
-  window.removeEventListener("scroll", updatePosition, true)
-})
+onBeforeUnmount(stopPositionTracking)
 </script>
 
 <style scoped>
