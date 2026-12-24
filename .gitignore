@@ -56,8 +56,8 @@ src-tauri/ndi-renderer/frontend/
 # Private roadmap notes; never commit to the public repo
 docs/ROADMAP*.md
 
-# Rendered demo videos
-sites/**/*.mp4
+# Video and demo material. Kept on the Mac, not needed by the app.
+/sites/
 
 # Rendered social carousels, and the GIFs and photos they are built from.
 # Only the scripts and the slide text belong in the repo.
