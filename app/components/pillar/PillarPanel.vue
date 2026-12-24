@@ -131,7 +131,7 @@
                     <p v-if="entry.text" class="whitespace-pre-wrap">{{ entry.text }}</p>
                     <p v-if="entry.attachments" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text }">
                       <UIcon name="i-ph-paperclip" class="size-4 shrink-0" aria-hidden="true" />
-                      {{ entry.attachments }} pasted {{ entry.attachments === 1 ? "text" : "texts" }}
+                      {{ entry.attachments }} {{ entry.attachments === 1 ? "text" : "texts" }} attached
                     </p>
                     <div
                       v-if="entry.previews?.length"
@@ -157,6 +157,10 @@
                     <p v-else-if="entry.photos" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments }">
                       <UIcon name="i-ph-image" class="size-4 shrink-0" aria-hidden="true" />
                       {{ entry.photos }} {{ entry.photos === 1 ? "photo" : "photos" }} of notes
+                    </p>
+                    <p v-if="entry.documents" class="flex items-center gap-1.5 text-xs text-[var(--ds-ink-muted)]" :class="{ 'mt-1.5': entry.text || entry.attachments || entry.photos }">
+                      <UIcon name="i-ph-file-pdf" class="size-4 shrink-0" aria-hidden="true" />
+                      {{ entry.documents }} {{ entry.documents === 1 ? "PDF" : "PDFs" }}
                     </p>
                   </div>
                   <!-- A quiet beat between sending and Pillar starting to type. It sits
@@ -281,11 +285,18 @@
           </div>
           </Transition>
           <form class="pillar-composer" @submit.prevent="sendMessage">
-            <TransitionGroup v-if="attachments.length" tag="div" name="pillar-chip" class="flex flex-wrap gap-1.5 px-2 pt-2">
+            <TransitionGroup v-if="attachments.length || documents.length" tag="div" name="pillar-chip" class="flex flex-wrap gap-1.5 px-2 pt-2">
               <span v-for="(attachment, index) in attachments" :key="index" class="pillar-attachment flex items-center gap-1 rounded-full pl-2 text-xs">
                 <UIcon name="i-ph-paperclip" class="size-3.5 shrink-0" aria-hidden="true" />
-                Pasted text {{ index + 1 }} ({{ attachment.length.toLocaleString() }})
-                <button type="button" class="pillar-quiet size-7" :aria-label="'Remove pasted text ' + (index + 1)" @click="attachments.splice(index, 1)">
+                <span class="max-w-40 truncate">{{ attachment.name ?? `Pasted text ${index + 1}` }}</span> ({{ attachment.text.length.toLocaleString() }})
+                <button type="button" class="pillar-quiet size-7" :aria-label="`Remove ${attachment.name ?? `pasted text ${index + 1}`}`" @click="attachments.splice(index, 1)">
+                  <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
+                </button>
+              </span>
+              <span v-for="(file, index) in documents" :key="`pdf-${index}`" class="pillar-attachment flex items-center gap-1 rounded-full pl-2 text-xs">
+                <UIcon name="i-ph-file-pdf" class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="max-w-40 truncate">{{ file.name }}</span> ({{ file.pages }} {{ file.pages === 1 ? "page" : "pages" }})
+                <button type="button" class="pillar-quiet size-7" :aria-label="`Remove ${file.name}`" @click="documents.splice(index, 1)">
                   <UIcon name="i-ph-x" class="size-3.5" aria-hidden="true" />
                 </button>
               </span>
@@ -305,7 +316,7 @@
                   <UIcon name="i-ph-x-bold" class="size-3" aria-hidden="true" />
                 </button>
               </div>
-              <div v-if="preparingPhotos" key="preparing" class="pillar-photo-tile pillar-photo-preparing" role="status" aria-label="Preparing photo">
+              <div v-if="preparingPhotos" key="preparing" class="pillar-photo-tile pillar-photo-preparing" role="status" aria-label="Preparing your files">
                 <CowSkeleton variant="block" :count="1" :height="56" />
               </div>
             </TransitionGroup>
@@ -329,16 +340,16 @@
             </Transition>
             </div>
             <div class="flex min-h-10 items-center gap-2 px-2 pb-2">
-              <input ref="photoInput" type="file" accept="image/*,application/pdf" multiple class="hidden" @change="onPhotosPicked" />
+              <input ref="photoInput" type="file" :accept="PILLAR_FILE_TYPES" multiple class="hidden" @change="onPhotosPicked" />
               <input ref="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" @change="onPhotosPicked" />
               <div class="relative flex h-10 min-w-0 flex-1 items-center">
                 <div class="pillar-tools flex min-w-0 flex-1 items-center" :class="{ 'is-hidden': voiceActive }" :inert="voiceActive">
                   <button
                     type="button"
                     class="pillar-quiet flex h-10 items-center gap-1.5 rounded-full px-2.5 text-xs"
-                    :disabled="(!chatId && !blank) || busy || preparingPhotos || photos.length >= MAX_PHOTOS"
+                    :disabled="(!chatId && !blank) || busy || preparingPhotos"
                     aria-label="Add media"
-                    title="Add photos or PDFs to turn into slides"
+                    title="Add photos, PDFs or text files to turn into slides"
                     @click="onMediaClick"
                   >
                     <UIcon :name="preparingPhotos ? 'i-ph-spinner-gap' : 'i-ph-image'" class="size-5" :class="{ 'animate-spin': preparingPhotos }" aria-hidden="true" />
@@ -404,7 +415,7 @@
           </button>
           <button type="button" class="media-sheet-option" style="--i: 1" @click="pickMedia('gallery')">
             <UIcon name="i-ph-images" class="size-6" aria-hidden="true" />
-            <span><strong>Choose from gallery</strong><small>Photos or PDFs</small></span>
+            <span><strong>Choose a file</strong><small>Photos, PDFs or text files</small></span>
           </button>
           <button type="button" class="media-sheet-cancel" @click="mediaSheetOpen = false">Cancel</button>
         </div>
@@ -416,7 +427,7 @@
 <script setup lang="ts">
 import { useMediaQuery, usePreferredReducedMotion, useResizeObserver } from "@vueuse/core"
 import type { Emitter } from "mitt"
-import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue"
+import { computed, nextTick, onMounted, onScopeDispose, ref, shallowReactive, shallowRef, watch } from "vue"
 import { usePillar } from "~/composables/usePillar"
 import { usePillarDictation } from "~/composables/usePillarDictation"
 import PillarVoiceBar from "./PillarVoiceBar.vue"
@@ -424,7 +435,8 @@ import { squirclePath } from "~/utils/squircle"
 import { useAppStore } from "~/store/app"
 import type { PostHog } from "posthog-js"
 import { preparePillarPhoto } from "~/utils/pillarPhoto"
-import { joinDictation, MAX_PHOTOS, revokePhotoPreview, speakableText, splitPaste, type PillarPhoto, type PillarPhotoPreview } from "~/utils/pillar"
+import { OFFICE_FILE_MESSAGE, PILLAR_FILE_TYPES, PillarFileError, pillarFileKind, preparePillarPdf, readPillarText } from "~/utils/pillarDocument"
+import { joinDictation, MAX_DOCUMENTS, MAX_FILE_CHARS, MAX_PHOTOS, revokePhotoPreview, speakableText, splitPaste, type PillarDocument, type PillarPhoto, type PillarPhotoPreview } from "~/utils/pillar"
 import PillarLightbox from "./PillarLightbox.vue"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
@@ -567,7 +579,9 @@ const greetingMascot = computed(() => reducedMotion.value === "reduce"
   ? mascot
   : `${mascot}?open=${greetingCount.value}#${greetingAnimation.value}`)
 const draft = ref("")
-const attachments = ref<string[]>([])
+/** Pasted text, or a text file's words with its name for the chip. The name is never sent. */
+const attachments = ref<{ text: string; name?: string }[]>([])
+const documents = shallowReactive<(PillarDocument & { name: string; pages: number })[]>([])
 const photos = ref<(PillarPhoto & PillarPhotoPreview)[]>([])
 /** A sent message shows this many tiles; the last one says how many more there are. */
 const SENT_PHOTO_TILES = 4
@@ -643,7 +657,7 @@ let lastScrollTop = 0
 let followFrame = 0
 const allAnswered = computed(() => !!ask.value?.questions.every((question) => choices.value[question.id]))
 const canSend = computed(
-  () => (!!chatId.value || blank.value) && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length)
+  () => (!!chatId.value || blank.value) && !starting.value && !busy.value && !preparingPhotos.value && !!(draft.value.trim() || attachments.value.length || photos.value.length || documents.length)
 )
 const waitingForReply = computed(() => {
   const latest = entries.value.at(-1)
@@ -797,6 +811,7 @@ const clearComposer = () => {
   photoBatch?.abort()
   draft.value = ""
   attachments.value = []
+  documents.length = 0
   for (const photo of photos.value) revokePhotoPreview(photo)
   photos.value = []
   attachNextPaste.value = false
@@ -896,11 +911,34 @@ const onPaste = (event: ClipboardEvent) => {
   if (!text.trim() || (!attachNextPaste.value && !splitPaste(text).attach)) return
   event.preventDefault()
   if (attachments.value.length >= MAX_ATTACHMENTS) {
-    notice.value = `You can attach up to ${MAX_ATTACHMENTS} pasted texts to one message.`
+    notice.value = `You can attach up to ${MAX_ATTACHMENTS} texts to one message.`
     return
   }
-  attachments.value.push(text)
+  attachments.value.push({ text })
   attachNextPaste.value = false
+}
+
+/** How much of the message's room for photos and PDFs is taken. */
+const fileChars = () => [...photos.value, ...documents].reduce((total, { data }) => total + data.length, 0)
+
+/** Adds a PDF (sent as it is) or a text file (its words, like pasted text). */
+const addDocument = async (file: File, kind: "pdf" | "text" | "office" | "other", signal: AbortSignal) => {
+  if (kind === "office") throw new PillarFileError("office", OFFICE_FILE_MESSAGE)
+  if (kind === "other") throw new PillarFileError("unsupported", "Pillar reads photos, PDFs and text files.")
+  if (kind === "text") {
+    if (attachments.value.length >= MAX_ATTACHMENTS) throw new PillarFileError("too_many", `You can attach up to ${MAX_ATTACHMENTS} texts to one message.`)
+    const text = await readPillarText(file)
+    if (signal.aborted) return
+    attachments.value.push({ text, name: file.name })
+    photoAnalytics?.capture("PILLAR_DOCUMENT_ADDED", { kind, sizeKb: Math.ceil(file.size / 1024) })
+    return
+  }
+  if (documents.length >= MAX_DOCUMENTS) throw new PillarFileError("too_many", `You can send up to ${MAX_DOCUMENTS} PDFs at a time.`)
+  const pdf = await preparePillarPdf(file)
+  if (signal.aborted) return
+  if (fileChars() + pdf.data.length > MAX_FILE_CHARS) throw new PillarFileError("too_big_together", "That's too much for one message. Send this one on its own.")
+  documents.push({ ...pdf, name: file.name })
+  photoAnalytics?.capture("PILLAR_DOCUMENT_ADDED", { kind, pages: pdf.pages, sizeKb: Math.ceil(file.size / 1024) })
 }
 
 const onPhotosPicked = async (event: Event) => {
@@ -911,15 +949,21 @@ const onPhotosPicked = async (event: Event) => {
   const source = input === cameraInput.value ? "camera" : "gallery"
   const batch = new AbortController()
   photoBatch = batch
-  const room = MAX_PHOTOS - photos.value.length
   // A message from an earlier pick shouldn't stay up over a pick that works.
-  notice.value = files.length > room ? `You can send up to ${MAX_PHOTOS} pages of notes at a time.` : null
+  notice.value = null
+  let photosAdded = 0
   preparingPhotos.value = true
   try {
-    for (const file of files.slice(0, room)) {
+    for (const file of files) {
+      const kind = pillarFileKind(file)
       try {
-        if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
-          notice.value = `“${file.name}” is a PDF, and Pillar reads photos only. Take a screenshot of the page, or snap a photo, and add that.`
+        if (kind !== "photo") {
+          await addDocument(file, kind, batch.signal)
+          if (batch.signal.aborted) return
+          continue
+        }
+        if (photos.value.length >= MAX_PHOTOS) {
+          notice.value = `You can send up to ${MAX_PHOTOS} photos at a time.`
           continue
         }
         const started = performance.now()
@@ -934,9 +978,21 @@ const onPhotosPicked = async (event: Event) => {
           revokePhotoPreview(photo)
           return
         }
+        if (fileChars() + photo.data.length > MAX_FILE_CHARS) {
+          revokePhotoPreview(photo)
+          notice.value = "That's too much for one message. Send the rest in another one."
+          break
+        }
         photos.value.push(photo)
+        photosAdded++
       } catch (error) {
         if (batch.signal.aborted) return
+        if (kind !== "photo") {
+          const known = error instanceof PillarFileError ? error : null
+          notice.value = known?.message ?? "That file couldn't be read. Try again, or send a photo of it."
+          photoAnalytics?.capture("PILLAR_DOCUMENT_ADD_FAILED", { kind, reason: known?.reason ?? "error" })
+          continue
+        }
         if (error instanceof DOMException && error.name === "TimeoutError") {
           notice.value = "Preparing this photo took too long. Try a smaller photo or a screenshot. Any pages already added are still here."
           break
@@ -944,7 +1000,7 @@ const onPhotosPicked = async (event: Event) => {
         notice.value = `“${file.name}” couldn't be read. Try a JPEG or PNG photo.`
       }
     }
-    photoAnalytics?.capture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
+    if (photosAdded) photoAnalytics?.capture("PILLAR_NOTES_PHOTOS_ADDED", { pages: photos.value.length })
   } finally {
     photoBatch = undefined
     preparingPhotos.value = false
@@ -952,7 +1008,7 @@ const onPhotosPicked = async (event: Event) => {
 }
 
 /** Something typed or attached: the send arrow becomes a paper plane. */
-const hasMessage = computed(() => !!draft.value.trim() || attachments.value.length > 0 || photos.value.length > 0)
+const hasMessage = computed(() => !!draft.value.trim() || attachments.value.length > 0 || photos.value.length > 0 || documents.length > 0)
 
 const removePhoto = (index: number) => {
   const [removed] = photos.value.splice(index, 1)
@@ -1131,7 +1187,8 @@ const sendMessage = async () => {
   dictation.stop()
   showHistory.value = false
   const text = draft.value.trim()
-  const pasted = [...attachments.value]
+  const pasted = attachments.value.map(({ text: words }) => words)
+  const pdfs = documents.map(({ mediaType, data }) => ({ mediaType, data }))
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
   // The message takes over the object URLs, so clearing the composer must not free them.
   const previews = photos.value.map(({ thumb, full }) => ({ thumb, full }))
@@ -1144,7 +1201,7 @@ const sendMessage = async () => {
   }
   clearComposer()
   for (const preview of previews) sentPreviews.add(preview)
-  void send(text, pasted, pages, previews).then((sent) => {
+  void send(text, pasted, pages, previews, pdfs).then((sent) => {
     if (sent) return
     for (const preview of previews) {
       if (sentPreviews.delete(preview)) revokePhotoPreview(preview)

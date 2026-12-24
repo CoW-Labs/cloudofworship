@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.5.16"
+version = "1.5.17"
 description = "A Tauri App"
 authors = ["Favour Felix (Cloud of Worship)"]
 license = "AGPL-3.0-only"

@@ -356,10 +356,12 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_MEDIA_SHEET_OPENED` | - | On a touch device, user taps Media and the camera or gallery sheet opens | ✅ Added |
 | `PILLAR_MEDIA_SOURCE_SELECTED` | `source` (`camera`, `gallery`) | User picks where to add media from in that sheet | ✅ Added |
 | `PILLAR_PHOTO_VIEWED` | `where` (`composer`, `message`), `photos` | User taps a photo thumbnail in the text box or in a sent message and it opens full size. `photos` is how many photos are in that set | ✅ Added |
+| `PILLAR_DOCUMENT_ADDED` | `kind` (`pdf`, `text`), `pages` (PDFs only), `sizeKb` | A PDF or text file is ready in the text box. Never the file's name or contents | ✅ Added |
+| `PILLAR_DOCUMENT_ADD_FAILED` | `kind` (`pdf`, `text`, `office` for Word, PowerPoint and similar, `other`), `reason` (`office`, `unsupported`, `too_many`, `too_long`, `too_big`, `too_big_together`, `too_many_pages`, `password`, `unreadable`, `empty` or `error`) | A picked file couldn't be added. `office` shows how often churches want Word or PowerPoint | ✅ Added |
 | `PILLAR_HISTORY_OPENED` | - | User opens the Earlier chats list | ✅ Added |
 | `PILLAR_CHAT_OPENED` | `messages` | User picks an earlier chat from the list | ✅ Added |
 | `PILLAR_START_FAILED` | `reason` (API error code, `http_<status>` or `network`) | A chat couldn't be started, including a church that isn't allowed to use Pillar | ✅ Added |
-| `PILLAR_MESSAGE_SENT` | `attachments` | User sends a message. `attachments` is the number of pasted texts, never their content | ✅ Added |
+| `PILLAR_MESSAGE_SENT` | `attachments`, `photos`, `documents` | User sends a message. `attachments` is the number of pasted texts and text files, `photos` and `documents` (PDFs) the notes sent with it, never their content | ✅ Added |
 | `PILLAR_QUESTION_SHOWN` | `questions`, `kind` (the first question's kind, such as `choice` or `duplicate`) | Pillar shows a question card. Compare with `_ANSWERED` and `_SKIPPED` to see cards left unanswered | ✅ Added |
 | `PILLAR_QUESTION_ANSWERED` | `questions`, `method` (`tap` when a one-question card sent on the tap, `button` for Send answer) | User answers Pillar's follow-up question | ✅ Added |
 | `PILLAR_QUESTION_SKIPPED` | `questions` | User typed a message while a question card was open, so the card closed unanswered | ✅ Added |

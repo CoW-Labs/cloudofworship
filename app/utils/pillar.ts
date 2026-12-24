@@ -116,6 +116,11 @@ export function joinDictation(typed: string, spoken: string): string {
 export const MAX_PHOTOS = 10
 
 export type PillarPhoto = { mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string }
+/** A PDF of notes, sent as it is: base64 without a data: prefix. */
+export type PillarDocument = { mediaType: "application/pdf"; data: string }
+export const MAX_DOCUMENTS = 3
+/** Photos and PDFs together, as base64: the most one message can carry (the API takes 10 MB in all). */
+export const MAX_FILE_CHARS = 9_800_000
 /** Object URLs for showing a photo in this window: a small thumbnail and the full page. */
 export type PillarPhotoPreview = { thumb: string; full: string }
 
@@ -887,6 +892,36 @@ export function describeFinish(result: { status?: string; message?: string }, on
 }
 
 /** Rejects if `work` hasn't finished in `ms`, so a missing listener can't leave adding the slides spinning. */
+/** A request to Pillar that got no answer, even after trying again. What it asked for may still have happened. */
+export class PillarConnectionLost extends Error {}
+
+/** Calls `back` whenever the device may have its connection again: back online, or the app back in front. Returns how to stop. */
+export function onReconnect(back: () => void) {
+  const page = globalThis.document
+  const seen = () => { if (page?.visibilityState === "visible") back() }
+  globalThis.addEventListener?.("online", back)
+  page?.addEventListener("visibilitychange", seen)
+  return () => {
+    globalThis.removeEventListener?.("online", back)
+    page?.removeEventListener("visibilitychange", seen)
+  }
+}
+
+/** Waits `ms`, or less when the connection may be back or the wait is called off. */
+export const waitToReconnect = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer)
+      stop()
+      signal?.removeEventListener("abort", finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, ms)
+    const stop = onReconnect(finish)
+    if (signal?.aborted) finish()
+    else signal?.addEventListener("abort", finish)
+  })
+
 export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {

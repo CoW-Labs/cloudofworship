@@ -726,7 +726,8 @@ const addSong = async (force = false) => {
 
     // Offline: save locally; the API layer queues the upload to retry later.
     if (!online.value) {
-      await saveSong(song)
+      // The device copy is the only one, so keep the form open if it failed.
+      if (!(await saveSong(song))) return
       toast.add({
         icon: "i-bx-cloud",
         title: isGuest.value
