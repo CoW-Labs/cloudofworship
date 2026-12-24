@@ -887,6 +887,36 @@ export function describeFinish(result: { status?: string; message?: string }, on
 }
 
 /** Rejects if `work` hasn't finished in `ms`, so a missing listener can't leave adding the slides spinning. */
+/** A request to Pillar that got no answer, even after trying again. What it asked for may still have happened. */
+export class PillarConnectionLost extends Error {}
+
+/** Calls `back` whenever the device may have its connection again: back online, or the app back in front. Returns how to stop. */
+export function onReconnect(back: () => void) {
+  const page = globalThis.document
+  const seen = () => { if (page?.visibilityState === "visible") back() }
+  globalThis.addEventListener?.("online", back)
+  page?.addEventListener("visibilitychange", seen)
+  return () => {
+    globalThis.removeEventListener?.("online", back)
+    page?.removeEventListener("visibilitychange", seen)
+  }
+}
+
+/** Waits `ms`, or less when the connection may be back or the wait is called off. */
+export const waitToReconnect = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer)
+      stop()
+      signal?.removeEventListener("abort", finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, ms)
+    const stop = onReconnect(finish)
+    if (signal?.aborted) finish()
+    else signal?.addEventListener("abort", finish)
+  })
+
 export function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {

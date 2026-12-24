@@ -6,8 +6,11 @@ import {
   completeWhenSaved,
   describeFinish,
   finishReply,
+  onReconnect,
   PillarApplyError,
+  PillarConnectionLost,
   streamReplyText,
+  waitToReconnect,
   withTimeout,
   readPillarStream,
   slidesToAdd,
@@ -93,6 +96,12 @@ const writePending = (value: PendingApply | null) => {
 // editor that isn't there doesn't leave Apply spinning for good.
 const ADD_SLIDES_TIMEOUT_MS = 60_000
 
+// A dropped connection doesn't stop a reply: the server finishes and saves it. How long to keep asking for it: a while
+// when the message is known to have arrived, not long when it may never have left the device.
+const PICK_UP_MS = 120_000
+const PICK_UP_UNSENT_MS = 10_000
+const APPLY_TRIES = 4
+
 export const usePillar = (
   scheduleId: Readonly<Ref<string | undefined>>,
   { onReply }: { onReply?: (text: string) => void } = {}
@@ -123,6 +132,12 @@ export const usePillar = (
   const blank = ref(false)
   let startRequest: AbortController | undefined
   let streamRequest: AbortController | undefined
+  /** How many of the person's messages the server has, to tell whether one that lost its reply has been answered yet. */
+  let savedMessages = 0
+  /** What a dropped connection left unfinished, done as soon as the device is back. */
+  let unfinished: (() => Promise<void>) | null = null
+  /** Changes the plan or a song limit refused: not tried again until the person asks, so the prompt doesn't keep coming back. */
+  let refused: string | null = null
 
   const headers = () => ({
     "Content-Type": "application/json",
@@ -142,6 +157,20 @@ export const usePillar = (
     const response = await fetch(url(path), { method: "POST", headers: headers(), body: JSON.stringify(body), signal })
     const json = await response.json().catch(() => ({}))
     return { status: response.status, body: json }
+  }
+
+  /** A request that's safe to repeat, tried again when the connection drops. */
+  const postAgain = async (path: string, body: unknown) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const answer = await post(path, body)
+        // The try that lost its answer can still be running.
+        if (attempt === 1 || attempt === APPLY_TRIES || answer.body?.code !== "APPLY_IN_PROGRESS") return answer
+      } catch {
+        if (attempt === APPLY_TRIES) throw new PillarConnectionLost()
+      }
+      await waitToReconnect(2000 * attempt)
+    }
   }
 
   const showPreview = (draft: PillarPreview, refreshed = false) => {
@@ -242,11 +271,20 @@ export const usePillar = (
       ask.value = body.ask ?? null
       preview.value = null
       needsUpgrade.value = null
+      unfinished = null
+      savedMessages = sentIn(body.entries)
+      // Changes that never reached the schedule. They wait for a tap here: the service may have moved on since.
+      if (body.draft?.items?.length) {
+        preview.value = body.draft
+        entries.value.push({ type: "preview", preview: body.draft })
+      }
       return true
     } catch {
       return false
     }
   }
+
+  const sentIn = (list: PillarChatEntry[]) => list.filter((entry) => entry.type === "message" && entry.role === "user").length
 
   /** Switches to one of the earlier chats from the history list. */
   const switchChat = async (id: string) => {
@@ -282,8 +320,19 @@ export const usePillar = (
     preview.value = null
     applyProgress.value = null
     notice.value = null
+    unfinished = null
+    savedMessages = 0
   }
-  onScopeDispose(reset)
+  const stopReconnect = onReconnect(() => {
+    if (busy.value || starting.value) return
+    const finish = unfinished
+    unfinished = null
+    void finish?.()
+  })
+  onScopeDispose(() => {
+    stopReconnect()
+    reset()
+  })
 
   /** Opens an empty chat at once, with no call to the server; the chat is created by the first message. */
   const newChat = () => {
@@ -291,6 +340,8 @@ export const usePillar = (
     startRequest?.abort()
     startRequest = undefined
     chatId.value = null
+    unfinished = null
+    savedMessages = 0
     blank.value = true
     entries.value = []
     ask.value = null
@@ -358,6 +409,7 @@ export const usePillar = (
         return false
       }
       chatId.value = body.chatId
+      savedMessages = 0
       blank.value = false
       needsUpgrade.value = null
       if (!keepEntries) entries.value = []
@@ -378,22 +430,90 @@ export const usePillar = (
     }
   }
 
-  /** Streams a reply, and returns the changes it made when it finished cleanly, for adding to the schedule. */
-  const stream = async (body: unknown): Promise<PillarPreview | null> => {
+  /**
+   * Gets a reply whose connection dropped. The server finishes a reply with nobody listening and saves it with its
+   * changes, so this asks for the chat until the message has been answered, then shows the reply and returns the changes.
+   */
+  const pickUpReply = async (expected: number, reason: "network" | "interrupted", ms: number, signal: AbortSignal): Promise<PillarPreview | null> => {
+    const chat = chatId.value
+    onEvent({ type: "progress", text: "Reconnecting" })
+    const giveUpAt = Date.now() + ms
+    let neverArrived = false
+    for (let wait = 1000; ; wait = Math.min(wait * 1.5, 5000)) {
+      const { status, body } = await get(`/chats/${encodeURIComponent(chat ?? "")}`, signal).catch(() => ({ status: 0, body: null }))
+      if (signal.aborted) return null
+      if (status === 200 && body?.answered && Array.isArray(body.entries) && sentIn(body.entries) >= expected) {
+        savedMessages = sentIn(body.entries)
+        return showPickedUp(body)
+      }
+      neverArrived = status === 200 && Array.isArray(body?.entries) && sentIn(body.entries) < expected
+      // An API from before `answered` can't say, so there's nothing to wait for.
+      if (Date.now() >= giveUpAt || (status === 200 && typeof body?.answered !== "boolean")) break
+      await waitToReconnect(wait, signal)
+      if (signal.aborted) return null
+    }
+    usePosthogCapture("PILLAR_REPLY_FAILED", { reason })
+    notice.value =
+      reason === "interrupted"
+        ? "The reply was interrupted. You can ask Pillar to continue."
+        : "Pillar couldn't be reached. Check your connection and try again."
+    // The server never got the message, so no reply is coming: they can send it again.
+    if (neverArrived) return null
+    unfinished = async () => {
+      if (chat !== chatId.value) return
+      await addToSchedule(await whileStreaming((again) => pickUpReply(expected, reason, PICK_UP_UNSENT_MS, again)))
+    }
+    return null
+  }
+
+  /** Shows what the panel missed of a reply. Whatever had arrived before the connection dropped isn't shown twice. */
+  const showPickedUp = (body: { entries: PillarChatEntry[]; ask: PillarAsk | null; draft: PillarPreview | null }) => {
+    const thisTurn = (list: PillarChatEntry[]) => list.slice(list.findLastIndex((entry) => entry.type === "message" && entry.role === "user") + 1)
+    const reply = thisTurn(body.entries).flatMap((entry) => (entry.type === "message" ? [entry.text] : [])).join("\n\n")
+    const shown = thisTurn(entries.value).some((entry) => entry.type === "message" && !entry.streaming && entry.text.trim() === reply.trim())
+    if (reply && !shown) onEvent({ type: "message", text: reply })
+    const { draft } = body
+    if (draft && (preview.value?.draftId !== draft.draftId || preview.value.version !== draft.version)) onEvent({ type: "preview", ...draft })
+    if (body.ask && ask.value?.askId !== body.ask.askId) onEvent({ type: "ask", ...body.ask })
+    if (!reply && !draft && !body.ask) notice.value = "The reply was interrupted. You can ask Pillar to continue."
+    return draft?.items.length ? draft : null
+  }
+
+  /** Runs something that waits on a reply, with the panel showing it's working. */
+  const whileStreaming = async <T>(work: (signal: AbortSignal) => Promise<T>) => {
     const request = (streamRequest = new AbortController())
     streaming.value = true
     notice.value = null
     needsUpgrade.value = null
+    unfinished = null
+    try {
+      return await work(request.signal)
+    } finally {
+      if (streamRequest === request) {
+        streaming.value = false
+        streamRequest = undefined
+      }
+    }
+  }
+
+  /** Streams a reply, and returns the changes it made when it finished cleanly, for adding to the schedule. */
+  const stream = (body: unknown) => whileStreaming(async (signal): Promise<PillarPreview | null> => {
+    const expected = savedMessages + 1
+    let arrived = false
+    let finished = false
+    let failed = false
+    let changes: PillarPreview | null = null
+    let reason: "network" | "interrupted" = "interrupted"
     try {
       const response = await fetch(url(`/chats/${chatId.value}/messages`), {
         method: "POST",
         headers: headers(),
         body: JSON.stringify(body),
-        signal: request.signal,
+        signal,
       })
       if (!response.ok || !response.body) {
         const json = await response.json().catch(() => ({}))
-        if (!request.signal.aborted) {
+        if (!signal.aborted) {
           notice.value = json?.message ?? "Pillar couldn't reply just now. Please try again."
           // Photos of notes are part of Teams Plus. The API decides, because
           // churches invited to the beta keep them on Teams.
@@ -406,34 +526,24 @@ export const usePillar = (
         }
         return null
       }
-      let finished = false
-      let failed = false
-      let changes: PillarPreview | null = null
+      arrived = true
       await readPillarStream(response.body, (event) => {
         finished ||= event.type === "done" || event.type === "error"
         failed ||= event.type === "error"
         if (event.type === "preview" && event.items.length) changes = { draftId: event.draftId, version: event.version, items: event.items }
         onEvent(event)
-      }, request.signal)
-      if (!finished && !request.signal.aborted) {
-        notice.value = "The reply was interrupted. You can ask Pillar to continue."
-        usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "interrupted" })
-      }
-      // Only a reply that finished cleanly adds its changes: one cut off may have stopped between them.
-      return finished && !failed && !request.signal.aborted ? changes : null
+      }, signal)
     } catch {
-      if (!request.signal.aborted) {
-        notice.value = "Pillar couldn't be reached. Check your connection and try again."
-        usePosthogCapture("PILLAR_REPLY_FAILED", { reason: "network" })
-      }
-      return null
-    } finally {
-      if (streamRequest === request) {
-        streaming.value = false
-        streamRequest = undefined
-      }
+      reason = "network"
     }
-  }
+    if (signal.aborted || failed) return null
+    if (finished) {
+      savedMessages = expected
+      return changes
+    }
+    // A reply cut off may have stopped between changes, so nothing is added until the server says it's finished.
+    return await pickUpReply(expected, reason, arrived ? PICK_UP_MS : PICK_UP_UNSENT_MS, signal)
+  })
 
   /** Sends a typed message, with any pasted text as attachments and any photos of notes. */
   const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[]) => {
@@ -494,7 +604,7 @@ export const usePillar = (
 
   /** Adds a reply's changes to the schedule as soon as it ends: there is no Apply step. */
   const addToSchedule = async (changes: PillarPreview | null) => {
-    if (changes && chatId.value) await applyDraft(changes.draftId, changes.version, false)
+    if (changes && chatId.value && refused !== `${changes.draftId}:${changes.version}`) await applyDraft(changes.draftId, changes.version, false)
   }
 
   /** Tries again to add changes that didn't make it into the schedule. */
@@ -517,10 +627,14 @@ export const usePillar = (
     const isCurrentChat = () => activeSchedule === scheduleId.value && activeChat === chatId.value
     applying.value = true
     notice.value = null
+    unfinished = null
+    refused = null
     usePosthogCapture("PILLAR_APPLY_ATTEMPTED", { resumed })
+    // Kept before the first request: if its answer is lost, the changes can still be added later.
+    writePending({ draftId, version, scheduleId: activeSchedule })
     try {
       applyProgress.value = "Getting everything ready"
-      const { status, body } = await post(`/drafts/${draftId}/apply`, { version })
+      const { status, body } = await postAgain(`/drafts/${draftId}/apply`, { version })
 
       if (status === 404) {
         usePosthogCapture("PILLAR_APPLY_FAILED", { reason: "draft_gone" })
@@ -545,6 +659,11 @@ export const usePillar = (
         return
       }
       if (status !== 200) {
+        // A refusal won't change on its own; anything else is worth finishing the next time Pillar opens.
+        if (status < 500 && body?.code !== "APPLY_IN_PROGRESS") {
+          writePending(null)
+          refused = `${draftId}:${version}`
+        }
         // Out of library songs this month: the same upgrade prompt as adding a song by hand.
         if (body?.code === "SONG_QUOTA") {
           useUsageQuotas().refresh()
@@ -556,7 +675,6 @@ export const usePillar = (
         return
       }
 
-      writePending({ draftId, version, scheduleId: activeSchedule })
       if (!isCurrentChat()) return
       applyProgress.value = "Adding the slides"
       const slideIds = body.slides.map((slide: { slideId: string }) => slide.slideId)
@@ -569,7 +687,11 @@ export const usePillar = (
       await addSlides(slidesToAdd(body), slidesToSwap(body), edits, slidesToRestyle(body), slidesToMove(body), setlists)
 
       applyProgress.value = "Finishing up"
-      const done = await completeWhenSaved(async (ids) => (await post(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds)
+      const done = await completeWhenSaved(async (ids) => (await postAgain(`/drafts/${draftId}/complete`, { slideIds: ids })).body, slideIds).catch((error) => {
+        // The slides are in; only the server's last note of it is missing, and it's finished the next time Pillar opens.
+        if (error instanceof PillarConnectionLost) return { status: "slides_missing" } as Awaited<ReturnType<typeof completeWhenSaved>>
+        throw error
+      })
       const outcome = describeFinish(done, navigator.onLine)
       if (done.status === "applied" || done.status === "slides_missing") {
         const changes = edits.map(({ edit }) => normalizePillarEdit(edit))
@@ -593,8 +715,8 @@ export const usePillar = (
       }
       if (!outcome.keepPending) writePending(null)
       if (!isCurrentChat()) return
-      const draft = entries.value.findLast((entry) => entry.type === "preview" && entry.preview.draftId === draftId)
-      if (draft?.type === "preview") draft.applied = true
+      // Changes that waited for a later reply are on an earlier card as well.
+      for (const entry of entries.value) if (entry.type === "preview" && entry.preview.draftId === draftId) entry.applied = true
       preview.value = null
       if (outcome.text) entries.value.push({ type: "message", role: "pillar", text: outcome.text })
       else notice.value = outcome.notice
@@ -602,8 +724,14 @@ export const usePillar = (
       if (done.status === "applied" || done.status === "slides_missing") pillarActions.openNewSchedules(actions)
     } catch (error) {
       const known = error instanceof PillarApplyError ? error : null
-      usePosthogCapture("PILLAR_APPLY_FAILED", { reason: known?.reason ?? "error" })
-      if (isCurrentChat()) notice.value = known?.message ?? "These changes weren't added to the schedule. Select Try again."
+      const lost = error instanceof PillarConnectionLost
+      usePosthogCapture("PILLAR_APPLY_FAILED", { reason: lost ? "network" : known?.reason ?? "error" })
+      if (isCurrentChat()) {
+        notice.value = lost
+          ? "The connection dropped, so these changes aren't in the schedule yet. They'll go in when you're back online."
+          : known?.message ?? "These changes weren't added to the schedule. Select Try again."
+        if (lost) unfinished = async () => { if (isCurrentChat()) await applyDraft(draftId, version, true) }
+      }
     } finally {
       applying.value = false
       applyProgress.value = null

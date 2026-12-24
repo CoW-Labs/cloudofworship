@@ -87,6 +87,17 @@ describe("opening Pillar again", () => {
     expect(pillar.ask.value).toMatchObject({ askId: "ask_1" })
   })
 
+  it("shows changes that never reached the schedule, and leaves adding them to a tap", async () => {
+    const draft = { draftId: "draft", version: 1, items: [{ opId: "op_1", kind: "slide" }] }
+    const { pillar, requests } = setup({ opened: history({ answered: true, draft }) })
+
+    await pillar.start()
+
+    expect(pillar.preview.value).toMatchObject({ draftId: "draft" })
+    expect(pillar.entries.value.at(-1)).toMatchObject({ type: "preview" })
+    expect(requests.some((request) => request.method === "POST")).toBe(false)
+  })
+
   it("starts a new chat when there is none yet, or the latest one has run its length", async () => {
     const none = setup({ chats: [] })
     await none.pillar.start()
