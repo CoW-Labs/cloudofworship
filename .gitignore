@@ -58,3 +58,12 @@ docs/ROADMAP*.md
 
 # Rendered demo videos
 sites/**/*.mp4
+
+# Rendered social carousels, and the GIFs and photos they are built from.
+# Only the scripts and the slide text belong in the repo.
+design-system/*-carousel/**
+!design-system/*-carousel/*.py
+design-system/carousels/**
+!design-system/carousels/*/
+!design-system/carousels/*/*.py
+!design-system/carousels/*/*.json

@@ -1,0 +1,18 @@
+{
+  "slides": [
+    {"text": "POV: you’re serving with the media team this Christmas", "line": "Swipe. It gets worse."},
+    {"text": "“Can you just add this quickly?”", "line": "The choir is already singing."},
+    {"text": "“It’s only 14 videos.”", "line": "Sent at 8:57. Service is at 9."},
+    {"text": "“We changed the song.”", "line": "When? Just now."},
+    {"text": "“Next verse. Next verse. Sorry, go back.”", "line": "Make up your mind."},
+    {"text": "“You people just click next, right?”", "line": "Deep breaths."},
+    {"text": "Tag your media person.", "line": "Hug them. Merry Christmas.", "anchor": "right"}
+  ],
+  "poster": {
+    "headline": ["They saw Christmas.", "You saw", "everything."],
+    "note_small": "Before next Sunday",
+    "note_big": "Make it easier.",
+    "lede": "Songs and scripture in seconds.",
+    "photo_focus": 0.18
+  }
+}
