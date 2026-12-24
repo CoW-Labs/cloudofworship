@@ -30,8 +30,7 @@
 
 <script setup lang="ts">
 import { useAuthStore } from "~/store/auth"
-import { PROMO_QUICK_ACTIONS, appWideActions, desktopOnlyActions, quickActionsArr } from "~/utils/constants"
-import type { FeatureFlagKey } from "~/composables/useFeatureFlags"
+import { appWideActions, quickActionsArr } from "~/utils/constants"
 import { needsManualRenewal } from "~/utils/billing"
 import type { ActivePromo } from "~/composables/useActivePromo"
 
@@ -39,22 +38,9 @@ const props = defineProps<{ hidden?: boolean }>()
 type Banner = { daysLeft: number } | { promo: ActivePromo }
 
 const auth = useAuthStore()
-const route = useRoute()
 const { promo, dismissPromo } = useActivePromo()
-const { openFeatureOrUpgrade } = useSubscription()
-const { checkFlag } = useFeatureFlags()
-const { isTauri } = useTauri()
+const { openQuickAction } = useOpenQuickAction()
 
-// The same rules the Quick Actions list uses to hide an action, so a promo
-// can't open something this church or device can't see.
-const canOpenQuickAction = (id: string) => {
-  if (!PROMO_QUICK_ACTIONS.includes(id)) return false
-  const item = quickActionsArr.find(entry => entry.action === id)
-  if (item?.featureFlag && !checkFlag(item.featureFlag as FeatureFlagKey)) return false
-  if (route.name === "mobile" && desktopOnlyActions.includes(id)) return false
-  if (id === appWideActions.importEasyWorshipData && !isTauri) return false
-  return true
-}
 const dismissedRenewal = ref(false)
 const daysUntilExpiry = computed(() => {
   const details = auth.subscriptionDetails
@@ -104,17 +90,9 @@ const activate = () => {
     case "upgrade":
       useGlobalEmit(appWideActions.showUpgradeModal)
       break
-    case "quickAction": {
-      if (!canOpenQuickAction(action.target) || !openFeatureOrUpgrade(action.target)) break
-      // The Bible and hymn pickers use the same empty values as their action cards.
-      const payload = action.target === appWideActions.newHymn ? "undefined" : ""
-      if (route.name === "mobile") {
-        useGlobalEmit(appWideActions.openQuickActionPanel, { action: action.target, payload })
-      } else {
-        useGlobalEmit(action.target, payload)
-      }
+    case "quickAction":
+      openQuickAction(action.target)
       break
-    }
   }
 }
 

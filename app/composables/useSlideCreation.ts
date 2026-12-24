@@ -833,6 +833,7 @@ export default function useSlideCreation() {
                 })
               }
               if (incomplete < pendingSlides.length) {
+                noteCloudUpload()
                 usePosthogCapture("SLIDE_UPLOAD_COMPLETED", {
                   slideType: slideTypes.media,
                   count: pendingSlides.length - incomplete,
@@ -1151,6 +1152,7 @@ export default function useSlideCreation() {
             ])
             if (!slidesDeletedWhileCreating.has(tempSlide.id)) {
               if (allPagesUploaded) {
+                noteCloudUpload()
                 usePosthogCapture("SLIDE_UPLOAD_COMPLETED", {
                   slideType: slideTypes.presentation,
                   count: presentationObjects.length,

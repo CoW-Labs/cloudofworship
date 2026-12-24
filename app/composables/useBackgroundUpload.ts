@@ -116,6 +116,7 @@ export default function useBackgroundUpload() {
       })
       updateSlideBackground({ slideId, key })
       uploadState.finishUpload(slideId, key)
+      noteCloudUpload()
       usePosthogCapture("BACKGROUND_UPLOAD_COMPLETED", {
         kind,
         source,

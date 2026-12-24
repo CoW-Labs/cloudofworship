@@ -195,7 +195,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `DISPLAY_ROLE_CHANGED` | `role` (`Live display`, `Stage display`, `Slides-only display` or `none`), `previousRole` | A screen was given or lost a role in Display settings | ✅ Added |
 | `WINDOW_PADDING_SETTINGS_CHANGED` | - | Display padding adjusted | ✅ Exists |
 | `DEFAULT_BACKGROUND_SETTINGS_CHANGED` | `slide_type` (includes `pair`), `enabled`, `cleared` | Default slide or slide pair background set (also from the editor's Pair background tab) | ✅ Exists |
-| `TOGGLE_DARK_MODE` | `darkMode` | Theme toggled | ✅ Exists |
+| `TOGGLE_DARK_MODE` | `mode` (`light`, `dark` or `system`), `source` (`account-menu` or `quick-action`) | The app's theme was changed | ✅ Exists |
 | `DEFAULT_FONT_CHANGED` | `fontFamily` | Default font updated | ⚠️ Missing |
 | `SLIDE_THEME_APPLIED` | `themeName` | Pre-built theme applied | ⚠️ Missing |
 | `STREAM_QUALITY_CHANGED` | `quality`, `codec`, `height`, `fps` | Operator picked a stream quality tier (settings or the pre-flight check); only fires on a real change to an available tier | ✅ Added |
@@ -291,7 +291,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `APP_INSTALLED` | - | PWA installed | ✅ Exists |
 | `APP_INSTALL_CANCELLED` | - | Installation prompt dismissed | ✅ Exists |
 | `APP_UPDATED` | - | App updated to new version | ✅ Exists |
-| `OPEN_INVITE_MODAL` | - | Invite team modal opened | ✅ Exists |
+| `OPEN_INVITE_MODAL` | `location?` (`cloud`) | The Cloud's Team section opened. Without `location`: the old invite modal | ✅ Exists |
 
 ---
 
@@ -316,6 +316,9 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PROMO_BANNER_SHOWN` | `promoId`, `targeted` | Promo becomes visible in the banner slot | ✅ Exists |
 | `PROMO_BANNER_CLICKED` | `promoId`, `targeted`, `actionType` | Promo button is pressed | ✅ Exists |
 | `PROMO_BANNER_DISMISSED` | `promoId`, `targeted` | Promo is dismissed on this device | ✅ Exists |
+| `WHATS_NEW_OPENED` | `source` (`navbar` bell, `quick-action`, `version-update` after a major or minor upgrade), `unseenCount` | The What's new panel was opened | ✅ Added |
+| `WHATS_NEW_ITEM_SELECTED` | `itemId`, `linkType` (`quickAction` opens a place in the app, `external` a web page) | A feature in the panel was clicked | ✅ Added |
+| `CHANGELOG_OPENED` | `source` (`whats-new`) | "See every update" opened the full changelog on the website | ✅ Added |
 | `SUBSCRIPTION_EXPIRY_BANNER_DISMISSED` | `daysLeft` | Renewal reminder is dismissed | ✅ Exists |
 | `ADVERT_CLICKED` | `advertId`, `targeted` | User clicks ad | ✅ Exists |
 | `LYRICS_EDITOR_OPENED` | `songId` | User opens lyrics editor | ⚠️ Missing |
@@ -327,7 +330,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
 | `SELAH_SIGNIN_PROMPTED` | `reason` (`no_credentials`, `expired`) | Someone reached the Selah site signed out, or with a rejected link, and was asked to sign in. A normal first visit, not a failure (selah repo) | ✅ Added |
 | `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
-| `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar) | The Pillar assistant panel was opened | ✅ Added |
+| `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar, `whats-new` the What's new panel) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
 
@@ -367,6 +370,30 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PILLAR_APPLY_FAILED` | `reason` | Apply didn't finish (API error code, `draft_gone`, `finish_failed`, `scripture_unavailable` when a passage isn't in the church's Bible version on this device, `teams_required` when an alert or stage countdown needs Teams, `schedule_limit` when a free church has no room for a new schedule, or `error`) | ✅ Added |
 | `SONG_QUOTA_REACHED` | `source: "pillar"` | Existing event. Fired from Pillar when Apply is refused for the monthly song allowance | ✅ Added |
 | `NEW_SONG_SLIDE_CREATED` | `source: "pillar"` | Existing event. Pillar's slides carry `source` so they can be told apart from songs added by hand | ✅ Added |
+
+---
+
+## ☁️ Cloud (storage, uploads, sermons, team)
+
+No file names, titles, preachers or transcript text are ever sent.
+
+| Event Name | Properties | Description | Status |
+| --- | --- | --- | --- |
+| `CLOUD_NUDGE_SHOWN` | `nudge` (`intro`, `upload`, `storage`, `sermon`) | The card under the Cloud button appeared | ✅ Exists |
+| `CLOUD_NUDGE_DISMISSED` | `nudge` | "Later" on that card | ✅ Exists |
+| `CLOUD_OPENED` | `location` (`navbar`, `quick-action`, `invite-action`, `nudge-intro`, `nudge-upload`, `nudge-storage`, `nudge-sermon`), `tier` | Cloud modal opened | ✅ Exists |
+| `CLOUD_SECTION_OPENED` | `section` (`storage`, `uploads`, `sermons`, `team`) | A section opened | ✅ Exists |
+| `CLOUD_LOAD_FAILED` | `section`, `error` (status code or `network`) | A section's data didn't load | ✅ Exists |
+| `CLOUD_UPLOADS_FILTERED` | `fileType` (`all`, `image`, `video`, `presentation`, `other`) | Uploads narrowed to one type | ✅ Exists |
+| `CLOUD_FILE_PREVIEWED` | `fileType` | An upload opened full size, once per opening | ✅ Exists |
+| `CLOUD_FILE_PREVIEW_FAILED` | `fileType` | An upload opened but its picture or video didn't load | ✅ Exists |
+| `CLOUD_FILE_DELETED` | `fileType` | An upload was deleted for good | ✅ Exists |
+| `CLOUD_FILE_DELETE_FAILED` | `fileType`, `error` (`in-use`, status code or `network`) | A delete was refused or failed | ✅ Exists |
+| `SERMON_OPENED` | `hasTitle`, `hasPreacher` | A past sermon opened | ✅ Exists |
+| `SERMON_TRANSCRIPT_OPENED` | `from` (`button`, `scripture`) | The full transcript opened from the sermon summary, once per visit | ✅ Exists |
+| `SERMON_TAGS_CHANGED` | `hasTitle`, `hasPreacher`, `location` | Title or preacher saved | ✅ Exists |
+
+`UPGRADE_PROMPT_SHOWN` fires with `feature: "cloud-storage"`, `location: "cloud"` from "Get more room".
 
 ---
 

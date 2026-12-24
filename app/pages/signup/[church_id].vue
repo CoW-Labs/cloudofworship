@@ -34,17 +34,21 @@
       </p>
 
       <div class="people-info mt-4 text-center">
-        <UAvatarGroup class="mb-2" :max="3">
-          <UAvatar
-            v-for="(user, index) in church?.users?.slice(0, 4)"
+        <div class="mb-2 flex justify-center -space-x-1.5">
+          <CowAvatar
+            v-for="(user, index) in church?.users?.slice(0, 3)"
             :key="user?._id || index"
-            :src="user?.avatar"
-            :text="user?.fullname?.split(' ')?.[0]?.[0] || ''"
+            :person="user"
             size="lg"
-            :ui="{ text: `text-[${user?.theme}] font-semibold` }"
-            :class="`border-[${user?.theme}] bg-[${user?.theme}20]`"
+            class="ring-2 ring-white dark:ring-gray-900"
           />
-        </UAvatarGroup>
+          <UAvatar
+            v-if="(church?.users?.length ?? 0) > 3"
+            :text="`+${(church?.users?.length ?? 0) - 3}`"
+            size="lg"
+            class="ring-2 ring-white dark:ring-gray-900"
+          />
+        </div>
         <div class="label text-sm">
           {{ church?.users[0]?.fullname }}
           {{

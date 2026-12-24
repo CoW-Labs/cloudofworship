@@ -6,6 +6,7 @@ import type { Hymn, Slide, Song } from '~/types'
 // modal, which sends a guest here too.
 const GUEST_SIGNUP_ACTIONS: Record<string, string> = {
   [appWideActions.openInviteModal]: 'team',
+  [appWideActions.openCloud]: 'cloud-media',
   [appWideActions.openPillar]: 'teams-feature',
   [appWideActions.newPresentation]: 'cloud-media',
   [appWideActions.importEasyWorshipData]: 'save',

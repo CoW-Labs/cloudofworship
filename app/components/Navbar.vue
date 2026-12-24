@@ -150,12 +150,14 @@
           @close="scheduleModalVisible = false"
         />
 
-        <InviteUsersModal
-          :visible="inviteModalVisible"
-          @close="inviteModalVisible = false"
+        <!-- Loaded and mounted on the first click, never before. -->
+        <LazyCloudModal
+          v-if="cloudOpened"
+          ref="cloudModal"
+          v-model="cloudVisible"
+          :start-at="cloudStartAt"
+          :from="cloudFrom"
         />
-
-        <ChangelogModal :app-version="appVersion" />
 
         <ShortcutsModal
           :visible="shortcutsModalVisible"
@@ -186,26 +188,37 @@
           </UButton>
         </CowTooltip>
 
-        <!-- INVITE PEOPLE BUTTON — hidden on phones, where it is the widest
-             control in the bar and never used mid-service. Still reachable
-             from Quick Actions ("Invite to Workspace"). -->
-        <CowTooltip
-          text="Invite your church media team"
-          placement="bottom"
-          class="hidden md:block"
-        >
-          <CowButton
-            variant="primary"
-            size="sm"
-            class="!px-4 gap-1.5"
-            @click="handleInviteClick"
-          >
-            <UserIcon class="w-4 h-4" />
-            Invite
-          </CowButton>
-        </CowTooltip>
+        <!-- CLOUD: storage, uploads, sermons and the team. Takes Invite's place. -->
+        <div class="relative">
+          <CowTooltip text="Your church's cloud" placement="bottom">
+            <CowButton
+              variant="secondary"
+              size="sm"
+              class="gap-1.5 md:!px-4"
+              aria-label="Cloud"
+              aria-haspopup="dialog"
+              @click="handleCloudClick"
+            >
+              <CloudMini
+                :used="cloudUsed"
+                :limit="cloudLimit"
+                class="text-primary-600 dark:text-primary-400"
+              />
+              <span class="hidden md:inline">Cloud</span>
+            </CowButton>
+          </CowTooltip>
+          <LazyCloudNudge
+            ref="cloudNudge"
+            :used="cloudUsed"
+            :limit="cloudLimit"
+            @open="handleCloudNudge"
+          />
+        </div>
 
-        <!-- COMMUNITY — same pill surface as the theme toggle beside it. -->
+        <!-- WHAT'S NEW: the few key features, never the whole changelog. -->
+        <WhatsNew />
+
+        <!-- COMMUNITY — same surface as the What's new bell beside it. -->
         <CowTooltip
           v-if="showCommunity"
           text="Join our Discord community"
@@ -221,50 +234,6 @@
             <UIcon name="i-bi-discord" class="w-4 h-4" />
           </button>
         </CowTooltip>
-
-        <!-- DARK / LIGHT MODE TOGGLE (sliding switch) — hidden on phones. The
-             60px switch plus its gap is a meaningful slice of a 375px bar, and
-             a phone already follows the OS theme by default. Still reachable
-             from Quick Actions ("Toggle Dark Mode") and Other Settings. -->
-        <ClientOnly>
-          <CowTooltip
-            :text="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
-            placement="bottom"
-            class="hidden md:block"
-          >
-            <button
-              type="button"
-              class="theme-toggle relative flex items-center w-[60px] h-8 rounded-full bg-gray-100 dark:bg-[#171d2b] transition-colors"
-              role="switch"
-              :aria-checked="isDark"
-              aria-label="Toggle dark mode"
-              @click="setDark(!isDark)"
-            >
-              <span
-                class="theme-toggle__thumb absolute top-[3px] left-[3px] w-[26px] h-[26px] rounded-full grid place-items-center transition-transform duration-300 ease-out"
-                :class="
-                  isDark
-                    ? 'translate-x-[28px] bg-white'
-                    : 'translate-x-0 bg-gray-900'
-                "
-              >
-                <LightModeIcon v-if="!isDark" class="w-3.5 h-3.5 text-white" />
-                <DarkModeIcon v-else class="w-3.5 h-3.5 text-gray-900" />
-              </span>
-              <LightModeIcon
-                class="absolute left-[8px] w-3.5 h-3.5 transition-opacity duration-200"
-                :class="isDark ? 'opacity-40 text-gray-400' : 'opacity-0'"
-              />
-              <DarkModeIcon
-                class="absolute right-[8px] w-3.5 h-3.5 transition-opacity duration-200"
-                :class="isDark ? 'opacity-0' : 'opacity-40 text-gray-400'"
-              />
-            </button>
-          </CowTooltip>
-          <template #fallback>
-            <div class="hidden md:block w-[60px] h-8" />
-          </template>
-        </ClientOnly>
 
         <!-- ONLINE TEAMMATES — each avatar opens a presence card, so "who is
              this?" is answerable by clicking the face rather than by hovering
@@ -307,23 +276,14 @@
                   class="relative h-8 w-8 grid place-items-center transition-transform duration-200 ease-out hover:translate-x-1"
                   :aria-label="onlineUser.userName"
                 >
-                  <UAvatar
-                    :src="onlineUser.avatar"
-                    :alt="onlineUser.userName"
-                    :text="
-                      !onlineUser.avatar
-                        ? onlineUser.userName?.charAt(0)?.toUpperCase()
-                        : undefined
-                    "
-                    size="sm"
+                  <CowAvatar
+                    :person="{
+                      fullname: onlineUser.userName,
+                      avatar: onlineUser.avatar,
+                      theme: onlineUser.theme,
+                    }"
                     class="relative z-[1] transition-all duration-200 cursor-pointer hover:scale-110"
                     :class="{ 'grayscale opacity-50': !online }"
-                    :style="{
-                      backgroundColor: onlineUser?.theme || '#6366f1',
-                      color: !onlineUser.avatar
-                        ? onlineUser?.theme || '#6366f1'
-                        : undefined,
-                    }"
                   />
                   <span
                     v-if="online"
@@ -419,15 +379,7 @@
                 class="absolute left-0.5 top-0.5 z-40 h-2.5 w-2.5 rounded-full bg-primary-500 ring-2 ring-gray-100 dark:ring-[#111722]"
                 aria-hidden="true"
               />
-              <UAvatar
-                :src="user?.avatar"
-                :text="user?.fullname?.split(' ')?.[0]?.[0]"
-                size="sm"
-                :ui="{
-                  text: `text-[${user?.theme}] dark:text-[${user?.theme}] font-semibold`,
-                }"
-                :class="`relative z-30 border-[${user?.theme}] bg-[${user?.theme}20] dark:bg-[${user?.theme}20]`"
-              />
+              <CowAvatar :person="user" class="relative z-30" />
               <MenuIcon class="text-gray-500 dark:text-gray-400" />
             </button>
           </CowTooltip>
@@ -451,6 +403,7 @@ import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import { shortcutIds } from "~/utils/shortcuts"
 import { appWideActions } from "~/utils/constants"
+import WhatsNew from "~/components/utils/WhatsNew.vue"
 import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 
 const route = useRoute()
@@ -459,14 +412,17 @@ const settingsPage = ref("")
 const colorMode = useColorMode()
 const authStore = useAuthStore()
 const appStore = useAppStore()
-const inviteModalVisible = ref(false)
 const scheduleModalVisible = ref(false)
 const shortcutsModalVisible = ref(false)
 const restoreModalVisible = ref(false)
 
 // Subscription check
-const { hasAccessToFeature, hasLapsedTeamsSubscription, isTeamsPlan } =
-  useSubscription()
+const {
+  hasLapsedTeamsSubscription,
+  isTeamsPlan,
+  currentTier,
+  getStorageLimit,
+} = useSubscription()
 const toast = useToast()
 
 const { isUpdateReady } = useAppUpdater()
@@ -670,39 +626,49 @@ const handleRestoreAccount = () => {
   })
 }
 
-const handleInviteClick = () => {
-  // A guest has no church to invite anyone into.
-  if (useGuestMode().isGuest.value) {
-    useGlobalEmit(appWideActions.showGuestSignup, { reason: "team" })
-    return
-  }
-  // hasAccessToFeature returns true when the paywall is switched off app-wide,
-  // so the "gating disabled" branch this used to carry is no longer needed.
-  if (hasAccessToFeature("open-invite-modal")) {
-    inviteModalVisible.value = true
-    usePosthogCapture("OPEN_INVITE_MODAL")
-    return
-  }
+const cloudOpened = ref(false)
+const cloudVisible = ref(false)
+const cloudStartAt = ref<CloudSection | null>(null)
+const cloudFrom = shallowRef<HTMLElement | null>(null)
+// What the button's little cloud shows. Already in memory: no request.
+const cloudUsed = computed(() => authStore.church?.storageUsed ?? 0)
+const cloudLimit = computed(() => getStorageLimit() * 1024 * 1024)
 
-  useGlobalEmit("show-upgrade-modal", { feature: "open-invite-modal" })
-  usePosthogCapture("UPGRADE_PROMPT_SHOWN", {
-    feature: "Invite to Workspace",
-    location: "navbar",
-  })
+const cloudModal = ref<{ go: (section: CloudSection) => void } | null>(null)
+
+const openCloud = (location: string, startAt: CloudSection | null = null) => {
+  // Already open, say behind the upgrade screen: go straight to the section.
+  if (cloudVisible.value && cloudModal.value) {
+    if (startAt) cloudModal.value.go(startAt)
+    return
+  }
+  cloudStartAt.value = startAt
+  cloudOpened.value = true
+  cloudVisible.value = true
+  cloudNudge.value?.close()
+  markCloudOpened()
+  usePosthogCapture("CLOUD_OPENED", { location, tier: currentTier.value })
+}
+
+const cloudNudge = ref<{ close: () => void } | null>(null)
+
+const handleCloudNudge = (section: CloudSection | null, kind: string) => {
+  cloudFrom.value = null
+  openCloud(`nudge-${kind}`, section)
+}
+
+const handleCloudClick = (event: MouseEvent) => {
+  if (useGuestMode().isGuest.value) {
+    useGlobalEmit(appWideActions.showGuestSignup, { reason: "cloud-media" })
+    return
+  }
+  cloudFrom.value = event.currentTarget as HTMLElement
+  openCloud("navbar")
 }
 
 defineProps({
   appVersion: String,
   online: Boolean,
-})
-
-const isDark = computed({
-  get() {
-    return colorMode.value === "dark"
-  },
-  set() {
-    colorMode.preference = colorMode.value === "dark" ? "light" : "dark"
-  },
 })
 
 const profileCompletion = useProfileCompletion()
@@ -724,11 +690,6 @@ const { isEnabled: showCommunity } = useFeatureFlags("discord-community")
 const openCommunity = () => {
   usePosthogCapture("COMMUNITY_OPENED", { source: "navbar" })
   useOpenExternal(COMMUNITY_URL)
-}
-
-// Explicit theme setter for the segmented toggle (each half targets one mode)
-const setDark = (dark: boolean) => {
-  colorMode.preference = dark ? "dark" : "light"
 }
 
 onMounted(() => {
@@ -800,15 +761,19 @@ emitter?.on("open-schedule-modal", (data) => {
 })
 
 emitter?.on("open-invite-modal", () => {
-  inviteModalVisible.value = true
-  usePosthogCapture("OPEN_INVITE_MODAL")
+  cloudFrom.value = null
+  openCloud("invite-action", "team")
+})
+
+emitter?.on(appWideActions.openCloud, (section?: CloudSection | "") => {
+  cloudFrom.value = null
+  openCloud("quick-action", section || null)
 })
 
 emitter?.on("toggle-dark-mode", () => {
-  isDark.value = !isDark.value
-  usePosthogCapture("TOGGLE_DARK_MODE", {
-    mode: isDark.value ? "dark" : "light",
-  })
+  const mode = colorMode.value === "dark" ? "light" : "dark"
+  colorMode.preference = mode
+  usePosthogCapture("TOGGLE_DARK_MODE", { mode, source: "quick-action" })
 })
 
 emitter?.on("join-community", () => {
@@ -902,10 +867,10 @@ emitter?.on("sign-out", () => {
   }
 }
 
-/* Dark/light toggle — CowButton-style solid ledge that compresses on press.
+/* The round buttons in the bar (community, and the What's new bell, which is its own component, hence :deep) — CowButton-style solid ledge that compresses on press.
    Ledge depth (5px) and press travel (4px) match CowButton's primary/sm
    variant (the Invite button) so the two feel like the same height. */
-.theme-toggle {
+.navbar-ctn :deep(.theme-toggle) {
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 5px 0 0 #cbd5e1,
     0 10px 16px -10px rgba(15, 23, 42, 0.35);
   transition: transform 0.08s ease, box-shadow 0.08s ease,
@@ -913,17 +878,17 @@ emitter?.on("sign-out", () => {
   will-change: transform;
 }
 
-.theme-toggle:active {
+.navbar-ctn :deep(.theme-toggle:is(:active, [aria-expanded="true"])) {
   transform: translateY(4px);
   box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.12), 0 1px 0 0 #cbd5e1;
 }
 
-html.dark .theme-toggle {
+html.dark .navbar-ctn :deep(.theme-toggle) {
   box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 5px 0 0 #0d1320,
     0 10px 16px -10px rgba(0, 0, 0, 0.6);
 }
 
-html.dark .theme-toggle:active {
+html.dark .navbar-ctn :deep(.theme-toggle:is(:active, [aria-expanded="true"])) {
   box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.2), 0 1px 0 0 #0d1320;
 }
 

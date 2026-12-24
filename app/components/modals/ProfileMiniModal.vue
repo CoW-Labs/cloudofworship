@@ -4,15 +4,7 @@
   >
     <!-- IDENTITY -->
     <div class="px-4 pb-4 pt-6 text-center">
-      <UAvatar
-        :src="user?.avatar"
-        :text="user?.fullname?.split(' ')?.[0]?.[0]"
-        size="md"
-        :ui="{
-          text: `text-[${user?.theme}] dark:text-[${user?.theme}] font-semibold`,
-        }"
-        :class="`mx-auto bg-[${user?.theme}20] dark:bg-[${user?.theme}20]`"
-      />
+      <CowAvatar :person="user" size="md" />
       <h5
         class="mt-2 truncate text-sm leading-[18px] text-gray-900 dark:text-[#F8F9FB]"
       >
@@ -90,6 +82,54 @@
         <GearIcon class="h-5 w-5 shrink-0" />
         Settings
       </button>
+      <!-- THEME: changes as you click, so the menu stays open -->
+      <div
+        class="flex h-[37px] items-center justify-between gap-2 px-4 text-sm text-gray-600 dark:text-[#9BA3B2]"
+      >
+        <span class="flex items-center gap-1.5">
+          <span class="grid h-5 w-5 shrink-0 place-items-center">
+            <component :is="isDark ? DarkModeIcon : LightModeIcon" class="h-4 w-4" />
+          </span>
+          Theme
+        </span>
+        <div
+          role="radiogroup"
+          aria-label="Theme"
+          class="flex rounded-full bg-gray-100 p-0.5 dark:bg-[#171d2b]"
+        >
+          <label
+            v-for="option in themeOptions"
+            :key="option.value"
+            :title="option.label"
+            class="grid h-6 w-7 cursor-pointer place-items-center rounded-full transition-colors focus-within:ring-2 focus-within:ring-primary-500"
+            :class="
+              colorMode.preference === option.value
+                ? 'bg-white text-gray-900 shadow-sm dark:bg-[#3a4256] dark:text-white'
+                : 'text-gray-400 hover:text-gray-700 dark:text-[#6f788a] dark:hover:text-white'
+            "
+          >
+            <input
+              type="radio"
+              name="account-menu-theme"
+              class="sr-only"
+              :value="option.value"
+              :checked="colorMode.preference === option.value"
+              :aria-label="option.label"
+              @change="setTheme(option.value)"
+            />
+            <UIcon
+              v-if="option.value === 'system'"
+              name="i-ph-desktop-fill"
+              class="h-3.5 w-3.5"
+            />
+            <component
+              :is="option.value === 'dark' ? DarkModeIcon : LightModeIcon"
+              v-else
+              class="h-3.5 w-3.5"
+            />
+          </label>
+        </div>
+      </div>
       <button :class="rowStyles" @click="useGlobalEmit('open-shortcuts')">
         <QuestionIcon class="h-5 w-5 shrink-0" />
         Shortcut &amp; Hotkeys
@@ -146,11 +186,13 @@
 </template>
 
 <script setup lang="ts">
+import DarkModeIcon from "~/components/svgs/DarkModeIcon.vue"
+import LightModeIcon from "~/components/svgs/LightModeIcon.vue"
 import type { Church, User } from "~/store/auth"
 
 defineProps<{
   user: User
-  church: Church
+  church: Church | null
 }>()
 
 defineEmits<{ (e: "open-settings"): void; (e: "open-profile"): void }>()
@@ -158,6 +200,19 @@ defineEmits<{ (e: "open-settings"): void; (e: "open-profile"): void }>()
 const completion = useProfileCompletion()
 const { isGuest } = useGuestMode()
 const { canInstall, install } = useInstallApp()
+
+const colorMode = useColorMode()
+const isDark = computed(() => colorMode.value === "dark")
+const themeOptions = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "Match this device" },
+] as const
+
+const setTheme = (mode: (typeof themeOptions)[number]["value"]) => {
+  colorMode.preference = mode
+  usePosthogCapture("TOGGLE_DARK_MODE", { mode, source: "account-menu" })
+}
 
 // A hard document navigation rather than a router push: the popover this menu
 // lives in swallows the in-app transition, and /logout tears the session down
