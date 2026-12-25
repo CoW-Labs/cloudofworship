@@ -138,8 +138,27 @@ export const useAuthStore = defineStore('auth', {
       this.subscriptionDetails = null
       this.subscriptionDetailsLastFetched = null
     },
-    signOut() {
+    /**
+     * `unexpected`: the session ended by itself, so slides the server never
+     * received are kept for the next sign-in (see useUnsavedWork). Choosing to
+     * sign out still clears the device.
+     */
+    signOut({ unexpected = false }: { unexpected?: boolean } = {}) {
+      // The slide editor commits its text on blur, so leave the box while the
+      // church is still known. Words typed a moment ago are kept too.
+      if (unexpected && typeof document !== "undefined") {
+        (document.activeElement as HTMLElement | null)?.blur?.()
+      }
       const appStore = useAppStore()
+      const churchId = this.user?.churchId || this.church?._id
+      const keepFor = unexpected && churchId
+        ? {
+            churchId,
+            userId: this.user?._id,
+            schedules: [...appStore.currentState.schedules],
+            activeScheduleId: appStore.currentState.activeSchedule?._id,
+          }
+        : undefined
       useTemplateStore().clear()
       useOverlayStore().clear()
       const { isTauri } = useTauri()
@@ -158,7 +177,7 @@ export const useAuthStore = defineStore('auth', {
       this.subscriptionDetailsLastFetched = null
       navigateTo('/login')
       setTimeout(() => {
-        appStore.signOut()
+        appStore.signOut({ unexpected, keepFor })
       }, 1000)
       posthog.reset()
     }

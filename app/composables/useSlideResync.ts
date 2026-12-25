@@ -194,6 +194,8 @@ export const savePendingSlide = (
       status &&
       status >= 400 &&
       status < 500 &&
+      // The session ended, not the edit: it is sent again after sign-in.
+      status !== 401 &&
       status !== 408 &&
       status !== 429
     ) {

@@ -168,9 +168,10 @@ export const useAPIFetch = async <ResT = any, ErrorT = any>(
     const status = response?.status || response?.statusCode;
 
     if (status === 401 && !(path as string).includes("/auth")) {
-      authStore.signOut();
+      authStore.signOut({ unexpected: true });
       toast.add({
         title: "Your session has expired",
+        description: "Sign in again to carry on. Unsaved slides are kept on this device.",
         color: "red",
         icon: "i-bx-error",
       });

@@ -169,6 +169,21 @@ describe("slide resync", () => {
     expect(mocks.records).toEqual([])
   })
 
+  it("sends an edit again after the session it failed on has ended", async () => {
+    mocks.records = [pendingRecord(queuedSlide())]
+    mocks.apiFetch
+      .mockResolvedValueOnce({ error: { value: { statusCode: 401 } } })
+      .mockResolvedValue({ data: { value: queuedSlide({ rev: 2 }) }, error: { value: null } })
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const { flushPendingSlides } = await import("~/composables/useSlideResync")
+
+    await flushPendingSlides()
+    expect(mocks.records).toHaveLength(1)
+    await flushPendingSlides()
+    expect(mocks.apiFetch).toHaveBeenCalledTimes(2)
+    expect(mocks.records).toEqual([])
+  })
+
   it("opens a conflict on the first 409 and writes the server copy for an unloaded slide", async () => {
     const mine = queuedSlide({
       _id: "unloaded-slide",

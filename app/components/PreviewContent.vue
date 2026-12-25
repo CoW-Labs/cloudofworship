@@ -3578,6 +3578,9 @@ const retrieveSlidesOnline = async (scheduleId: string) => {
       }).catch((error) =>
         console.warn("Unable to verify IndexedDB schedule snapshot:", error)
       )
+      // Slides kept from an earlier session only appear here once the schedule
+      // has loaded, which can be after the socket connect that also sends them.
+      void uploadOfflineSlides()
       appStore.setLastSynced(new Date().toISOString())
     } else {
       console.warn("Unable to refresh schedule slides:", error.value)
@@ -3699,7 +3702,7 @@ const loadSelectedScheduleSlides = async (schedule: Schedule | null) => {
   if (!schedule.updatedAt) {
     isLoadingSlides.value = false
     void loadCachedPairs(scheduleId)
-    await createSchedule(schedule)
+    if (await createSchedule(schedule)) void uploadOfflineSlides()
     return
   }
 

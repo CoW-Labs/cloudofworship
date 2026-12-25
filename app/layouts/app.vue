@@ -149,6 +149,7 @@ const { isGuest, record: guestRecord } = useGuestMode()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const nuxtApp = useNuxtApp()
+const { restoreUnsavedWork } = useUnsavedWork()
 const resumeGuestWork = () => {
   if (!guestRecord.value || !authStore.user?.churchId) return
   void nuxtApp.runWithContext(() => useGuestMigration().resumeIfNeeded())
@@ -902,6 +903,8 @@ const downloadEssentialResources = async () => {
   // Only what the workspace needs to render. Everything else runs in the
   // background after the loading screen is dismissed.
   setLoadingTask("startup", "Refreshing account, church, and schedules.", 5)
+
+  await restoreUnsavedWork()
 
   if (apiSync.value) {
     // fetchChurch() and retrieveSchedules() read churchId out of the store

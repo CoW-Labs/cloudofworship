@@ -28,6 +28,7 @@ import posthog from "posthog-js"
 import { preserveDeviceNdiSetting } from "~/utils/ndiSettings"
 import { preserveDevicePerformanceSettings } from "~/utils/performanceSettings"
 import useAppVersion from "~/composables/useAppVersion"
+import { setAsideUnsavedWork, type UnsavedWorkOwner } from "~/composables/useUnsavedWork"
 import {
   cancelAllPendingSlideShadowPuts,
   flushSlideShadowWrites,
@@ -1047,16 +1048,21 @@ export const useAppStore = defineStore("app", {
     // setActiveLiveWindows(windows: any[]) {
     //   this.activeLiveWindows = JSON.stringify(windows)
     // },
-    signOut() {
+    signOut({ unexpected, keepFor }: { unexpected?: boolean; keepFor?: UnsavedWorkOwner } = {}) {
       // Church data leaves with the account. Untransferred guest drafts belong
       // to the device and can still be opened in guest mode.
       const drafts = this.currentState.schedules.filter(isGuestSchedule)
       const draftIds = new Set(drafts.map(({ _id }) => _id))
-      if (draftIds.size) void flushSlideShadowWrites()
+      if (draftIds.size || unexpected) void flushSlideShadowWrites()
       else cancelAllPendingSlideShadowPuts()
-      enqueueSlideShadowWrite("sign out", (repository) =>
-        repository.clearAllSlides(draftIds)
-      )
+      enqueueSlideShadowWrite("sign out", async (repository) => {
+        // Several requests, or the live window, can report the same expired
+        // session. Only the first still knows the church, so only it may clear.
+        if (unexpected && !keepFor) return
+        // If this throws, the slides stay where they are rather than being lost.
+        if (keepFor) await setAsideUnsavedWork(keepFor)
+        await repository.clearAllSlides(draftIds)
+      })
       this.setSchedules(drafts)
       this.setActiveSchedule(drafts[0] ?? null)
       this.setActiveSlides([])

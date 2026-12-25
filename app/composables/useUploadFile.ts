@@ -162,9 +162,10 @@ const xhrPostForm = (
         return resolve(xhr.response as UploadFileResult)
       }
       if (xhr.status === 401) {
-        authStore.signOut()
+        authStore.signOut({ unexpected: true })
         useToast().add({
           title: "Your session has expired",
+          description: "Sign in again to carry on. Unsaved slides are kept on this device.",
           color: "red",
           icon: "i-bx-error",
         })
@@ -467,7 +468,7 @@ const useUploadFile = async (
       icon: "i-bx-error",
       color: "red",
     })
-    authStore.signOut()
+    authStore.signOut({ unexpected: true })
     throw new Error("No church ID available for file upload")
   }
 
