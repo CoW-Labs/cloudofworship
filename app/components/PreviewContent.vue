@@ -80,6 +80,7 @@
         @dragover="onMediaDragOver"
         @dragleave="onMediaDragLeave"
         @drop="onMediaDrop"
+        @dragover.capture="onSlideDragAutoScroll"
       >
         <EmptyState
           v-if="isDraggingMediaFile"
@@ -115,9 +116,16 @@
             />
           </li>
         </ol>
-        <div v-else-if="slides?.length > 0" class="virtual-slides-grid">
+        <div
+          v-else-if="slides?.length > 0"
+          class="virtual-slides-grid min-h-full"
+          @dragenter="onSlideReorderDragEnter"
+          @dragover="onSlideReorderDragOver"
+          @dragleave="onSlideReorderDragLeave"
+          @drop="onSlideReorderDrop"
+        >
           <div :style="{ height: `${virtualTopSpacer}px` }" />
-          <div ref="slidesGrid" class="grid slides-grid gap-3">
+          <div ref="slidesGrid" class="grid slides-grid gap-3 relative">
             <!-- A slide pair is one card, keyed by its first member and
                  showing the member this window is editing. Its later members
                  are left out of `gridSlides`. -->
@@ -162,6 +170,13 @@
               @save-slide="saveSlide(gridCardSlide(slide))"
               @save-as-template="openSaveTemplateModal(gridCardSlide(slide))"
               @bulk-selected="addToSelectedSlides(slide?.id, $event)"
+            />
+            <!-- Where the dragged slide will land. Out of the grid's flow, and
+                 last, so it never takes a cell or the card measurement. -->
+            <div
+              v-if="slideInsertionLine"
+              class="absolute top-0 left-0 z-20 w-[3px] rounded-full bg-primary-500 pointer-events-none"
+              :style="slideInsertionLine"
             />
           </div>
           <div :style="{ height: `${virtualBottomSpacer}px` }" />
@@ -359,6 +374,8 @@ import {
 } from "~/utils/slidePairs"
 import {
   dropFromLivePair,
+  SLIDE_DRAG_TYPE,
+  draggingSlideId,
   editingMemberOf,
   holdMemberOffScreen,
   releaseMemberOffScreen,
@@ -1602,6 +1619,153 @@ const virtualBottomSpacer = computed(() => {
   )
 })
 
+// ── Drag a card to move it in the schedule ──────────────────────────────────
+// Positions come from the grid's measured rows and columns, not from the cards,
+// so the gaps between cards and the space after the last one work too, and a
+// drag reads one rect however long the schedule is. The order changes once, on
+// drop.
+const slideInsertion = ref<{ at: number; row: number; column: number } | null>(
+  null
+)
+
+const slideInsertionLine = computed(() => {
+  const insertion = slideInsertion.value
+  const gridEl = slidesGrid.value
+  if (!insertion || !gridEl) return null
+  const columnWidth =
+    (gridEl.clientWidth + slideGridGap) / slideGridColumns.value
+  const x = insertion.column * columnWidth - slideGridGap / 2 - 1.5
+  const y =
+    (insertion.row - virtualStartRow.value) * slideCardRowHeight.value
+  return {
+    height: `${slideCardRowHeight.value - slideGridGap}px`,
+    transform: `translate(${x}px, ${y}px)`,
+  }
+})
+
+const isGridSlideDrag = (event: DragEvent) =>
+  !!draggingSlideId.value &&
+  Array.from(event.dataTransfer?.types || []).includes(SLIDE_DRAG_TYPE)
+
+const gridIndexOf = (slideId: string) => {
+  const members = appStore.pairForSlide(slideId)?.slideIds ?? [slideId]
+  return gridSlides.value.findIndex((slide) => members.includes(slide.id))
+}
+
+// The card index the slide would go in front of, or null where letting go
+// would leave the order as it is.
+const slideInsertionAt = (event: DragEvent, sourceId: string) => {
+  const gridEl = slidesGrid.value
+  const count = gridSlides.value.length
+  const from = gridIndexOf(sourceId)
+  if (!gridEl || from < 0) return null
+  const box = gridEl.getBoundingClientRect()
+  const columns = slideGridColumns.value
+  const cellX =
+    (event.clientX - box.left + slideGridGap / 2) /
+    ((box.width + slideGridGap) / columns)
+  const cellY =
+    (event.clientY - box.top + slideGridGap / 2) / slideCardRowHeight.value
+  const column = Math.min(columns - 1, Math.max(0, Math.floor(cellX)))
+  const row = Math.max(0, virtualStartRow.value + Math.floor(cellY))
+  const pointed = row * columns + column
+  // Past the last card means the end of the schedule.
+  const index = Math.min(count - 1, pointed)
+  const after = pointed > index || cellX - column >= 0.5
+  const at = index + (after ? 1 : 0)
+  if (at === from || at === from + 1) return null
+  return {
+    at,
+    row: Math.floor(index / columns),
+    column: (index % columns) + (after ? 1 : 0),
+  }
+}
+
+// Crossing onto a new card refuses the drop until the next dragover unless its
+// dragenter is taken too.
+const onSlideReorderDragEnter = (event: DragEvent) => {
+  if (!isGridSlideDrag(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+}
+
+const onSlideReorderDragOver = (event: DragEvent) => {
+  if (!isGridSlideDrag(event)) return
+  // A camera card that would pair with the slide has already taken the event.
+  const next = event.defaultPrevented
+    ? null
+    : slideInsertionAt(event, draggingSlideId.value!)
+  const shown = slideInsertion.value
+  if (
+    next?.at !== shown?.at ||
+    next?.row !== shown?.row ||
+    next?.column !== shown?.column
+  ) {
+    slideInsertion.value = next
+  }
+  if (event.defaultPrevented) return
+  // Taken even where nothing would move. The browser goes by the last dragover,
+  // so refusing over the slide's own place would lose a quick flick away from it.
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+}
+
+const onSlideReorderDragLeave = (event: DragEvent) => {
+  const next = event.relatedTarget as Node | null
+  if (next && (event.currentTarget as HTMLElement).contains(next)) return
+  slideInsertion.value = null
+}
+
+const onSlideReorderDrop = (event: DragEvent) => {
+  slideInsertion.value = null
+  if (event.defaultPrevented || !isGridSlideDrag(event)) return
+  event.preventDefault()
+  const sourceId = draggingSlideId.value!
+  draggingSlideId.value = null
+  const target = slideInsertionAt(event, sourceId)
+  if (target) moveGridCard(sourceId, target.at)
+}
+
+// Holding a slide near the top or bottom of the grid scrolls it, to reach
+// slides out of view. dragover keeps firing while the pointer is still.
+const slideDragScrollEdge = 40
+const onSlideDragAutoScroll = (event: DragEvent) => {
+  const scrollEl = slidesScroll.value
+  if (!scrollEl || !isGridSlideDrag(event)) return
+  const box = scrollEl.getBoundingClientRect()
+  const step =
+    event.clientY < box.top + slideDragScrollEdge
+      ? -12
+      : event.clientY > box.bottom - slideDragScrollEdge
+        ? 12
+        : 0
+  // The grid scrolls smoothly, which would restart its easing on every step.
+  if (step) scrollEl.scrollBy({ top: step, behavior: "instant" })
+}
+
+// Scrolling far enough takes the dragged card out of the page, and then its
+// dragend never fires. No pointer moves are sent during a drag, so the first
+// one after it means the drag is over.
+const endSlideDrag = () => {
+  draggingSlideId.value = null
+}
+watch(draggingSlideId, (slideId) => {
+  window.removeEventListener("pointermove", endSlideDrag)
+  if (slideId) {
+    // Not in the same task as dragstart, which a last pointermove can follow.
+    setTimeout(() => {
+      if (draggingSlideId.value === slideId)
+        window.addEventListener("pointermove", endSlideDrag)
+    }, 100)
+  } else {
+    slideInsertion.value = null
+  }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener("pointermove", endSlideDrag)
+  draggingSlideId.value = null
+})
+
 const scrollToSlide = (slideId?: string) => {
   const scrollEl = slidesScroll.value
   if (!scrollEl || !slideId) return
@@ -2576,27 +2740,34 @@ const recordScheduleMoves = (before: string[], after: string[], scheduleId: stri
   })
 }
 
-const movePreparationSlide = (index: number, direction: -1 | 1) => {
+// Moves a card in front of the card at `at` (the end of the schedule when there
+// is none). A pair's slides move together.
+const moveGridCard = (slideId: string, at: number) => {
   const scheduleId = currentState.value.activeSchedule?._id
-  const card = gridSlides.value[index]
-  const target = gridSlides.value[index + direction]
-  if (!scheduleId || !card || !target) return
+  if (!scheduleId) return
   const before = slides.value.map((slide) => slide.id)
-  const moving = appStore.pairForSlide(card.id)?.slideIds ?? [card.id]
+  const moving = appStore.pairForSlide(slideId)?.slideIds ?? [slideId]
+  const target = gridSlides.value[at]
+  if (target && moving.includes(target.id)) return
   const rest = before.filter((id) => !moving.includes(id))
-  let insertion = rest.indexOf(target.id)
-  if (direction === 1) {
-    const targetMembers = appStore.pairForSlide(target.id)?.slideIds ?? [target.id]
-    do {
-      insertion += 1
-    } while (targetMembers.includes(rest[insertion]!))
-  }
+  const insertion = target ? rest.indexOf(target.id) : rest.length
   const after = [
     ...rest.slice(0, insertion),
     ...before.filter((id) => moving.includes(id)),
     ...rest.slice(insertion),
   ]
-  if (applyScheduleOrder(after, scheduleId)) recordScheduleMoves(before, after, scheduleId)
+  if (!applyScheduleOrder(after, scheduleId)) return
+  recordScheduleMoves(before, after, scheduleId)
+  usePosthogCapture("SLIDES_REORDERED", {
+    slideCount: after.length,
+    source: "preview_grid",
+  })
+}
+
+const movePreparationSlide = (index: number, direction: -1 | 1) => {
+  const card = gridSlides.value[index]
+  if (!card || !gridSlides.value[index + direction]) return
+  moveGridCard(card.id, direction === 1 ? index + 2 : index - 1)
 }
 
 emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], setlists = [], edits = [], restyles = [], moves = [], done }: PillarAddSlidesRequest) => {

@@ -293,7 +293,7 @@
             :key="displayedSlide?._id"
             :content-visible="true"
             :slide="displayedSlide"
-            :show-template-boxes="showTemplateCanvas"
+            :flow-text="fitText"
             class="slide-text relative z-10"
             :class="[
               embedded

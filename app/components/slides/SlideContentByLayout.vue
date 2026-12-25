@@ -41,24 +41,26 @@
       :key="contentKey(0)"
       class="content"
       :class="[
+        slotClass(0),
         inheritedFontClass,
         verseTransitionClass,
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
-      :style="verseTransitionStyleVar"
-      v-html="slotHtml(0)"
+      :style="slotStyle(0)"
+      v-html="slotHtml(0, flowBox(0)?.linesBackground)"
     ></div>
     <div
       v-if="contentVisible"
       :key="contentKey(1)"
       class="content"
       :class="[
+        slotClass(1),
         inheritedFontClass,
         verseTransitionClass,
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
-      :style="verseTransitionStyleVar"
-      v-html="slotHtml(1)"
+      :style="slotStyle(1)"
+      v-html="slotHtml(1, flowBox(1)?.linesBackground)"
     ></div>
   </div>
 
@@ -73,12 +75,13 @@
       :key="contentKey(1)"
       class="content"
       :class="[
+        slotClass(1),
         inheritedFontClass,
         verseTransitionClass,
         { 'balanced-wrap': !usesTipTapTextStyles },
       ]"
-      :style="[verseTransitionStyleVar, autoFitStyle]"
-      v-html="slotHtml(1)"
+      :style="slotStyle(1, true)"
+      v-html="slotHtml(1, flowBox(1)?.linesBackground)"
     ></div>
   </div>
 
@@ -91,17 +94,17 @@
       v-if="contentVisible"
       :key="contentKey(0)"
       class="content"
-      :class="[verseTransitionClass]"
-      :style="verseTransitionStyleVar"
-      v-html="slotHtml(0)"
+      :class="[slotClass(0), verseTransitionClass]"
+      :style="slotStyle(0)"
+      v-html="slotHtml(0, flowBox(0)?.linesBackground)"
     ></div>
     <div
       v-if="contentVisible"
       :key="contentKey(1)"
       class="content"
-      :class="[verseTransitionClass]"
-      :style="verseTransitionStyleVar"
-      v-html="slotHtml(1)"
+      :class="[slotClass(1), verseTransitionClass]"
+      :style="slotStyle(1)"
+      v-html="slotHtml(1, flowBox(1)?.linesBackground)"
     ></div>
   </div>
 
@@ -133,9 +136,9 @@
         v-if="contentVisible"
         :key="contentKey(1)"
         class="content bible-label"
-        :class="[verseTransitionClass, bibleThemeClasses.label]"
-        :style="verseTransitionStyleVar"
-        v-html="slotHtml(1)"
+        :class="[slotClass(1), verseTransitionClass, bibleThemeClasses.label]"
+        :style="slotStyle(1)"
+        v-html="slotHtml(1, flowBox(1)?.linesBackground)"
       ></div>
       <div
         v-if="contentVisible"
@@ -143,12 +146,13 @@
         ref="autoFitEl"
         class="content bible-content flex-1"
         :class="[
+          slotClass(0),
           useURLFriendlyString(slide?.slideStyle?.font || 'Inter'),
           verseTransitionClass,
           bibleThemeClasses.content,
         ]"
-        :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="slotHtml(0)"
+        :style="slotStyle(0, true)"
+        v-html="slotHtml(0, flowBox(0)?.linesBackground)"
       ></div>
     </template>
 
@@ -158,9 +162,9 @@
         v-if="contentVisible"
         :key="contentKey(1)"
         class="content bible-label writing-mode-vertical rotate-180"
-        :class="[verseTransitionClass, bibleThemeClasses.label]"
-        :style="verseTransitionStyleVar"
-        v-html="slotHtml(1)"
+        :class="[slotClass(1), verseTransitionClass, bibleThemeClasses.label]"
+        :style="slotStyle(1)"
+        v-html="slotHtml(1, flowBox(1)?.linesBackground)"
       ></div>
       <div
         v-if="contentVisible"
@@ -168,12 +172,13 @@
         ref="autoFitEl"
         class="content bible-content flex-1"
         :class="[
+          slotClass(0),
           useURLFriendlyString(slide?.slideStyle?.font || 'Inter'),
           verseTransitionClass,
           bibleThemeClasses.content,
         ]"
-        :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="slotHtml(0)"
+        :style="slotStyle(0, true)"
+        v-html="slotHtml(0, flowBox(0)?.linesBackground)"
       ></div>
     </template>
 
@@ -183,9 +188,9 @@
         v-if="contentVisible"
         :key="contentKey(1)"
         class="content bible-label writing-mode-vertical"
-        :class="[verseTransitionClass, bibleThemeClasses.label]"
-        :style="verseTransitionStyleVar"
-        v-html="slotHtml(1)"
+        :class="[slotClass(1), verseTransitionClass, bibleThemeClasses.label]"
+        :style="slotStyle(1)"
+        v-html="slotHtml(1, flowBox(1)?.linesBackground)"
       ></div>
       <div
         v-if="contentVisible"
@@ -193,12 +198,13 @@
         ref="autoFitEl"
         class="content bible-content flex-1"
         :class="[
+          slotClass(0),
           useURLFriendlyString(slide?.slideStyle?.font || 'Inter'),
           verseTransitionClass,
           bibleThemeClasses.content,
         ]"
-        :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="slotHtml(0)"
+        :style="slotStyle(0, true)"
+        v-html="slotHtml(0, flowBox(0)?.linesBackground)"
       ></div>
     </template>
 
@@ -216,20 +222,21 @@
         ref="autoFitEl"
         class="content bible-content"
         :class="[
+          slotClass(0),
           useURLFriendlyString(slide?.slideStyle?.font || 'Inter'),
           verseTransitionClass,
           bibleThemeClasses.content,
         ]"
-        :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="slotHtml(0)"
+        :style="slotStyle(0, true)"
+        v-html="slotHtml(0, flowBox(0)?.linesBackground)"
       ></div>
       <div
         v-if="contentVisible"
         :key="contentKey(1)"
         class="content bible-label"
-        :class="[verseTransitionClass, bibleThemeClasses.label]"
-        :style="verseTransitionStyleVar"
-        v-html="slotHtml(1)"
+        :class="[slotClass(1), verseTransitionClass, bibleThemeClasses.label]"
+        :style="slotStyle(1)"
+        v-html="slotHtml(1, flowBox(1)?.linesBackground)"
       ></div>
     </template>
 
@@ -241,20 +248,21 @@
         ref="autoFitEl"
         class="content bible-content"
         :class="[
+          slotClass(0),
           useURLFriendlyString(slide?.slideStyle?.font || 'Inter'),
           verseTransitionClass,
           bibleThemeClasses.content,
         ]"
-        :style="[verseTransitionStyleVar, autoFitStyle]"
-        v-html="slotHtml(0)"
+        :style="slotStyle(0, true)"
+        v-html="slotHtml(0, flowBox(0)?.linesBackground)"
       ></div>
       <div
         v-if="contentVisible"
         :key="contentKey(1)"
         class="content bible-label"
-        :class="[verseTransitionClass, bibleThemeClasses.label]"
-        :style="verseTransitionStyleVar"
-        v-html="slotHtml(1)"
+        :class="[slotClass(1), verseTransitionClass, bibleThemeClasses.label]"
+        :style="slotStyle(1)"
+        v-html="slotHtml(1, flowBox(1)?.linesBackground)"
       ></div>
     </template>
   </div>
@@ -270,12 +278,15 @@
     <div
       v-if="hasCountdownTitle"
       class="content jost countdown-title"
-      v-html="slotHtml(1)"
+      :class="slotClass(1)"
+      :style="slotStyle(1)"
+      v-html="slotHtml(1, flowBox(1)?.linesBackground)"
     ></div>
     <div
       class="content countdown-time"
-      :class="[useURLFriendlyString(slide?.slideStyle?.font || 'Inter')]"
-      v-html="slotHtml(2)"
+      :class="[slotClass(2), useURLFriendlyString(slide?.slideStyle?.font || 'Inter')]"
+      :style="slotStyle(2)"
+      v-html="slotHtml(2, flowBox(2)?.linesBackground)"
     ></div>
   </div>
 
@@ -290,12 +301,15 @@
     <div
       v-if="contentVisible && clockLabelHtml"
       class="content jost time-label"
+      :class="slotClass(1)"
+      :style="slotStyle(1)"
       v-html="clockLabelHtml"
     ></div>
     <div
       v-if="contentVisible"
       class="content leading-none opacity-95 time-clock"
-      :class="[useURLFriendlyString(slide?.slideStyle?.font || 'Inter')]"
+      :class="[slotClass(2), useURLFriendlyString(slide?.slideStyle?.font || 'Inter')]"
+      :style="slotStyle(2)"
     >
       {{ formattedTime }}
     </div>
@@ -318,7 +332,7 @@ import {
 } from "~/utils/songTranslation"
 import type { Countdown, Slide, TextAnnotation, TextBox, TimeSlideData } from "~/types"
 import { timeSlideLabelHtml } from "~/utils/slideContentHtml"
-import { boxFrameStyle, boxStyleClasses, htmlToText, lyricsSlot, textBoxesOf } from "~/utils/textBoxes"
+import { boxFrameStyle, boxStyleClasses, boxTextStyle, flowBoxFor, htmlToText, lyricsSlot, textBoxesOf } from "~/utils/textBoxes"
 import { newAnnotations, withAnnotations, type AnnotationSweep } from "~/utils/annotations"
 import { withVerseNumbers } from "~/utils/verseNumbers"
 import useTheme, { type BibleTheme } from "~/composables/useTheme"
@@ -332,7 +346,11 @@ const props = defineProps<{
   slide: Slide
   padding: { top: number; right: number; bottom: number; left: number }
   contentVisible: boolean
-  showTemplateBoxes?: boolean
+  /**
+   * The words sit in a strip too short for a slide's own arrangement (a pair's
+   * caption or lower third), so they flow to fit it and keep each box's look.
+   */
+  flowText?: boolean
 }>()
 
 const { currentState } = storeToRefs(useAppStore())
@@ -370,11 +388,7 @@ const fullTextLayoutStyle = computed(() => {
 // ── Free-form text boxes ────────────────────────────────────────────────────
 // Placed by fractions of the slide, so one layout fits every screen. Only the
 // slide's saved boxes count: a slide without any renders through its layout.
-// Pair text normally flows to fit its region. Projection can keep the
-// original boxes when it gives a designed template its own widescreen canvas.
-const boxes = computed(() =>
-  props.slide?.livePair && !props.showTemplateBoxes ? null : textBoxesOf(props.slide)
-)
+const boxes = computed(() => (props.flowText ? null : textBoxesOf(props.slide)))
 const fitSlot = computed(() => lyricsSlot(props.slide))
 
 // The container sets the base size the way the flow layouts do, so a box's own
@@ -406,6 +420,27 @@ const autoFitStyleFor = (box: TextBox) => {
   return {
     fontSize: `${(parseFloat(fitted) * (box.fontSizePercent || 100)) / 100}%`,
   }
+}
+
+// In a flowed strip each slot keeps the look of its box. Undefined everywhere
+// else, so a slide without boxes is drawn exactly as its layout says.
+const flowBox = (slot: number) =>
+  props.flowText ? flowBoxFor(props.slide, slot) : undefined
+const slotClass = (slot: number) => {
+  const box = flowBox(slot)
+  return box ? boxStyleClasses(box) : ""
+}
+const slotStyle = (slot: number, fitted = false) => {
+  const box = flowBox(slot)
+  return [
+    verseTransitionStyleVar.value,
+    box ? boxTextStyle(box) : {},
+    // A block hugs its words in the strip, so an alignment needs the full row.
+    box?.alignment && props.slide?.layout !== slideLayoutTypes.two_column
+      ? { width: "100%" }
+      : {},
+    fitted ? (box ? autoFitStyleFor(box) : autoFitStyle.value) : {},
+  ]
 }
 
 const boxThemeClass = (box: TextBox) => {

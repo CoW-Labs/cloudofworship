@@ -932,6 +932,10 @@ const liveOutputSlides = computed({
         undo: () => reorderSchedule(before),
         redo: () => reorderSchedule(after),
       })
+      usePosthogCapture("SLIDES_REORDERED", {
+        slideCount: after.length,
+        source: "schedule_list",
+      })
     }
   },
 })

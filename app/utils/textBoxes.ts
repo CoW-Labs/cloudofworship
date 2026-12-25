@@ -185,13 +185,8 @@ export const snapTo = (value: number, targets: number[], threshold = 0.012) => {
   return best
 }
 
-/** Where a box sits on the slide, shared by every renderer so they agree. */
-export const boxFrameStyle = (box: TextBox) => ({
-  left: `${box.x * 100}%`,
-  top: `${box.y * 100}%`,
-  width: `${box.w * 100}%`,
-  height: `${box.h * 100}%`,
-  zIndex: box.z ?? 1,
+/** How a box's words look, apart from where the box sits. */
+export const boxTextStyle = (box: TextBox) => ({
   ...(box.alignment ? { textAlign: box.alignment } : {}),
   ...(box.color ? { color: box.color } : {}),
   ...(box.fontSizePercent && box.fontSizePercent !== 100
@@ -204,6 +199,32 @@ export const boxFrameStyle = (box: TextBox) => ({
     : {}),
   ...(box.font ? { "--box-font": `"${box.font.replace(/["\\]/g, "")}", sans-serif` } : {}),
 })
+
+/** Where a box sits on the slide, shared by every renderer so they agree. */
+export const boxFrameStyle = (box: TextBox) => ({
+  left: `${box.x * 100}%`,
+  top: `${box.y * 100}%`,
+  width: `${box.w * 100}%`,
+  height: `${box.h * 100}%`,
+  zIndex: box.z ?? 1,
+  ...boxTextStyle(box),
+})
+
+/**
+ * The box behind a content slot, for a strip too short to place boxes in (a
+ * pair's caption and lower third). The words flow to fit there and keep only
+ * the box's look; boxes the user added have no slot, so they are left out.
+ * A template's colours belong to its own artwork, which a strip does not show.
+ */
+export const flowBoxFor = (
+  slide: Slide | null | undefined,
+  slot: number
+): TextBox | undefined => {
+  const box = textBoxesOf(slide)?.find((candidate) => candidate.source === slot)
+  if (!box || !slide?.slideStyle?.designedBackground) return box
+  const { color: _color, ...rest } = box
+  return rest
+}
 
 /**
  * The classes that carry a box's own text styles (see `.box-*` in main.css).

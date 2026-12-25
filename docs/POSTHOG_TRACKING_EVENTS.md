@@ -97,7 +97,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_PRESENTED_LIVE` | `slideType`, `slideLayout`, `slideId` | Slide broadcasted to live output | ✅ Added |
 | `SLIDES_OUTPUT_OPENED` | `platform` (`web` or `desktop`) | Go Live opened the slides-only display on its assigned screen | ✅ Added |
 | `MEDIA_SEEKED` | `method` (`track`), `live` | The seek track in a media slide's toolbar was moved; one event per drag, after it settles | ✅ Added |
-| `SLIDES_REORDERED` | `slideCount` | User reorders slides in live output | ✅ Added |
+| `SLIDES_REORDERED` | `slideCount`, `source` (`schedule_list` or `preview_grid`) | A slide was moved in the schedule list or the preview grid, by dragging or with the move buttons; one event per move that changed the order | ✅ Added |
 | `LIVE_SESSION_STARTED` | `scheduleId`, `slideCount` | First slide goes live in a session | ⚠️ Missing |
 | `LIVE_SESSION_ENDED` | `scheduleId`, `sessionDuration`, `totalSlides` | Live window closed after session | ⚠️ Missing |
 | `LIVE_PRESENTATION_PAUSED` | `slideId` | Presentation paused (blank screen) | ⚠️ Missing |

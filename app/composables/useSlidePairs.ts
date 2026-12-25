@@ -48,6 +48,9 @@ export const holdMemberOffScreen = (pairId: string, slideId: string) => {
 export const releaseMemberOffScreen = (pairId: string) =>
   heldOffScreen.delete(pairId)
 
+/** Marks a drag as one of our slides, never a file from the computer. */
+export const SLIDE_DRAG_TYPE = "application/x-cow-slide"
+
 /** The slide being dragged, so every camera card can show it would take it. */
 export const draggingSlideId = ref<string | null>(null)
 

@@ -328,6 +328,7 @@
               :maxlength="MAX_MESSAGE_CHARS"
               class="pillar-input"
               aria-label="Message Pillar"
+              :enterkeyhint="coarsePointer ? 'enter' : 'send'"
               @focus="composerFocused = true"
               @blur="composerFocused = false"
               @paste="onPaste"
@@ -1214,6 +1215,9 @@ const sendMessage = async () => {
 }
 
 const onEnter = (event: KeyboardEvent) => {
+  // Phone keyboards have no Shift+Enter, so Enter is a new line there and only
+  // the send button sends.
+  if (coarsePointer.value) return
   if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
   event.preventDefault()
   sendMessage()
