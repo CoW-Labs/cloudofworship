@@ -170,8 +170,11 @@ export const toTransportSafeMediaSetting = async <T>(
   const safe = { ...(setting as any) }
   if (isSessionMediaUrl(safe.background)) {
     const key = safe.backgroundImageKey || safe.backgroundVideoKey
+    const db = useIndexedDB()
     safe.background = key
-      ? (await useIndexedDB().localMediaFiles.get(key))?.remoteUrl || ""
+      ? (await db.localMediaFiles.get(key))?.remoteUrl ||
+        (await db.mediaCloudSync.get(key))?.remoteUrl ||
+        ""
       : ""
   }
   return safe as T

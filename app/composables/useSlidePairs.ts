@@ -13,6 +13,7 @@ import { tabSessionId } from "~/composables/useRealtimeSlides"
 import { safeDBOperation } from "~/composables/useIndexedDB"
 import { getAPIErrorStatus } from "~/utils/apiErrors"
 import { appWideActions } from "~/utils/constants"
+import { toTransportSafeMediaSetting } from "~/utils/mediaTransport"
 import {
   drivenMemberId,
   isCameraSlide,
@@ -75,8 +76,13 @@ export const normalizePair = (pair: SlidePair | undefined): SlidePair | null => 
     : null
 }
 
-/** What goes over the wire: never the client-only `pending` flag. */
-const toPairBody = ({ pending: _pending, ...pair }: SlidePair) => pair
+/**
+ * What goes over the wire: never the client-only `pending` flag, and never a
+ * background link that only opens on this device. The cloud link goes instead,
+ * or an empty one when there is none yet; the key goes with it either way.
+ */
+export const toPairBody = ({ pending: _pending, ...pair }: SlidePair) =>
+  toTransportSafeMediaSetting(pair)
 
 // ── Going live ──────────────────────────────────────────────────────────────
 
@@ -219,6 +225,7 @@ let updateSequence = 0
 // last one put in, which the server only knows once that one is saved.
 const replaceQueues = new Map<string, Promise<unknown>>()
 let flushingPendingPairs: Promise<void> | null = null
+let pairSends: Promise<unknown> = Promise.resolve()
 
 /**
  * Slide pairs: REST through useAPIFetch, optimistic store writes, and the
@@ -243,12 +250,25 @@ export default function useSlidePairs() {
     socket.emit(event, { ...data, tabId: tabSessionId })
   }
 
+  // One at a time: the link lookup must not let an older copy of a pair reach
+  // teammates after a newer one, or after the pair was deleted.
+  const queuePairSend = (
+    event: string,
+    body: () => Record<string, unknown> | Promise<Record<string, unknown>>
+  ) => {
+    pairSends = pairSends
+      .then(async () => emitSocket(event, await body()))
+      .catch((error) => console.warn("Unable to send slide pair:", error))
+  }
   const sendSlidePairCreated = (pair: SlidePair) =>
-    emitSocket("create-slide-pair", { pair: toPairBody(pair) })
+    queuePairSend("create-slide-pair", async () => ({ pair: await toPairBody(pair) }))
   const sendSlidePairUpdated = (pair: SlidePair) =>
-    emitSocket("update-slide-pair", { pair: toPairBody(pair) })
+    queuePairSend("update-slide-pair", async () => ({ pair: await toPairBody(pair) }))
   const sendSlidePairDeleted = (pair: Pick<SlidePair, "id" | "slideIds">) =>
-    emitSocket("delete-slide-pair", { pairId: pair.id, slideIds: pair.slideIds })
+    queuePairSend("delete-slide-pair", () => ({
+      pairId: pair.id,
+      slideIds: pair.slideIds,
+    }))
 
   const errorMessage = (error: unknown) =>
     (error as any)?.data?.msg || (error as any)?.data?.message
@@ -314,10 +334,10 @@ export default function useSlidePairs() {
   const postPair = async (pair: SlidePair) => {
     const notUploaded = () =>
       pair.slideIds.some((id) => !appStore.activeSlidesById.get(id)?._id)
-    const post = () =>
+    const post = async () =>
       useAPIFetch(basePath(pair.scheduleId), {
         method: "POST",
-        body: toPairBody(pair),
+        body: await toPairBody(pair),
       })
     for (let attempt = 0; attempt < 4; attempt++) {
       if (notUploaded()) {
@@ -475,9 +495,10 @@ export default function useSlidePairs() {
 
     const seq = ++updateSequence
     latestUpdate.set(pairId, seq)
+    const body = await toTransportSafeMediaSetting(changes)
     const { data, error } = await useAPIFetch(`${basePath(next.scheduleId)}/${pairId}`, {
       method: "PUT",
-      body: changes,
+      body,
     })
     const isLatest = latestUpdate.get(pairId) === seq
     if (isLatest) latestUpdate.delete(pairId)
@@ -486,7 +507,20 @@ export default function useSlidePairs() {
       const saved = appStore.slidePairsById.get(pairId)
       if (saved) {
         const updatedAt = (data.value as SlidePair | null)?.updatedAt
-        if (updatedAt) appStore.upsertSlidePair({ ...saved, updatedAt })
+        // Keep the link that was saved, so what livestream viewers are sent
+        // from here opens for them too. This device goes on using its own copy,
+        // found by the key.
+        const savedLink =
+          body.background &&
+          body.background !== changes.background &&
+          saved.background === changes.background
+            ? { background: body.background }
+            : {}
+        appStore.upsertSlidePair({
+          ...saved,
+          ...savedLink,
+          ...(updatedAt ? { updatedAt } : {}),
+        })
         sendSlidePairUpdated(appStore.slidePairsById.get(pairId) || saved)
       }
       return next
