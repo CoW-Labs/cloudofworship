@@ -1,5 +1,6 @@
 import { useAuthStore } from "~/store/auth"
 import { hasPendingSelah, rememberSelah } from "~/composables/useOpenSelah"
+import { pendingGift, rememberGift } from "~/composables/useGiftClaim"
 import { useGuestMode, isPhoneDevice, type GuestSource } from "~/composables/useGuestMode"
 
 const guestSourceFromQuery = (from: unknown): GuestSource =>
@@ -49,6 +50,16 @@ export default defineNuxtRouteMiddleware((to, from) => {
     }
   }
 
+  // A gift link: held until they are signed in with a church, then opened again.
+  if (to.path.startsWith("/gift/")) {
+    if (!hasSession || authStore.user?.emailVerified === false || (authStore.user && !authStore.user.churchId)) {
+      rememberGift(to.params.code)
+    }
+    if (hasSession && authStore.user?.emailVerified === false) {
+      return navigateTo("/verify")
+    }
+  }
+
   // Guest mode: trying the operator without an account. Only "/" and the
   // public pages are open to a guest; anything that needs a church signs up.
   if (!hasSession && !isPublicPath && !isAuthPath && to.path !== "/verify") {
@@ -83,6 +94,12 @@ export default defineNuxtRouteMiddleware((to, from) => {
   if (token && to.path === "/" && hasPendingSelah() && authStore.user?.emailVerified !== false &&
       (!authStore.user || authStore.user.churchId)) {
     return navigateTo("/selah", { replace: true })
+  }
+
+  if (token && to.path === "/" && authStore.user?.emailVerified !== false &&
+      (!authStore.user || authStore.user.churchId)) {
+    const gift = pendingGift()
+    if (gift) return navigateTo(`/gift/${gift}`, { replace: true })
   }
 
   if (hasSession && isAuthPath) {

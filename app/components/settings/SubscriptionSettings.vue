@@ -362,6 +362,17 @@ const renewsByHand = computed(() =>
   needsManualRenewal(subscriptionData.value?.activeSubscription)
 )
 
+/** Who gifted this plan. The church has no card or renewal to manage on it. */
+const giftedBy = computed(() => {
+  const active = subscriptionData.value?.activeSubscription
+  return active?.provider === "gift" ? active.giftedBy || "a friend" : null
+})
+const GIFT_RENEW_DAYS = 30
+const giftEndsSoon = computed(() => {
+  const end = subscriptionData.value?.activeSubscription?.expiresAt
+  return !!end && new Date(end).getTime() - Date.now() < GIFT_RENEW_DAYS * 86_400_000
+})
+
 // A failed renewal drops the church to the free plan but keeps the
 // subscription linked, so this must not depend on subscriptionPlan.
 const isPastDue = computed(
@@ -392,6 +403,7 @@ const planStatus = computed(() => {
   if (isFreeTrial.value) return until ? `Free trial until ${until}` : "Free trial"
   if (!onPaidPlan.value) return "The basics, for a single steward"
   if (!until) return "Active"
+  if (giftedBy.value) return `Gifted by ${giftedBy.value}, until ${until}`
   if (active?.status === "canceled") return `Canceled. Yours until ${until}`
   return renewsByHand.value ? `Paid until ${until}` : `Renews on ${until}`
 })
@@ -401,7 +413,9 @@ const isRunning = computed(() =>
     subscriptionData.value?.activeSubscription?.status ?? ""
   )
 )
-const canCancel = computed(() => onPaidPlan.value && isRunning.value)
+const canCancel = computed(
+  () => onPaidPlan.value && isRunning.value && !giftedBy.value
+)
 const canUpdateCard = computed(
   () =>
     canCancel.value &&
@@ -415,6 +429,8 @@ const planActions = computed(() => {
     actions.push({ label: `Keep ${planName.value}`, run: handleUpgrade, lead: true })
   } else if (canCancel.value && renewsByHand.value) {
     actions.push({ label: "Renew", run: renewPlan, lead: true })
+  } else if (giftedBy.value && isRunning.value && giftEndsSoon.value) {
+    actions.push({ label: `Keep ${planName.value}`, run: renewPlan, lead: true })
   } else if (!onPaidPlan.value && !isPastDue.value) {
     actions.push({ label: "Upgrade to Teams", run: handleUpgrade, lead: true })
   }
@@ -432,6 +448,9 @@ const planActions = computed(() => {
 
 const planNote = computed(() =>
   [
+    giftedBy.value && isRunning.value
+      ? "It's already paid for, so there's nothing to renew or cancel."
+      : null,
     canCancel.value && renewsByHand.value && !isFreeTrial.value
       ? "This plan doesn't renew itself. Renew early and you keep the days you have left."
       : null,
@@ -489,6 +508,8 @@ const formatTransactionKind = (kind: BillingTransaction["kind"]) => {
       return "First payment"
     case "renewal":
       return "Renewal"
+    case "gift":
+      return "Gift"
     default:
       return "Payment"
   }

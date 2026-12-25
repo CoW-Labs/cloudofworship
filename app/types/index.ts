@@ -26,6 +26,10 @@ export interface SubscriptionActiveDetails {
   // mobile money (Bachs), which have no card on a provider subscription to
   // change. These don't renew themselves: the church pays again.
   canUpdatePaymentMethod?: boolean
+  // "gift" when somebody paid for this year from a gift link; giftedBy is the
+  // name they left.
+  provider?: BillingProvider | "gift" | "admin" | null
+  giftedBy?: string | null
   // Set while status is "past-due": Teams stays on until accessEndsAt, and the
   // payment can be retried until retryEndsAt.
   pastDue?: { accessEndsAt: string; retryEndsAt: string } | null
@@ -60,10 +64,11 @@ export interface SubscriptionDetails {
 export interface BillingTransaction {
   _id: string
   provider: BillingProvider
-  providerReference: string
+  providerReference: string | null
   status: "successful" | "failed" | "pending" | "reversed"
-  kind: "initial_payment" | "renewal" | "unknown"
-  amount: string
+  kind: "initial_payment" | "renewal" | "gift" | "unknown"
+  // Null for a gift: the church never sees what somebody paid for it.
+  amount: string | null
   currency: string
   reversedAmount: string | null
   occurredAt: string

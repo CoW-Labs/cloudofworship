@@ -330,6 +330,17 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
 | `SELAH_SIGNIN_PROMPTED` | `reason` (`no_credentials`, `expired`) | Someone reached the Selah site signed out, or with a rejected link, and was asked to sign in. A normal first visit, not a failure (selah repo) | ✅ Added |
 | `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
+| `GIFT_PAGE_VIEWED` | none | Someone opened the gift page (website) | ✅ Added |
+| `GIFT_PLAN_SELECTED` | `tier`, `currency` | A giver picked Teams or Teams Plus (website) | ✅ Added |
+| `GIFT_CHECKOUT_ATTEMPTED` | `tier`, `currency`, `hasNote`, `hasChurchEmail` | A giver pressed the pay button (website) | ✅ Added |
+| `GIFT_CHECKOUT_COMPLETED` | `tier`, `method` (`overlay`, `redirect`) | A gift was paid for and its link was shown. Once per gift, even after a refresh (website) | ✅ Added |
+| `GIFT_CHECKOUT_FAILED` | `tier`, `currency`, `error` (`closed`, `declined`, `expired`, or the API's code) | The payment did not go through (website) | ✅ Added |
+| `GIFT_LINK_SHARED` | `tier`, `method` (`copy`, `share_sheet`, `whatsapp`) | The giver copied or shared the link (website) | ✅ Added |
+| `GIFT_OPENED` | `tier` | Someone untied the gift on its link page (website) | ✅ Added |
+| `GIFT_CLAIM_PAGE_VIEWED` | `tier`, `outcome` (`starts`, `extends`, `upgrades`, `converts`), or `error` when it could not be claimed | A signed-in person reached the claim page | ✅ Added |
+| `GIFT_CLAIM_ATTEMPTED` | `tier`, `outcome` | A church admin pressed the claim button | ✅ Added |
+| `GIFT_CLAIM_COMPLETED` | `tier`, `outcome` | The gifted plan is on | ✅ Added |
+| `GIFT_CLAIM_FAILED` | `tier`, `outcome`, `error` | The claim was refused or failed | ✅ Added |
 | `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar, `whats-new` the What's new panel) | The Pillar assistant panel was opened | ✅ Added |
 
 ---
