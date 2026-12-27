@@ -5,10 +5,14 @@ import type {
 
 export const mediaCloudFailureReason = (
   error: unknown
-): MediaCloudSyncReason =>
-  /quota|storage limit|storage full/i.test(String(error))
-    ? "quota"
-    : "upload-error"
+): MediaCloudSyncReason => {
+  const message = String(error)
+  if (/quota|storage limit|storage full/i.test(message)) return "quota"
+  // The API's answer to a format it does not take. The same file gets the same
+  // answer every time, so it is not sent again in the background.
+  if (/invalid file type/i.test(message)) return "unsupported"
+  return "upload-error"
+}
 
 /**
  * How long to wait after the nth background re-upload in a row has failed.
@@ -118,6 +122,14 @@ export const unavailableMediaCopy = (
       title: "Cloud upload was turned off",
       description:
         "This file remained only on the device that added it. Enable cloud uploads and upload or replace the file.",
+    }
+  }
+
+  if (record?.reason === "unsupported") {
+    return {
+      title: "The cloud can't take this file type",
+      description:
+        "It only lives on the device that added it. Save it as a JPG, PNG or MP4 there, then add it again.",
     }
   }
 

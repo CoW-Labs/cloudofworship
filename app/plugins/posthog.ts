@@ -12,8 +12,9 @@ export default defineNuxtPlugin(nuxtApp => {
   const auth = useAuthStore();
   const appStore = useAppStore();
 
+  // Dev servers only. `tauri.localhost` is the Windows desktop app itself.
   if (
-    !/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(window.location.hostname)
+    !/^((?!tauri\.)(?:.+\.)?localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(window.location.hostname)
   ) {
     posthog.init("phc_sZj5IKRKRCd6Mv8GrthWQOlWu4ihmCFry3oQAIKrW9T", {
       api_host: "https://intel.cloudofworship.com",

@@ -213,6 +213,15 @@ const presetIndexFromKey = (key: string) => {
   return index >= 0 && index < defaultBackgroundImages.length ? index : null
 }
 
+/** Whether the hosted image can be shown right now, even if it can't be kept. */
+const canShowHostedImage = (url: string) =>
+  new Promise<boolean>((resolve) => {
+    const probe = new Image()
+    probe.onload = () => resolve(true)
+    probe.onerror = () => resolve(false)
+    probe.src = url
+  })
+
 let selectionGeneration = 0
 const cancelSelection = () => {
   selectionGeneration++
@@ -257,6 +266,14 @@ const selectImage = async (image: string) => {
     emit("select", { image: localUrl, key })
   } catch (error) {
     if (requestGeneration !== selectionGeneration) return
+    // A full disk or an older browser can't keep a copy, but can still show it.
+    const canShow = await canShowHostedImage(image)
+    if (requestGeneration !== selectionGeneration) return
+    if (canShow) {
+      console.warn("Preset image could not be kept on this device:", error)
+      emit("select", { image })
+      return
+    }
     console.error("Failed to prepare preset image:", error)
     toast.add({
       title: "Background is not available offline yet",

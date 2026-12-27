@@ -688,6 +688,7 @@ export type MediaCloudSyncReason =
   | "offline"
   | "quota"
   | "disabled"
+  | "unsupported"
   | "upload-error"
 
 /** Cloud history is kept separately from the physical-file record. */

@@ -685,7 +685,7 @@ export default function useSlideCreation() {
                 if (/quota|storage limit|storage full/i.test(String(err))) {
                   quotaExceeded = true
                 } else {
-                  failureReason = "upload-error"
+                  failureReason = mediaCloudFailureReason(err)
                   console.error("Image upload failed for", file.name, err)
                 }
                 return null
@@ -1015,7 +1015,7 @@ export default function useSlideCreation() {
                   failureReason = "quota"
                 } else {
                   cloudFailedPages++
-                  failureReason = "upload-error"
+                  failureReason = mediaCloudFailureReason(uploadErr)
                   console.error(`Cloud upload failed for page ${obj.page}:`, uploadErr)
                 }
               }

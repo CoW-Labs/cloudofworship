@@ -30,10 +30,17 @@ describe("PostHog initialization", () => {
     expect(beforeSend({ event: "$exception", properties: { $exception_type: "AbortError" } })).toBeNull()
   })
 
-  it.each(["localhost", "127.0.0.1", "[::1]"])("does not initialize on %s", async (hostname) => {
+  it.each(["localhost", "127.0.0.1", "[::1]", "after.localhost"])("does not initialize on %s", async (hostname) => {
     vi.stubGlobal("window", { location: { hostname, host: `${hostname}:3020` } })
     const plugin = (await import("~/plugins/posthog")).default as any
     plugin({ provide: vi.fn() })
     expect(posthog.init).not.toHaveBeenCalled()
+  })
+
+  it("still reports from the Windows desktop app, which runs on tauri.localhost", async () => {
+    vi.stubGlobal("window", { location: { hostname: "tauri.localhost", host: "tauri.localhost" } })
+    const plugin = (await import("~/plugins/posthog")).default as any
+    plugin({ provide: vi.fn() })
+    expect(posthog.init).toHaveBeenCalledOnce()
   })
 })
