@@ -108,6 +108,19 @@ The signature move is the **heavy/thin poster headline**: `display-poster` (800)
 - Buttons respond in 80ms (lift on hover, sink on press). Menus fade and drop 6px in 250ms. Prices swap with a 200ms blur.
 - Respect `prefers-reduced-motion`: show everything at rest, no transforms.
 
+## Video
+
+Our videos are small 3D worlds, cut with real people and the real app. The look was approved on 2026-12-25 with the phone videos built in Diffusion Studio.
+
+- **One 3D world per video.** Pick one idea and build everything from it: songs as flying hymn sheets, a toy church, stained glass, a giant cup of tea. Same craft each time, a different world each time. Soft lights, depth of field, glass and paper, no flat stock graphics.
+- **Mix it.** Cut between the 3D world, short clips of people who look like a church media team, and the app itself. Something changes on screen about every two seconds.
+- **The app is always the real app**, filmed and placed in the scene. Never redrawn.
+- **Don't advertise other products.** Say “a software like EasyWorship”, never the name alone, and never show another product's screens. Stay kind about it.
+- **Captions** are Geist. Bricolage Grotesque is for headings, and at most two emphasis phrases in a video.
+- **Reveals** blur into focus. Colour stays on `ink-950`, violet and lilac unless the world calls for its own light (daylight for the toy church, amber for the tea).
+- **Phone videos** are 9:16 and start with the hook, in voice and on screen. The logo lockup comes last.
+- **Sound:** a warm voice first, music very low under it, small effects on the cuts.
+
 ## Accessibility
 
 - Text must meet 4.5:1 (3:1 at 24px+). The token notes list each colour's safe grounds.

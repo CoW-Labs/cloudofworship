@@ -334,6 +334,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
 | `GIFT_PAGE_VIEWED` | none | Someone opened the gift page (website) | ✅ Added |
 | `GIFT_PLAN_SELECTED` | `tier`, `currency` | A giver picked Teams or Teams Plus (website) | ✅ Added |
+| `GIFT_BOX_TOGGLED` | `on` (`true` wrapped, `false` opened) | A giver opened the wrapped box to look, or wrapped it again by hand (website) | ✅ Added |
 | `GIFT_CHECKOUT_ATTEMPTED` | `tier`, `currency`, `hasNote`, `hasChurchEmail` | A giver pressed the pay button (website) | ✅ Added |
 | `GIFT_CHECKOUT_COMPLETED` | `tier`, `method` (`overlay`, `redirect`) | A gift was paid for and its link was shown. Once per gift, even after a refresh (website) | ✅ Added |
 | `GIFT_CHECKOUT_FAILED` | `tier`, `currency`, `error` (`closed`, `declined`, `expired`, or the API's code) | The payment did not go through (website) | ✅ Added |
