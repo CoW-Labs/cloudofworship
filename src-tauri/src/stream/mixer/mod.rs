@@ -40,6 +40,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use super::clock::StreamClock;
 use super::MixerSettings;
 
 #[cfg(target_os = "macos")]
@@ -67,13 +68,13 @@ const PRIME_FRAMES: usize = 2_400;
 /// A source that runs ahead of the clock is trimmed back to the primed amount
 /// past this, so latency can never grow without bound.
 const MAX_QUEUE_FRAMES: usize = 9_600;
+/// The same as time.
+const QUEUE_REACH: Duration = Duration::from_millis(200);
 /// How many ticks pass between level readings (80 ms).
 const LEVEL_EVERY_TICKS: u64 = 8;
 const SILENCE_DB: f32 = -90.0;
 const MAX_GAIN: f32 = 2.0;
 const MAX_DELAY_MS: i32 = 2_000;
-/// A stall up to this long is caught up on; a longer one restarts the clock.
-const MAX_CATCH_UP: Duration = Duration::from_secs(5);
 /// The encoder connects within a second; give up well after that.
 const ACCEPT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -176,6 +177,7 @@ impl Mixer {
     app: AppHandle,
     mic_device: Option<String>,
     settings: MixerSettings,
+    clock: Arc<StreamClock>,
   ) -> Result<Arc<Self>, String> {
     let listener = TcpListener::bind("127.0.0.1:0")
       .map_err(|e| format!("Could not set up the audio mixer ({e})."))?;
@@ -202,7 +204,7 @@ impl Mixer {
       let mixer = mixer.clone();
       if let Ok(handle) = std::thread::Builder::new()
         .name("cow-audio-mixer".into())
-        .spawn(move || run_mixer(mixer, app, listener))
+        .spawn(move || run_mixer(mixer, app, listener, &clock))
       {
         threads.push(handle);
       }
@@ -371,14 +373,15 @@ fn soft_limit(x: f32) -> f32 {
 fn write_slice(stream: &mut impl Write, bytes: &[u8], stop: &AtomicBool) -> std::io::Result<()> {
   use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
   let mut written = 0;
-  let started = Instant::now();
   while written < bytes.len() {
     match stream.write(&bytes[written..]) {
       Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
       Ok(n) => written += n,
       Err(e) if e.kind() == Interrupted => {}
       Err(e) if matches!(e.kind(), TimedOut | WouldBlock) => {
-        if stop.load(Ordering::Acquire) || started.elapsed() > MAX_CATCH_UP {
+        // However long it takes: giving up would leave the stream silent for
+        // good. If the encoder died, the write fails with another error.
+        if stop.load(Ordering::Acquire) {
           return Err(e);
         }
       }
@@ -388,7 +391,7 @@ fn write_slice(stream: &mut impl Write, bytes: &[u8], stop: &AtomicBool) -> std:
   Ok(())
 }
 
-fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
+fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener, clock: &StreamClock) {
   let _ = listener.set_nonblocking(true);
   let deadline = Instant::now() + ACCEPT_TIMEOUT;
   let mut stream: TcpStream = loop {
@@ -416,32 +419,33 @@ fn run_mixer(mixer: Arc<Mixer>, app: AppHandle, listener: TcpListener) {
   let mut out = vec![0f32; TICK_FRAMES * 2];
   let mut chunk = vec![0f32; TICK_FRAMES * 2];
   let mut bytes = Vec::with_capacity(TICK_FRAMES * 2 * 4);
-  let mut next = Instant::now();
+  let opened = clock.running();
+  let mut due = Duration::ZERO;
   let mut ticks: u64 = 0;
   let mut master_peak: f32 = 0.0;
   let mut warned_silent_app = false;
 
   while !mixer.stop.load(Ordering::Acquire) {
-    next += TICK;
-    let now = Instant::now();
-    if next > now {
-      std::thread::sleep(next - now);
-    } else if now - next > MAX_CATCH_UP {
-      // The computer slept or froze for seconds: there is nothing sensible to
-      // catch up on, so start the clock again from here.
-      log::warn!("audio mixer: the computer paused the mixer for {:?}", now - next);
-      next = now;
+    due += TICK;
+    let running = clock.running().saturating_sub(opened);
+    if due > running {
+      std::thread::sleep(due - running);
     }
-    // Shorter stalls are made up by running the next ticks back to back (the
-    // loop sleeps only while it is ahead). The encoder times audio by the
-    // samples it has received, and the video pacer already catches up this
-    // way, so skipping time here would leave the sound behind the picture for
-    // the rest of the stream.
+    // A stall is made up by running the next ticks back to back (the loop
+    // sleeps only while it is ahead). The encoder times audio by the samples it
+    // has received, and every video frame carries its time on the clock, so
+    // skipping time here would leave the sound ahead of the picture for the
+    // rest of the stream. The clock itself leaves out the time the computer
+    // slept, for both.
+    //
+    // What was recorded further back than the queues reach is gone. Its place
+    // is silence; what is queued belongs to the end of the stall.
+    let gone = running.saturating_sub(due) > QUEUE_REACH;
 
     out.iter_mut().for_each(|s| *s = 0.0);
     for index in 0..2 {
       let source = &mixer.sources[index];
-      let have = {
+      let have = !gone && {
         let mut queue = source.queue.lock().unwrap_or_else(|p| p.into_inner());
         let frames = queue.len() / 2;
         if !primed[index] && frames >= PRIME_FRAMES {

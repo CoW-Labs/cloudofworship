@@ -4,9 +4,9 @@
 //! another one.
 
 use std::ffi::c_void;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use core_foundation::base::TCFType;
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
@@ -37,6 +37,54 @@ pub(super) struct NativeCapture {
 
 pub(super) fn source_height(app: &AppHandle) -> Option<u32> {
   app.get_webview_window(LIVE_WINDOW_LABEL)?.outer_size().ok().map(|size| size.height)
+}
+
+/// The picture is always the chosen quality's own size (1920x1080 for 1080p),
+/// whatever shape the window is. A window that isn't 16:9 keeps its shape
+/// inside it, with black bars, rather than changing the size we send.
+pub(super) fn output_size(_app: &AppHandle, quality: StreamQuality) -> (u32, u32) {
+  (quality.width_for(16.0 / 9.0), quality.height)
+}
+
+/// Four different patterned pictures, so encoding them in turn is real work.
+pub(super) fn moving_pictures(width: u32, height: u32) -> Option<Vec<CVPixelBuffer>> {
+  let pool = new_encoder_pool(width, height).ok()?;
+  let mut pictures = Vec::new();
+  for shade in 0..4u8 {
+    let picture = allocate_frame(&pool).ok()??;
+    {
+      let mut planes = picture.lock_read_write().ok()?;
+      for (plane, rows) in [(0, height as usize), (1, height as usize / 2)] {
+        let stride = planes.bytes_per_row_of_plane(plane);
+        let base = planes.base_address_of_plane_mut(plane)?;
+        // The locked plane has rows * stride writable bytes.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(base, rows * stride) };
+        for (index, byte) in bytes.iter_mut().enumerate() {
+          *byte = ((index % stride) as u8).wrapping_mul(3).wrapping_add((index / stride) as u8 ^ (shade * 40));
+        }
+      }
+    }
+    pictures.push(picture);
+  }
+  Some(pictures)
+}
+
+/// Whether the hardware encoder is fast enough for `quality`, measured on a
+/// second of moving test pictures. `None` when this Mac has none for the size,
+/// or once `cancel` is set.
+pub(super) fn keeps_up(width: u32, height: u32, quality: StreamQuality, cancel: &Arc<AtomicBool>) -> Option<bool> {
+  let encoder = VtEncoder::new(width, height, quality).ok()?;
+  let pictures = moving_pictures(width, height)?;
+  let frames = quality.fps as u64;
+  let started = Instant::now();
+  for tick in 0..frames {
+    if cancel.load(Ordering::Acquire) {
+      return None;
+    }
+    encoder.encode(&pictures[tick as usize % pictures.len()], tick).ok()?;
+  }
+  encoder.finish();
+  Some(quality.is_sustained_by(frames, started.elapsed()))
 }
 
 pub(super) fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, String> {
@@ -82,11 +130,7 @@ pub(super) fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, 
     found.is_on_screen()
   );
 
-  // The picture is always the chosen quality's own size (1920x1080 for 1080p),
-  // whatever shape the window is. A window that isn't 16:9 keeps its shape
-  // inside it, with black bars, rather than changing the size we send.
-  let width = quality.width_for(16.0 / 9.0);
-  let height = quality.height;
+  let (width, height) = output_size(app, quality);
 
   // Prefer encoding on the GPU straight from capture surfaces. If this Mac
   // can't (no hardware encoder for the size), FFmpeg encodes from raw frames

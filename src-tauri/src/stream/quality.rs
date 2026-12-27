@@ -6,6 +6,8 @@
 //! a tier; the browser fallback, screen capture and test pattern keep the
 //! default, because their sources can't deliver more.
 
+use std::time::Duration;
+
 use serde::Serialize;
 
 pub const AUDIO_KBPS: u32 = 128;
@@ -59,6 +61,24 @@ impl StreamQuality {
     ((self.height as f64 * aspect).round() as u32).max(2) & !1
   }
 
+  /// The same picture at 30 fps, for a computer that can't keep up with 60.
+  pub fn at_30_fps(self) -> Self {
+    TIERS
+      .iter()
+      .find(|tier| tier.height == self.height && tier.fps == 30)
+      .copied()
+      // 4K has no 30 fps tier of its own. Half the frames need a little more
+      // than half the bitrate for the same picture.
+      .unwrap_or(Self { fps: 30, video_kbps: self.video_kbps * 3 / 5, ..self })
+  }
+
+  /// Whether an encoder that took `elapsed` for `frames` is fast enough for
+  /// this tier. It needs some room: during a service the graphics card also
+  /// draws the slides, the camera and the operator's screen.
+  pub fn is_sustained_by(&self, frames: u64, elapsed: Duration) -> bool {
+    frames as f64 >= self.fps as f64 * 1.25 * elapsed.as_secs_f64()
+  }
+
   /// Keyframe every two seconds, as YouTube asks.
   pub fn keyframe_interval(&self) -> u32 {
     self.fps * 2
@@ -74,6 +94,21 @@ mod tests {
     assert_eq!(StreamQuality::by_id(None), DEFAULT);
     assert_eq!(StreamQuality::by_id(Some("8k120")), DEFAULT);
     assert_eq!(StreamQuality::by_id(Some("2160p60")).codec, Codec::Hevc);
+  }
+
+  #[test]
+  fn sixty_fps_tiers_step_down_to_thirty_at_the_same_size() {
+    assert_eq!(StreamQuality::by_id(Some("1080p60")).at_30_fps().id, "1080p30");
+    let four_k = StreamQuality::by_id(Some("2160p60")).at_30_fps();
+    assert_eq!((four_k.height, four_k.fps, four_k.video_kbps), (2160, 30, 21_000));
+  }
+
+  #[test]
+  fn a_tier_needs_an_encoder_with_room_to_spare() {
+    let tier = StreamQuality::by_id(Some("1080p60"));
+    assert!(tier.is_sustained_by(60, Duration::from_millis(400)));
+    assert!(!tier.is_sustained_by(60, Duration::from_millis(950)));
+    assert!(!tier.is_sustained_by(60, Duration::from_secs(2)));
   }
 
   #[test]
