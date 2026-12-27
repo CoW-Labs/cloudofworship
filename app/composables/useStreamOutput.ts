@@ -34,10 +34,15 @@ export interface StreamStats {
   uptimeSecs: number
   bitrateKbps: number
   targetKbps: number
+  // What it would send on a fast enough upload; above targetKbps while the
+  // picture is turned down for a slow one.
+  fullKbps: number
   fps: number
   targetFps: number
   encoderDrops: number
   uploadStalls: number
+  // Times about six seconds never reached viewers.
+  uploadDrops: number
   framesDelayed: number
   delayedPercent: number
   windowFps: number
@@ -155,6 +160,26 @@ let sharedStatusListener: Promise<void> | null = null
 // Resolves the pending pre-flight check when the operator answers it.
 let resolvePreflightChoice: ((choice: PreflightChoice) => void) | null = null
 
+// How much faster than the stream the upload should be. Other devices share
+// the church's connection, and it's rarely as quick for hours as for seconds.
+export const UPLOAD_HEADROOM = 1.25
+
+// The best quality an upload of `mbps` can carry when `plan` is too much for
+// it, or null when the plan is fine or there is nothing lower to offer.
+export const tierForUpload = (
+  tiers: StreamTier[],
+  plan: Pick<StreamPlan, "videoKbps" | "audioKbps">,
+  mbps: number
+): StreamTier | null => {
+  const fits = (videoKbps: number) =>
+    mbps * 1000 >= (videoKbps + plan.audioKbps) * UPLOAD_HEADROOM
+  if (fits(plan.videoKbps)) return null
+  const lower = tiers
+    .filter((tier) => tier.videoKbps < plan.videoKbps)
+    .sort((a, b) => b.videoKbps - a.videoKbps)
+  return lower.find((tier) => fits(tier.videoKbps)) ?? lower.at(-1) ?? null
+}
+
 // The upload test posts throwaway bytes to Cloudflare's public speed-test
 // endpoint (the one speed.cloudflare.com uses); nothing else is sent.
 const UPLOAD_TEST_URL = "https://speed.cloudflare.com/__up"
@@ -218,6 +243,8 @@ interface Capture {
   tracks: MediaStreamTrack[]
 }
 let capture: Capture | null = null
+// What the operator has been told about the upload during this stream.
+let uploadNotices = { quality: DEFAULT_STREAM_QUALITY, lowered: false, behind: false }
 let captureGeneration = 0
 
 const stopCapture = () => {
@@ -304,6 +331,10 @@ export const useStreamOutput = () => {
   const preflightOpen = useState<boolean>("stream-preflight-open", () => false)
   // The chosen quality tier, an id the backend knows (e.g. "1080p60").
   const quality = useState<string>("stream-quality", () => DEFAULT_STREAM_QUALITY)
+  // A lower tier for the next stream only, because the upload test found the
+  // chosen one too much. The saved choice stays for a day with better internet.
+  const uploadQuality = useState<string | null>("stream-upload-quality", () => null)
+  const streamQuality = computed(() => uploadQuality.value ?? quality.value)
   // The tiers this computer offers, and the live window's height, from the
   // backend's plan. Empty until the plan has been read once.
   const tiers = useState<StreamTier[]>("stream-tiers", () => [])
@@ -425,7 +456,7 @@ export const useStreamOutput = () => {
 
   const qualityChoices = computed(() => tiers.value.map(qualityLabelFor))
 
-  const currentTier = computed(() => tiers.value.find((tier) => tier.id === quality.value))
+  const currentTier = computed(() => tiers.value.find((tier) => tier.id === streamQuality.value))
 
   const qualityChoice = computed(() => {
     const tier = currentTier.value ?? tiers.value.find((t) => t.id === DEFAULT_STREAM_QUALITY)
@@ -443,7 +474,8 @@ export const useStreamOutput = () => {
 
   const setQualityChoice = (label: string) => {
     const tier = tiers.value.find((candidate) => qualityLabelFor(candidate) === label)
-    if (!tier || !tierUsable(tier) || tier.id === quality.value) return
+    if (!tier || !tierUsable(tier) || tier.id === streamQuality.value) return
+    uploadQuality.value = null
     quality.value = tier.id
     track("STREAM_QUALITY_CHANGED", {
       quality: tier.id,
@@ -451,6 +483,68 @@ export const useStreamOutput = () => {
       height: tier.height,
       fps: tier.fps,
     })
+  }
+
+  // Steps the next stream down to what the measured upload can carry. Returns
+  // the label of the quality it was, or null when nothing needed to change.
+  const fitQualityToUpload = (plan: StreamPlan, mbps: number) => {
+    const tier = tierForUpload(tiers.value.filter(tierUsable), plan, mbps)
+    const picked = currentTier.value
+    if (!tier || !picked || tier.id === picked.id) return null
+    uploadQuality.value = tier.id
+    track("STREAM_QUALITY_LOWERED", {
+      reason: "slow-upload",
+      stage: "preflight",
+      quality: picked.id,
+      fromKbps: plan.videoKbps + plan.audioKbps,
+      toKbps: tier.videoKbps + plan.audioKbps,
+      uploadMbps: Math.round(mbps * 10) / 10,
+    })
+    return tierLabel(picked)
+  }
+
+  const forgetUploadQuality = () => {
+    uploadQuality.value = null
+  }
+
+  // Tells the operator, once per stream each, that the picture was turned down
+  // for a slow upload, or that even that wasn't enough.
+  const onUploadStats = (now: StreamStats, before: StreamStats | null) => {
+    const lowered = now.targetKbps < now.fullKbps
+    if (lowered && !uploadNotices.lowered) {
+      uploadNotices.lowered = true
+      useToast().add({
+        title: "Slow internet, softer picture",
+        description: isRecording.value
+          ? "We lowered the stream quality so it keeps up. The recording is softer too."
+          : "We lowered the stream quality so it keeps up.",
+        icon: "i-ph-wifi-low",
+        color: "amber",
+        timeout: 12000,
+      })
+      track("STREAM_QUALITY_LOWERED", {
+        reason: "slow-upload",
+        stage: "live",
+        quality: uploadNotices.quality,
+        fromKbps: now.fullKbps,
+        toKbps: now.targetKbps,
+      })
+    }
+    if (now.uploadDrops > (before?.uploadDrops ?? 0) && !uploadNotices.behind) {
+      uploadNotices.behind = true
+      useToast().add({
+        title: "Viewers are missing parts of the stream",
+        description: "The internet here is too slow right now. Pause other uploads, or switch to another connection.",
+        icon: "i-ph-wifi-slash",
+        color: "red",
+        timeout: 0,
+      })
+      track("STREAM_UPLOAD_FELL_BEHIND", {
+        quality: uploadNotices.quality,
+        targetKbps: now.targetKbps,
+        uptimeSecs: now.uptimeSecs,
+      })
+    }
   }
 
   // Reconnecting still counts as an active session (show Stop, not Go live).
@@ -500,7 +594,9 @@ export const useStreamOutput = () => {
                 }
               }),
               listen<StreamStats>("stream://stats", (message) => {
+                const before = stats.value
                 stats.value = message.payload
+                nuxtApp.runWithContext(() => onUploadStats(message.payload, before))
               }),
               listen<{ db: number }>("stream://audio-level", (message) => {
                 meterDb.value = message.payload.db
@@ -737,7 +833,7 @@ export const useStreamOutput = () => {
         serverUrl: serverUrl.value,
         source: "native-window",
         audioDevice: audioDevice.value,
-        quality: quality.value,
+        quality: streamQuality.value,
         mixerSettings: mixer.settingsForStart(),
         recordingName: name,
         // Remote off switch for in-process GPU encoding (Windows). An
@@ -762,6 +858,10 @@ export const useStreamOutput = () => {
     const generation = ++captureGeneration
     isInvoking.value = true
     const recordOnly = options.recordOnly === true
+    // Nothing is uploaded when only recording, so the picked quality stands.
+    if (recordOnly) forgetUploadQuality()
+    const usedQuality = source.value === "live-window" ? streamQuality.value : DEFAULT_STREAM_QUALITY
+    uploadNotices = { quality: usedQuality, lowered: false, behind: false }
     try {
       if (!recordOnly && !hasStreamKey.value) throw new Error("Enter a server and stream key for this destination.")
       stopCapture()
@@ -789,7 +889,7 @@ export const useStreamOutput = () => {
         recordOnly,
         destination: destination.value,
         source: source.value,
-        quality: source.value === "live-window" ? quality.value : DEFAULT_STREAM_QUALITY,
+        quality: usedQuality,
         // Only the live window stream runs through the mixer.
         audioDelayMs: recordOnly || source.value === "live-window" ? mixer.settingsForStart().audioDelayMs : 0,
       })
@@ -802,11 +902,14 @@ export const useStreamOutput = () => {
       track("STREAM_FAILED", {
         source: source.value,
         destination: destination.value,
-        quality: quality.value,
+        quality: usedQuality,
         error: messageOf(error).slice(0, 120),
       })
     } finally {
-      if (generation === captureGeneration) isInvoking.value = false
+      if (generation === captureGeneration) {
+        isInvoking.value = false
+        forgetUploadQuality()
+      }
     }
     return status.value
   }
@@ -841,6 +944,7 @@ export const useStreamOutput = () => {
 
   const answerPreflight = (choice: PreflightChoice) => {
     preflightOpen.value = false
+    if (choice !== "stream") forgetUploadQuality()
     const resolve = resolvePreflightChoice
     resolvePreflightChoice = null
     resolve?.(choice)
@@ -851,7 +955,7 @@ export const useStreamOutput = () => {
   // whether this computer can keep up with 60 fps (a second or so, once).
   const getPlan = async (checkSpeed = false) => {
     const plan = await invokeTauri<StreamPlan>("stream_plan", {
-      quality: quality.value,
+      quality: streamQuality.value,
       checkSpeed,
     })
     tiers.value = plan.tiers
@@ -945,6 +1049,9 @@ export const useStreamOutput = () => {
     isRecording: readonly(isRecording),
     isRecordOnly: readonly(isRecordOnly),
     quality,
+    streamQuality,
+    fitQualityToUpload,
+    forgetUploadQuality,
     qualityChoices,
     qualityChoice,
     setQualityChoice,

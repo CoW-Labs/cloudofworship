@@ -487,6 +487,29 @@ fn pace(sink: &Sink, output: Output) {
       }
       continue;
     };
+    let kbps = sink.stats.wanted_video_kbps.swap(0, Ordering::AcqRel);
+    if kbps > 0 {
+      let changed = match &output {
+        #[cfg(target_os = "macos")]
+        Output::Hardware(encoder, _) => encoder.set_bitrate(kbps),
+        #[cfg(target_os = "windows")]
+        Output::Gpu => match &gpu_encoder {
+          Some(encoder) => encoder.set_bitrate(kbps),
+          None => Err("the encoder isn't running yet".into()),
+        },
+        Output::Pipe(_) => Err("FFmpeg can't change it while encoding".into()),
+      };
+      match changed {
+        Ok(()) => {
+          let before = sink.stats.video_kbps.swap(kbps, Ordering::AcqRel);
+          log::info!("stream: video bitrate {before} -> {kbps} kbps to match the upload");
+        }
+        Err(error) => {
+          log::warn!("stream: the video bitrate can't be changed while live ({error})");
+          sink.stats.bitrate_fixed.store(true, Ordering::Release);
+        }
+      }
+    }
     let writing = Instant::now();
     if sent == 0 {
       opened = sink.clock.running();
@@ -633,6 +656,9 @@ impl Health {
 /// tone in place of the mixer, and checks how long the stream that comes out is.
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
+  use super::super::bitrate::BitrateControl;
+  use super::super::stats::UploadWatch;
+  use super::super::uplink::Uplink;
   use super::super::{ffmpeg_command, window_encoder_args};
   use super::*;
   use std::net::TcpListener;
@@ -646,7 +672,69 @@ mod tests {
     keyframes: Vec<f64>,
   }
 
+  /// An upload of a set speed between FFmpeg and the file, with the queue and
+  /// the bitrate control a live stream has.
+  struct Link {
+    kbps: f64,
+    drops: AtomicU64,
+    lowest_kbps: AtomicU64,
+  }
+
+  impl Link {
+    /// Carries FFmpeg's output to `path` until it ends.
+    fn carry(&self, mut encoded: std::process::ChildStdout, path: &std::path::Path, stats: &Counters, top: u32) {
+      use std::io::Read;
+      let queue = Uplink::new((top + 128) as usize * 1000 / 8 * 6);
+      let mut watch = UploadWatch {
+        control: BitrateControl::new(top),
+        queue: queue.clone(),
+        restart: Box::new(|_| panic!("this encoder can change its bitrate")),
+      };
+      let mut file = std::fs::File::create(path).unwrap();
+      let done = AtomicBool::new(false);
+      std::thread::scope(|scope| {
+        scope.spawn(|| {
+          let started = Instant::now();
+          let mut sent = 0u64;
+          while let Some(chunk) = queue.pop() {
+            file.write_all(&chunk).unwrap();
+            sent += chunk.len() as u64;
+            stats.sent_bytes.store(sent, Ordering::Relaxed);
+            let due = Duration::from_secs_f64(sent as f64 * 8.0 / 1000.0 / self.kbps);
+            std::thread::sleep(due.saturating_sub(started.elapsed()));
+          }
+        });
+        scope.spawn(|| {
+          let started = Instant::now();
+          while !done.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_secs(1));
+            watch.check(stats, started.elapsed().as_secs_f64(), stats.sent_bytes.load(Ordering::Relaxed));
+            self.lowest_kbps.fetch_min(stats.video_kbps.load(Ordering::Relaxed) as u64, Ordering::Relaxed);
+          }
+        });
+        let mut buffer = vec![0u8; 64 * 1024];
+        while let Ok(read @ 1..) = encoded.read(&mut buffer) {
+          if queue.push(&buffer[..read]).is_some() {
+            self.drops.fetch_add(1, Ordering::Relaxed);
+          }
+        }
+        done.store(true, Ordering::Release);
+        queue.close();
+      });
+    }
+  }
+
   fn stream(name: &str, hardware: bool, frame_cost: impl Fn(u64) -> Duration + Send + Sync + 'static) -> Made {
+    stream_over(None, LENGTH, name, hardware, frame_cost)
+  }
+
+  fn stream_over(
+    link: Option<&Link>,
+    length: Duration,
+    name: &str,
+    hardware: bool,
+    frame_cost: impl Fn(u64) -> Duration + Send + Sync + 'static,
+  ) -> Made {
     let quality = StreamQuality::by_id(Some("1080p60"));
     let (width, height) = (1280, 720);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -655,7 +743,7 @@ mod tests {
     let mut ffmpeg = ffmpeg_command()
       .args(window_encoder_args(hardware, quality, None, Some(port)))
       .stdin(Stdio::piped())
-      .stdout(std::fs::File::create(&path).unwrap())
+      .stdout(if link.is_some() { Stdio::piped() } else { std::fs::File::create(&path).unwrap().into() })
       .stderr(Stdio::null())
       .spawn()
       .unwrap();
@@ -685,8 +773,20 @@ mod tests {
     } else {
       Output::Pipe(input.clone())
     };
-    let surfaces = platform::moving_pictures(width, height).unwrap();
+    let surfaces = match link {
+      // Pictures that a lower bitrate can hold.
+      Some(_) => (0..24)
+        .map(|step| vt_encoder::tests::service_like_surface(width as usize, height as usize, step))
+        .collect(),
+      None => platform::moving_pictures(width, height).unwrap(),
+    };
+    sink.stats.video_kbps.store(quality.video_kbps, Ordering::Relaxed);
     std::thread::scope(|scope| {
+      if let Some(link) = link {
+        let encoded = ffmpeg.stdout.take().unwrap();
+        let (path, stats) = (&path, &sink.stats);
+        scope.spawn(move || link.carry(encoded, path, stats, quality.video_kbps));
+      }
       let audio_stop = stop.clone();
       scope.spawn(move || {
         let (mut encoder, _) = listener.accept().unwrap();
@@ -718,7 +818,7 @@ mod tests {
         }
       });
       let pacer = scope.spawn(move || pace(sink, output));
-      std::thread::sleep(LENGTH);
+      std::thread::sleep(length);
       stop.store(true, Ordering::Release);
       pacer.join().unwrap();
       input.lock().unwrap().take();
@@ -744,6 +844,26 @@ mod tests {
   fn check(name: &str, hardware: bool, frame_cost: u64, frames: std::ops::Range<usize>) {
     let made = stream(name, hardware, move |_| Duration::from_millis(frame_cost));
     judge(name, made, frames, 3.0);
+  }
+
+  /// 1080p60's bitrate on an upload of 4.3 Mbps, which used to lose six seconds
+  /// out of every eleven. Runs for as long as the first backlog needs to drain.
+  /// `cargo test --lib a_slow_upload_reaches -- --ignored --nocapture`
+  #[test]
+  #[ignore = "needs a Mac hardware encoder and ffprobe"]
+  fn a_slow_upload_reaches_viewers_whole() {
+    let link = Link { kbps: 4_300.0, drops: AtomicU64::new(0), lowest_kbps: AtomicU64::new(u64::MAX) };
+    let length = Duration::from_secs(45);
+    let made = stream_over(Some(&link), length, "slow-upload", true, |_| Duration::ZERO);
+    let widest = made.video.windows(2).map(|pair| pair[1] - pair[0]).fold(0.0, f64::max);
+    let video = made.video.last().unwrap() - made.video[0];
+    let audio = made.audio.last().unwrap() - made.audio[0];
+    let (drops, lowest) = (link.drops.into_inner(), link.lowest_kbps.into_inner());
+    println!("video {video:.1}s, audio {audio:.1}s of {length:?}, widest gap {widest:.2}s, {drops} drops, down to {lowest} kbps");
+    assert_eq!(drops, 0);
+    assert!(lowest < 4_300);
+    assert!(widest < 0.2);
+    assert!(video > 42.0 && (video - audio).abs() < 1.0);
   }
 
   /// Six seconds in, the picture alone stands still for six seconds.

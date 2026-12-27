@@ -394,6 +394,20 @@ impl MfEncoder {
     })
   }
 
+  /// Changes the bitrate while encoding. Not every driver allows it, and some
+  /// accept it without effect, which `bitrate` notices from the output.
+  pub fn set_bitrate(&self, video_kbps: u32) -> Result<(), String> {
+    unsafe {
+      self
+        .codec_api
+        .SetValue(&CODECAPI_AVEncCommonMeanBitRate, &VARIANT::from(video_kbps * 1000))
+        .map_err(|e| format!("{} refused ({e})", self.name))?;
+      // Optional, as when the encoder was set up.
+      let _ = self.codec_api.SetValue(&CODECAPI_AVEncCommonBufferSize, &VARIANT::from(video_kbps * 2000));
+    }
+    Ok(())
+  }
+
   fn submit(&self, slot: usize, tick: u64, keyframe: bool) -> Result<(), String> {
     self.wait_for_room()?;
     let index = self.submitted.fetch_add(1, Ordering::AcqRel);
@@ -928,7 +942,7 @@ const CHECK_LIMIT: Duration = Duration::from_secs(10);
 
 const CANCELLED: &str = "the check was no longer needed";
 
-type CheckKey = (u32, u32, u32, u32, bool);
+type CheckKey = (u32, u32, u32, bool);
 /// What the self-test found.
 #[derive(Clone)]
 struct Checked {
@@ -937,7 +951,7 @@ struct Checked {
   fast: bool,
 }
 
-/// Self-test results by size, rate, bitrate and codec.
+/// Self-test results by size, rate and codec.
 static CHECKED: Mutex<Option<std::collections::HashMap<CheckKey, Result<Checked, String>>>> =
   Mutex::new(None);
 
@@ -968,7 +982,9 @@ fn check(
   if BROKEN.load(Ordering::Acquire) {
     return Err("it failed earlier in this run".into());
   }
-  let key = (width, height, quality.fps, quality.video_kbps, quality.codec == Codec::Hevc);
+  // Not the bitrate: it changes nothing about whether the encoder works, and a
+  // stream restarted at a lower one shouldn't wait for another check.
+  let key = (width, height, quality.fps, quality.codec == Codec::Hevc);
   if let Some(known) = CHECKED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(&key)) {
     return known.clone();
   }
@@ -1188,7 +1204,7 @@ mod tests {
   #[test]
   fn a_failure_outlasts_an_earlier_passed_check() {
     let quality = TIERS[0];
-    let key = (1280, 720, quality.fps, quality.video_kbps, false);
+    let key = (1280, 720, quality.fps, false);
     CHECKED
       .lock()
       .unwrap()

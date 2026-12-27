@@ -93,6 +93,12 @@ impl Uplink {
     }
   }
 
+  /// How full the queue is (0 to 1), and the bytes the encoder has produced.
+  pub fn level(&self) -> (f64, u64) {
+    let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+    (state.bytes as f64 / self.max_bytes as f64, state.offset)
+  }
+
   pub fn close(&self) {
     self.state.lock().unwrap_or_else(|p| p.into_inner()).closed = true;
     self.ready.notify_all();

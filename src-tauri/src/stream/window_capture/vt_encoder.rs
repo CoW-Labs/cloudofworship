@@ -263,13 +263,28 @@ impl VtEncoder {
     Ok(encoder)
   }
 
-  fn configure(&self, quality: StreamQuality) -> Result<(), String> {
-    let bits_per_second = quality.video_kbps as i64 * 1000;
+  /// Sets the average and peak bitrate. Works while encoding too.
+  pub fn set_bitrate(&self, video_kbps: u32) -> Result<(), String> {
+    let bits_per_second = video_kbps as i64 * 1000;
     // Peak: 1.5x the average over any two seconds. A tighter cap made rate
     // control drop frames on every crossfade or video cut, and each drop is a
     // visible stutter; this still keeps a burst well inside what the uplink
     // buffer absorbs, and YouTube accepts it.
     let peak_bytes = bits_per_second * 3 / 2 / 8 * 2;
+    unsafe {
+      self.set(
+        kVTCompressionPropertyKey_AverageBitRate,
+        CFNumber::from(bits_per_second).as_CFTypeRef(),
+      )?;
+      let limits = core_foundation::array::CFArray::from_CFTypes(&[
+        CFNumber::from(peak_bytes),
+        CFNumber::from(2i64),
+      ]);
+      self.set(kVTCompressionPropertyKey_DataRateLimits, limits.as_CFTypeRef())
+    }
+  }
+
+  fn configure(&self, quality: StreamQuality) -> Result<(), String> {
     unsafe {
       self.set(kVTCompressionPropertyKey_RealTime, CFBoolean::true_value().as_CFTypeRef())?;
       let profile = match quality.codec {
@@ -282,15 +297,7 @@ impl VtEncoder {
         kVTCompressionPropertyKey_AllowFrameReordering,
         CFBoolean::false_value().as_CFTypeRef(),
       )?;
-      self.set(
-        kVTCompressionPropertyKey_AverageBitRate,
-        CFNumber::from(bits_per_second).as_CFTypeRef(),
-      )?;
-      let limits = core_foundation::array::CFArray::from_CFTypes(&[
-        CFNumber::from(peak_bytes),
-        CFNumber::from(2i64),
-      ]);
-      self.set(kVTCompressionPropertyKey_DataRateLimits, limits.as_CFTypeRef())?;
+      self.set_bitrate(quality.video_kbps)?;
       self.set(
         kVTCompressionPropertyKey_ExpectedFrameRate,
         CFNumber::from(quality.fps as i64).as_CFTypeRef(),
@@ -588,7 +595,7 @@ unsafe fn access_unit(sample: SampleBuffer, codec: Codec, out: &mut Vec<u8>) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
   use super::*;
   use screencapturekit::cm as apple_cf_surface;
 
@@ -690,6 +697,63 @@ mod tests {
       rest = &rest[header + frame.len()..];
     }
     assert!(rest.is_empty());
+  }
+
+  /// A soft moving background with light grain, which is nearer to a camera
+  /// or a video background than `synthetic_surface`: that one is so noisy that
+  /// no bitrate setting holds it down.
+  pub fn service_like_surface(width: usize, height: usize, step: usize) -> CVPixelBuffer {
+    let buffer = synthetic_surface(width, height, 0);
+    let mut seed = 0x9E37_79B9u32.wrapping_mul(step as u32 + 1);
+    let mut guard = buffer.lock_read_write().expect("lock");
+    for (plane, rows) in [(0, height), (1, height / 2)] {
+      let stride = guard.bytes_per_row_of_plane(plane);
+      let base = guard.base_address_of_plane_mut(plane).expect("plane");
+      let bytes = unsafe { std::slice::from_raw_parts_mut(base, rows * stride) };
+      for (index, byte) in bytes.iter_mut().enumerate() {
+        let (x, y) = (index % stride, index / stride);
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let wave = ((x + step * 6) as f32 / 90.0).sin() * 40.0 + ((y + step * 3) as f32 / 60.0).cos() * 30.0;
+        *byte = if plane == 0 { (120.0 + wave) as u8 + (seed % 7) as u8 } else { 128 };
+      }
+    }
+    drop(guard);
+    buffer
+  }
+
+  /// `cargo test --lib changes_bitrate_while_encoding -- --ignored --nocapture`
+  #[test]
+  #[ignore = "requires a Mac hardware encoder"]
+  fn changes_bitrate_while_encoding() {
+    let quality = StreamQuality::by_id(Some("1080p60"));
+    let encoder = VtEncoder::new(1920, 1080, quality).unwrap();
+    let surfaces: Vec<_> = (0..24).map(|step| service_like_surface(1920, 1080, step)).collect();
+    let started = Instant::now();
+    let mut tick = 0u64;
+    // Paced like a stream: rate control in real-time mode expects it.
+    let mut encode = |seconds: u64| {
+      let size = || unsafe { &*encoder.state }.sink.lock().unwrap().len();
+      let before = size();
+      for _ in 0..seconds * 60 {
+        let due = Duration::from_secs_f64(tick as f64 / 60.0);
+        std::thread::sleep(due.saturating_sub(started.elapsed()));
+        encoder.encode(&surfaces[tick as usize % surfaces.len()], tick).unwrap();
+        tick += 1;
+      }
+      (size() - before) as f64 * 8.0 / 1000.0 / seconds as f64
+    };
+    let mut measure = |kbps: u32| {
+      encoder.set_bitrate(kbps).unwrap();
+      encode(2); // settling
+      encode(3)
+    };
+    let (full, lowered, raised) = (measure(9_000), measure(3_000), measure(9_000));
+    println!("{full:.0} -> {lowered:.0} -> {raised:.0} kbps, {} dropped", encoder.dropped());
+    assert!((7_500.0..10_500.0).contains(&full), "{full:.0}");
+    assert!((2_500.0..3_500.0).contains(&lowered), "{lowered:.0}");
+    assert!((7_500.0..10_500.0).contains(&raised), "{raised:.0}");
   }
 
   /// Encodes ten seconds of 4K60 and reports whether the Mac kept up. Needs a

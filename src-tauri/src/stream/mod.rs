@@ -40,6 +40,7 @@ mod mixer;
 mod quality;
 mod picture_delay;
 mod stats;
+mod bitrate;
 mod uplink;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window_capture;
@@ -56,6 +57,8 @@ const YOUTUBE_INGEST_BASE: &str = "rtmp://a.rtmp.youtube.com/live2";
 /// How many seconds of stream the uplink queue holds before dropping its
 /// backlog. Rides out an upload hiccup without piling on delay.
 const UPLINK_BUFFER_SECONDS: usize = 6;
+/// How often one stream may be restarted at a lower quality.
+const MAX_SLOWER_RESTARTS: u32 = 2;
 
 /// Event name the frontend listens on for live status changes.
 const STATUS_EVENT: &str = "stream://status";
@@ -210,19 +213,41 @@ struct Feed {
   /// The local copy of the stream (MPEG-TS while live, MP4 once it ends) and
   /// the thread that writes it.
   recording: Option<Recording>,
-  /// How a window feed encoding on the GPU was started, so it can carry on
-  /// with FFmpeg encoding if the GPU encoder fails (see `fail_session`).
+  /// How a window feed was started, so it can carry on with FFmpeg encoding if
+  /// the GPU encoder fails (see `fail_session`), or at a lower bitrate if the
+  /// encoder can't change it while live (see `restart_slower`).
   restart: Option<WindowRestart>,
 }
 
-/// A window feed's start settings, kept while the GPU encodes it.
+/// A window feed's start settings.
 #[derive(Clone)]
 struct WindowRestart {
+  /// Encoding on the GPU, so FFmpeg encoding is still there to fall back to.
+  hardware: bool,
+  /// Restarts so far for a slow upload (see `restart_slower`).
+  slower: u32,
+  /// The video bitrate the stream was meant to have, before a slow upload.
+  full_kbps: u32,
   url: String,
   audio: Option<String>,
   quality: StreamQuality,
   mixer_settings: MixerSettings,
   recording: Option<PathBuf>,
+}
+
+impl Feed {
+  /// The settings to restart with: what the operator and the upload changed
+  /// while live, not what the stream opened with.
+  fn restart_now(&self) -> Option<WindowRestart> {
+    let mut restart = self.restart.clone()?;
+    restart.quality.video_kbps = self.counters.video_kbps.load(Ordering::Relaxed);
+    restart.full_kbps = self.counters.full_video_kbps.load(Ordering::Relaxed);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Some(mixer) = &self.mixer {
+      restart.mixer_settings = mixer.settings();
+    }
+    Some(restart)
+  }
 }
 
 struct Recording {
@@ -444,15 +469,16 @@ impl StreamBridge {
       .and_then(|s| s.feed.as_mut())
     {
       feed.stop_source = Some(Box::new(move || capture.stop()));
-      if hardware {
-        feed.restart = Some(WindowRestart {
-          url: restart_url,
-          audio: restart_audio,
-          quality,
-          mixer_settings,
-          recording: restart_recording,
-        });
-      }
+      feed.restart = Some(WindowRestart {
+        hardware,
+        slower: 0,
+        full_kbps: quality.video_kbps,
+        url: restart_url,
+        audio: restart_audio,
+        quality,
+        mixer_settings,
+        recording: restart_recording,
+      });
     }
     Ok(self.set_status(StreamPhase::Live, None))
   }
@@ -480,6 +506,7 @@ impl StreamBridge {
     recording: Option<PathBuf>,
   ) -> Result<(), String> {
     self.stop_locked();
+    let record_only = url == RECORD_ONLY;
 
     // A requested recording must be writable before we report a live session.
     let (recording_tx, recording) = match recording {
@@ -504,6 +531,8 @@ impl StreamBridge {
     let input = Arc::new(Mutex::new(encoder.stdin.take()));
     let mut encoded = encoder.stdout.take().expect("encoder stdout is piped");
     let counters = Arc::new(Counters::default());
+    counters.video_kbps.store(quality.video_kbps, Ordering::Relaxed);
+    counters.full_video_kbps.store(quality.video_kbps, Ordering::Relaxed);
     {
       let counters = counters.clone();
       let stderr = encoder.stderr.take().expect("encoder stderr is piped");
@@ -614,6 +643,7 @@ impl StreamBridge {
             }
             if let Some(drops) = queue.push(chunk) {
               counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+              counters.upload_drops.fetch_add(1, Ordering::Relaxed);
               counters.keyframe_wanted.store(true, Ordering::Release);
               log::warn!(
                 "stream: the upload fell {UPLINK_BUFFER_SECONDS}s behind; dropped the backlog and resumed live ({drops} so far). The recording is unaffected."
@@ -631,12 +661,22 @@ impl StreamBridge {
 
     let supervisor =
       self.spawn_supervisor(spawner, child.clone(), stopping.clone(), Some(counters.clone()));
+    // A recording alone has no upload to keep up with.
+    let upload = (!record_only).then(|| {
+      let bridge = self.clone();
+      let stopping = stopping.clone();
+      stats::UploadWatch {
+        control: bitrate::BitrateControl::new(quality.video_kbps),
+        queue: queue.clone(),
+        restart: Box::new(move |kbps| bridge.restart_slower(&stopping, kbps)),
+      }
+    });
     let reporter = stats::spawn_reporter(
       self.inner.app.clone(),
       counters.clone(),
       stopping.clone(),
-      quality.total_kbps(),
       quality.fps,
+      upload,
     );
     self
       .inner
@@ -822,22 +862,15 @@ impl StreamBridge {
         .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .and_then(|session| session.feed.as_ref())
-        .and_then(|feed| feed.restart.clone())
-        .filter(|_| window_capture::hardware_encoder_disabled());
-      // What the operator changed while live, not what the stream opened with.
-      #[cfg(any(target_os = "macos", target_os = "windows"))]
-      let restart = restart.map(|mut restart| {
-        if let Some(mixer) = bridge.mixer() {
-          restart.mixer_settings = mixer.settings();
-        }
-        restart
-      });
+        .and_then(|feed| feed.restart_now())
+        .filter(|restart| restart.hardware && window_capture::hardware_encoder_disabled());
       bridge.stop_locked();
       let mut message = message;
       if let Some(restart) = restart {
         log::warn!("stream: the GPU encoder failed; continuing with FFmpeg encoding");
         bridge.set_status(StreamPhase::Reconnecting, None);
         let recording = restart.recording.as_deref().map(continued_recording);
+        let (slower, full_kbps) = (restart.slower, restart.full_kbps);
         match bridge.start_window_feed_locked(
           restart.url,
           restart.audio.as_deref(),
@@ -847,11 +880,73 @@ impl StreamBridge {
           restart.mixer_settings,
           recording,
         ) {
-          Ok(_) => return,
+          Ok(_) => return bridge.carry_over(slower, full_kbps),
           Err(error) => message = format!("{message} Switching to the standard encoder failed too ({error})."),
         }
       }
       bridge.set_status(StreamPhase::Error, Some(message));
+    });
+  }
+
+  /// Tells a restarted stream what it was turned down from and how often, so
+  /// the operator still sees it and the restarts stay limited.
+  fn carry_over(&self, slower: u32, full_kbps: u32) {
+    let mut session = self.inner.session.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(feed) = session.as_mut().and_then(|s| s.feed.as_mut()) else { return };
+    feed.counters.full_video_kbps.store(full_kbps, Ordering::Relaxed);
+    if let Some(restart) = &mut feed.restart {
+      restart.slower = slower;
+    }
+  }
+
+  /// Carries on at a lower bitrate when the upload can't keep up and the
+  /// encoder can't change its bitrate while running. Viewers see one short gap
+  /// instead of losing six seconds over and over.
+  fn restart_slower(&self, stopping: &Arc<AtomicBool>, video_kbps: u32) {
+    let bridge = self.clone();
+    let stopping = stopping.clone();
+    // On its own thread: stopping the session joins the thread that asks.
+    std::thread::spawn(move || {
+      let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
+      let restart = {
+        let session = bridge.inner.session.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(session) = session.as_ref().filter(|s| Arc::ptr_eq(&s.stopping, &stopping)) else { return };
+        // The page's own recording has no restart; it keeps its bitrate.
+        let Some(feed) = &session.feed else { return };
+        // Each restart is a gap for viewers. If two didn't help, more won't.
+        let Some(restart) = feed.restart_now().filter(|r| r.slower < MAX_SLOWER_RESTARTS) else { return };
+        if stopping.swap(true, Ordering::AcqRel) {
+          return; // Already ending for another reason.
+        }
+        restart
+      };
+      log::warn!("stream: restarting at a lower quality; the upload has room for {video_kbps} kbps of video");
+      bridge.stop_locked();
+      bridge.set_status(StreamPhase::Reconnecting, None);
+      let quality = restart.quality.fitted_to(video_kbps);
+      let start = || {
+        bridge.start_window_feed_locked(
+          restart.url.clone(),
+          restart.audio.as_deref(),
+          quality,
+          restart.mixer_settings,
+          restart.recording.as_deref().map(continued_recording),
+        )
+      };
+      // The microphone or the window may not be free again yet, and giving up
+      // would end a stream that was still running.
+      let started = start().or_else(|error| {
+        log::warn!("stream: could not restart yet ({error}); trying once more");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        start()
+      });
+      match started {
+        Ok(_) => bridge.carry_over(restart.slower + 1, restart.full_kbps),
+        Err(error) => {
+          let message = format!("The internet was too slow, and the stream couldn't restart at a lower quality ({error}).");
+          bridge.set_status(StreamPhase::Error, Some(message));
+        }
+      }
     });
   }
 
@@ -1726,6 +1821,11 @@ impl StreamBridge {
 /// to the first part, which is finished and kept, never overwritten.
 fn continued_recording(first: &std::path::Path) -> PathBuf {
   let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("Recording");
+  // Continuing a part gives the next part, not a part of a part.
+  let stem = match stem.rsplit_once(" (part ") {
+    Some((name, part)) if part.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) => name,
+    _ => stem,
+  };
   let folder = first.parent().map(PathBuf::from).unwrap_or_default();
   (2..)
     .map(|part| folder.join(format!("{stem} (part {part}).ts")))
