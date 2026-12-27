@@ -7,8 +7,8 @@
 //! The per-OS part (`macos`: ScreenCaptureKit, `windows`: Windows Graphics
 //! Capture) only finds the window and publishes frames of the target size into
 //! a shared slot. Frames arrive only when content changes; the shared pacer
-//! here re-sends the latest one at the tier's steady frame rate, to one of two
-//! outputs:
+//! here re-sends the latest one at the tier's steady frame rate, stamped with
+//! its time on the clock (see `timed_video`), to one of two outputs:
 //!
 //! * **Pipe**: tightly packed raw frames at the final size, written to
 //!   FFmpeg's stdin, which encodes them (NV12 on Windows, where the GPU has
@@ -28,7 +28,11 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+use super::clock::StreamClock;
+use super::quality::Codec;
 use super::{Counters, StreamQuality};
+use speed_checks::SpeedChecks;
+use timed_video::{FrameClock, Format};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -36,6 +40,8 @@ mod macos;
 use macos as platform;
 #[cfg(target_os = "macos")]
 mod vt_encoder;
+mod speed_checks;
+mod timed_video;
 #[cfg(target_os = "windows")]
 mod mf_encoder;
 #[cfg(target_os = "windows")]
@@ -97,6 +103,12 @@ struct Sink {
   rejected: Arc<Mutex<Vec<String>>>,
   /// Live stream stats (new pictures, frames sent and delayed).
   stats: Arc<Counters>,
+  /// The clock shared with the sound.
+  clock: Arc<StreamClock>,
+  /// Extra time each frame takes, by its number, to stand in for a slow or
+  /// stalled computer.
+  #[cfg(test)]
+  frame_cost: Box<dyn Fn(u64) -> Duration + Send + Sync>,
   /// Windows hardware encoding: the tier (the encoder is built on the
   /// capture's own device, so on its first frame), the encoder once built, and
   /// the pipe it writes to.
@@ -194,6 +206,21 @@ impl Target {
   }
 }
 
+/// One encoded frame on its way to FFmpeg.
+struct EncodedFrame {
+  tick: u64,
+  keyframe: bool,
+  data: Vec<u8>,
+}
+
+/// The container format for what an in-process encoder produces.
+fn encoded_format(codec: Codec) -> Format {
+  match codec {
+    Codec::H264 => Format::H264,
+    Codec::Hevc => Format::Hevc,
+  }
+}
+
 /// Where the pacer delivers pictures.
 enum Output {
   Pipe(Arc<Mutex<Option<ChildStdin>>>),
@@ -244,6 +271,75 @@ pub fn allow_hardware_encoder(allowed: bool) {
   let _ = allowed;
 }
 
+/// Who wants to know whether a tier can be sustained.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Ask {
+  /// Only what is already known; nothing is measured. For when a stream is
+  /// running, or the app is just opening.
+  Remembered,
+  /// The pre-flight check, which gives way to anything newer.
+  Preflight,
+  /// A stream that is about to start.
+  Stream,
+}
+
+/// `quality`, or the same picture at 30 fps when this computer's encoder is too
+/// slow for 60. Better a steady 30 than a 60 that keeps dropping frames. The
+/// answer is remembered.
+pub fn sustainable(app: &AppHandle, quality: StreamQuality, ask: Ask) -> StreamQuality {
+  type Key = (u32, u32, &'static str, bool);
+  static CHECKS: SpeedChecks<Key> = SpeedChecks::new();
+  if quality.fps <= 30 {
+    // Nothing to measure, and no reason to share the encoder with a check for
+    // something else.
+    if ask == Ask::Stream {
+      CHECKS.cancel();
+    }
+    return quality;
+  }
+  let (width, height) = platform::output_size(app, quality);
+  let key = || (width, height, quality.id, hardware_encoder_usable());
+  let fast = match ask {
+    Ask::Remembered => CHECKS.known(&key()),
+    _ => CHECKS.check(key(), ask == Ask::Stream, |cancel| {
+      let started = Instant::now();
+      let fast = platform::keeps_up(width, height, quality, cancel).or_else(|| {
+        if cancel.load(Ordering::Acquire) { None } else { super::ffmpeg_keeps_up(width, height, quality, cancel) }
+      });
+      let answer = match fast {
+        Some(true) => "fast enough",
+        Some(false) => "too slow, using 30 fps",
+        None => "no longer needed",
+      };
+      log::info!(
+        "stream: speed check for {width}x{height} @ {} fps: {answer} (took {} ms)",
+        quality.fps,
+        started.elapsed().as_millis()
+      );
+      // If the GPU encoder just turned out broken, this is already the answer
+      // for streams without it.
+      if let Some(fast) = fast {
+        CHECKS.remember(key(), fast);
+      }
+      fast
+    }),
+  };
+  // Not measured: take the operator at their word.
+  if fast == Some(false) { quality.at_30_fps() } else { quality }
+}
+
+/// Whether streams started now would try the in-process GPU encoder.
+fn hardware_encoder_usable() -> bool {
+  #[cfg(target_os = "windows")]
+  {
+    mf_encoder::usable()
+  }
+  #[cfg(not(target_os = "windows"))]
+  {
+    true
+  }
+}
+
 pub fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, String> {
   platform::locate(app, quality)
 }
@@ -276,6 +372,7 @@ pub fn start(
   input: Arc<Mutex<Option<ChildStdin>>>,
   fail: FailHandler,
   stats: Arc<Counters>,
+  clock: Arc<StreamClock>,
 ) -> Result<WindowCapture, String> {
   #[cfg(target_os = "macos")]
   let encoder = target.encoder.clone();
@@ -318,6 +415,9 @@ pub fn start(
     fail,
     rejected: Arc::new(Mutex::new(Vec::new())),
     stats,
+    clock,
+    #[cfg(test)]
+    frame_cost: Box::new(|_| Duration::ZERO),
     #[cfg(target_os = "windows")]
     quality,
     #[cfg(target_os = "windows")]
@@ -340,14 +440,15 @@ pub fn start(
   }
 }
 
-/// Writes the latest frame every 1/30s on a fixed schedule (repeating it while
-/// the slide is static), so the encoder sees constant-rate video. The encoder
-/// times video by frame count, so after a stall the pacer catches up with
-/// back-to-back frames instead of skipping, keeping video in step with audio.
+/// Writes the latest frame at the tier's rate (repeating it while the slide is
+/// static), so the encoder sees steady video. Every frame carries its time on
+/// the clock, so a computer that falls behind skips frames and stays in step
+/// with the audio, and the stream keeps its real length.
 fn pace(sink: &Sink, output: Output) {
-  let interval = Duration::from_nanos(1_000_000_000 / sink.fps.max(1) as u64);
   let started = Instant::now();
-  let mut next = started;
+  // Restarted with the first picture, which opens the stream at zero.
+  let mut opened = sink.clock.running();
+  let mut ticks = FrameClock::new(sink.fps);
   let mut sent = 0u64;
   let mut health = Health::new();
   // Newest app-owned copy handed to the encoder and the picture generation it
@@ -362,16 +463,10 @@ fn pace(sink: &Sink, output: Output) {
   }
   prioritise_current_thread();
   while !sink.stop.load(Ordering::Acquire) {
-    let now = Instant::now();
-    if next > now {
-      std::thread::sleep(next - now);
+    if let Some(wait) = ticks.due().checked_sub(sink.clock.running().saturating_sub(opened)) {
+      std::thread::sleep(wait);
     }
-    // Match the audio mixer after sleep. Replaying minutes of stale ticks
-    // would saturate the encoder and leave picture and sound out of sync.
-    if now.saturating_duration_since(next) > Duration::from_secs(5) {
-      next = now;
-    }
-    next += interval;
+    let mut tick = ticks.take(sink.clock.running().saturating_sub(opened));
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     let (picture, generation) = {
@@ -393,11 +488,22 @@ fn pace(sink: &Sink, output: Output) {
       continue;
     };
     let writing = Instant::now();
+    if sent == 0 {
+      opened = sink.clock.running();
+      ticks = FrameClock::new(sink.fps);
+      tick = ticks.take(Duration::ZERO);
+    }
     match (&output, &picture) {
       (Output::Pipe(input), Picture::Packed(frame)) => {
         let mut slot = input.lock().unwrap_or_else(|p| p.into_inner());
         let Some(stdin) = slot.as_mut() else { return };
-        if stdin.write_all(frame).is_err() {
+        let mut header = Vec::new();
+        if sent == 0 {
+          let format = if cfg!(target_os = "windows") { Format::Nv12 } else { Format::Bgra };
+          header = timed_video::stream_header(format, sink.width, sink.height, sink.fps);
+        }
+        header.extend(timed_video::frame_header(tick, true, frame.len()));
+        if stdin.write_all(&header).and_then(|_| stdin.write_all(frame)).is_err() {
           return;
         }
       }
@@ -416,7 +522,7 @@ fn pace(sink: &Sink, output: Output) {
         if sink.stats.keyframe_wanted.swap(false, Ordering::AcqRel) {
           encoder.request_keyframe();
         }
-        let result = encoder.encode(frame);
+        let result = encoder.encode(frame, tick);
         sink.stats.encoder_drops.store(encoder.dropped(), Ordering::Relaxed);
         if let Err(error) = result {
           sink.fail(error);
@@ -432,7 +538,7 @@ fn pace(sink: &Sink, output: Output) {
         if sink.stats.keyframe_wanted.swap(false, Ordering::AcqRel) {
           encoder.request_keyframe();
         }
-        let result = encoder.encode(*slot);
+        let result = encoder.encode(*slot, tick);
         sink.stats.encoder_drops.store(encoder.dropped(), Ordering::Relaxed);
         // The encoder has already noted whether the fault was its own (see
         // `mf_encoder::Fault`), which decides whether the stream carries on
@@ -447,7 +553,9 @@ fn pace(sink: &Sink, output: Output) {
       #[allow(unreachable_patterns)]
       _ => continue,
     }
-    health.record(sink, writing.elapsed());
+    #[cfg(test)]
+    std::thread::sleep((sink.frame_cost)(sent));
+    health.record(sink, writing.elapsed(), ticks.skipped());
     sent += 1;
     if sent == 1 {
       log::info!("live window capture: first frame after {:?}", started.elapsed());
@@ -494,7 +602,7 @@ impl Health {
     Self { since: Instant::now(), published: 0, sent: 0, slow: 0 }
   }
 
-  fn record(&mut self, sink: &Sink, write_time: Duration) {
+  fn record(&mut self, sink: &Sink, write_time: Duration, skipped: u64) {
     self.sent += 1;
     sink.stats.frames_sent.fetch_add(1, Ordering::Relaxed);
     if write_time > SLOW_WRITE {
@@ -509,7 +617,7 @@ impl Health {
     let seconds = elapsed.as_secs_f64();
     let encoder_drops = sink.stats.encoder_drops.load(Ordering::Relaxed);
     log::info!(
-      "stream health: {encoder_drops} encoder drops so far, window {:.1} new fps, sent {:.1} fps, {} slow writes, \
+      "stream health: {encoder_drops} encoder drops so far, window {:.1} new fps, sent {:.1} fps, {skipped} frames skipped so far, {} slow writes, \
        {} upload stalls so far, {} KB handed to the uploader so far",
       (published - self.published) as f64 / seconds,
       self.sent as f64 / seconds,
@@ -518,5 +626,211 @@ impl Health {
       sink.stats.sent_bytes.load(Ordering::Relaxed) / 1024
     );
     *self = Self { published, ..Self::new() };
+  }
+}
+
+/// Runs the real pacer, encoder and FFmpeg command for a while, with a steady
+/// tone in place of the mixer, and checks how long the stream that comes out is.
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+  use super::super::{ffmpeg_command, window_encoder_args};
+  use super::*;
+  use std::net::TcpListener;
+  use std::process::Stdio;
+
+  const LENGTH: Duration = Duration::from_secs(25);
+
+  struct Made {
+    video: Vec<f64>,
+    audio: Vec<f64>,
+    keyframes: Vec<f64>,
+  }
+
+  fn stream(name: &str, hardware: bool, frame_cost: impl Fn(u64) -> Duration + Send + Sync + 'static) -> Made {
+    let quality = StreamQuality::by_id(Some("1080p60"));
+    let (width, height) = (1280, 720);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let path = std::env::temp_dir().join(format!("cow-stream-length-{name}.ts"));
+    let mut ffmpeg = ffmpeg_command()
+      .args(window_encoder_args(hardware, quality, None, Some(port)))
+      .stdin(Stdio::piped())
+      .stdout(std::fs::File::create(&path).unwrap())
+      .stderr(Stdio::null())
+      .spawn()
+      .unwrap();
+    let input = Arc::new(Mutex::new(ffmpeg.stdin.take()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let fail: FailHandler = Arc::new(|message| panic!("{message}"));
+    let clock = Arc::new(StreamClock::new());
+    let sink = Sink {
+      width,
+      height,
+      fps: quality.fps,
+      hardware,
+      latest: Arc::default(),
+      generation: AtomicU64::new(0),
+      spare: Mutex::new(None),
+      stop: stop.clone(),
+      fail: fail.clone(),
+      rejected: Arc::default(),
+      stats: Arc::default(),
+      clock: clock.clone(),
+      frame_cost: Box::new(frame_cost),
+    };
+    let output = if hardware {
+      let encoder = Arc::new(vt_encoder::VtEncoder::new(width, height, quality).unwrap());
+      encoder.attach(input.clone(), fail).unwrap();
+      Output::Hardware(encoder, platform::new_encoder_pool(width, height).unwrap())
+    } else {
+      Output::Pipe(input.clone())
+    };
+    let surfaces = platform::moving_pictures(width, height).unwrap();
+    std::thread::scope(|scope| {
+      let audio_stop = stop.clone();
+      scope.spawn(move || {
+        let (mut encoder, _) = listener.accept().unwrap();
+        // Timed the way the mixer is.
+        let opened = clock.running();
+        let slice = [0.1f32; 960].map(f32::to_le_bytes).concat();
+        let mut slices = 0;
+        while !audio_stop.load(Ordering::Acquire) {
+          std::thread::sleep(Duration::from_millis(slices * 10).saturating_sub(clock.running() - opened));
+          if encoder.write_all(&slice).is_err() {
+            break;
+          }
+          slices += 1;
+        }
+      });
+      let pictures_stop = stop.clone();
+      let sink = &sink;
+      scope.spawn(move || {
+        for turn in 0usize.. {
+          if pictures_stop.load(Ordering::Acquire) {
+            break;
+          }
+          if hardware {
+            sink.publish_surface(surfaces[turn % surfaces.len()].clone());
+          } else {
+            sink.publish(vec![(turn * 40) as u8; (width * height * 4) as usize]);
+          }
+          std::thread::sleep(Duration::from_millis(16));
+        }
+      });
+      let pacer = scope.spawn(move || pace(sink, output));
+      std::thread::sleep(LENGTH);
+      stop.store(true, Ordering::Release);
+      pacer.join().unwrap();
+      input.lock().unwrap().take();
+    });
+    assert!(ffmpeg.wait().unwrap().success(), "{name}: FFmpeg failed");
+
+    let times = |stream: &str, keyframes: bool| {
+      let out = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,flags"])
+        .args(["-of", "csv=p=0"])
+        .arg(&path)
+        .output()
+        .expect("ffprobe on PATH");
+      String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| !keyframes || line.contains('K'))
+        .filter_map(|line| line.split(',').next()?.parse().ok())
+        .collect::<Vec<f64>>()
+    };
+    Made { video: times("v:0", false), audio: times("a:0", false), keyframes: times("v:0", true) }
+  }
+
+  fn check(name: &str, hardware: bool, frame_cost: u64, frames: std::ops::Range<usize>) {
+    let made = stream(name, hardware, move |_| Duration::from_millis(frame_cost));
+    judge(name, made, frames, 3.0);
+  }
+
+  /// Six seconds in, the picture alone stands still for six seconds.
+  fn check_stall(name: &str, hardware: bool) {
+    let made = stream(name, hardware, |frame| Duration::from_secs(if frame == 360 { 6 } else { 0 }));
+    judge(name, made, 1090..1160, 7.0);
+  }
+
+  fn judge(name: &str, made: Made, frames: std::ops::Range<usize>, keyframe_gap: f64) {
+    let span = |times: &[f64]| times.last().unwrap() - times[0];
+    let widest = |times: &[f64]| times.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+    println!(
+      "{name}: {} frames, video {:.2}s, audio {:.2}s, starts {:.2}s apart, ends {:.2}s apart, \
+       widest frame gap {:.3}s, widest keyframe gap {:.2}s",
+      made.video.len(),
+      span(&made.video),
+      span(&made.audio),
+      (made.video[0] - made.audio[0]).abs(),
+      (made.video.last().unwrap() - made.audio.last().unwrap()).abs(),
+      widest(&made.video),
+      widest(&made.keyframes),
+    );
+    let length = LENGTH.as_secs_f64();
+    assert!((span(&made.video) - length).abs() < 1.0, "{name}: the video is the wrong length");
+    assert!((span(&made.audio) - length).abs() < 1.0, "{name}: the audio is the wrong length");
+    assert!(made.video.windows(2).all(|w| w[1] > w[0]), "{name}: time ran backwards");
+    assert!(frames.contains(&made.video.len()), "{name}: {} frames", made.video.len());
+    // YouTube wants one every four seconds at most.
+    assert!(widest(&made.keyframes) < keyframe_gap, "{name}: keyframes are too far apart");
+  }
+
+  /// `cargo test --lib keeps_its_length -- --ignored --nocapture`
+  #[test]
+  #[ignore = "needs a Mac hardware encoder and ffprobe"]
+  fn gpu_stream_keeps_its_length() {
+    std::thread::scope(|scope| {
+      scope.spawn(|| check("gpu-healthy", true, 0, 1450..1510));
+      scope.spawn(|| check("gpu-half-speed", true, 33, 500..800));
+      scope.spawn(|| check("gpu-very-slow", true, 120, 150..230));
+      scope.spawn(|| check_stall("gpu-stalled", true));
+    });
+  }
+
+  /// What the speed check says about this Mac, and how long it takes to say it.
+  #[test]
+  #[ignore = "measures this computer's encoders"]
+  fn speed_check() {
+    for (tier, width, height) in [("1080p60", 1920, 1080), ("2160p60", 3840, 2160)] {
+      let quality = StreamQuality::by_id(Some(tier));
+      let started = Instant::now();
+      let cancel = Arc::new(AtomicBool::new(false));
+      let gpu = platform::keeps_up(width, height, quality, &cancel);
+      let gpu_took = started.elapsed();
+      let started = Instant::now();
+      let ffmpeg = super::super::ffmpeg_keeps_up(width, height, quality, &cancel);
+      println!("{tier}: GPU {gpu:?} in {gpu_took:?}, FFmpeg {ffmpeg:?} in {:?}", started.elapsed());
+    }
+    // How soon a check that is no longer wanted gets out of the way.
+    let quality = StreamQuality::by_id(Some("2160p60"));
+    for gpu in [true, false] {
+      let cancel = Arc::new(AtomicBool::new(false));
+      let asked = std::thread::scope(|scope| {
+        let check = scope.spawn(|| {
+          if gpu {
+            platform::keeps_up(3840, 2160, quality, &cancel)
+          } else {
+            super::super::ffmpeg_keeps_up(3840, 2160, quality, &cancel)
+          }
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        cancel.store(true, Ordering::Release);
+        let asked = Instant::now();
+        assert_eq!(check.join().unwrap(), None);
+        asked.elapsed()
+      });
+      println!("cancelled 4K60 check ({}) stopped in {asked:?}", if gpu { "GPU" } else { "FFmpeg" });
+      assert!(asked < Duration::from_millis(400));
+    }
+  }
+
+  #[test]
+  #[ignore = "needs a Mac hardware encoder and ffprobe"]
+  fn ffmpeg_stream_keeps_its_length() {
+    std::thread::scope(|scope| {
+      scope.spawn(|| check("ffmpeg-healthy", false, 0, 1450..1510));
+      scope.spawn(|| check("ffmpeg-half-speed", false, 33, 500..800));
+      scope.spawn(|| check_stall("ffmpeg-stalled", false));
+    });
   }
 }

@@ -62,7 +62,9 @@ export interface StreamTier {
 export interface StreamPlan {
   quality: string
   height: number
+  // 30 on a 60 fps tier when this computer can't keep up with 60.
   fps: number
+  pickedFps: number
   videoKbps: number
   audioKbps: number
   encoder: string
@@ -845,9 +847,13 @@ export const useStreamOutput = () => {
   }
 
   // Reads what the broadcast would be at the chosen quality, and keeps the
-  // tiers and the live window's size for the pickers.
-  const getPlan = async () => {
-    const plan = await invokeTauri<StreamPlan>("stream_plan", { quality: quality.value })
+  // tiers and the live window's size for the pickers. `checkSpeed` also measures
+  // whether this computer can keep up with 60 fps (a second or so, once).
+  const getPlan = async (checkSpeed = false) => {
+    const plan = await invokeTauri<StreamPlan>("stream_plan", {
+      quality: quality.value,
+      checkSpeed,
+    })
     tiers.value = plan.tiers
     sourceHeight.value = plan.sourceHeight
     // A saved tier this computer can't produce falls back to the default.

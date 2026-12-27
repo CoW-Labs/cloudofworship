@@ -288,7 +288,7 @@ const runChecks = async () => {
   await listAudioDevices()
   void restartMeter()
 
-  getPlan()
+  getPlan(true)
     .then((result) => id === run && (plan.value = result))
     .catch((error) => console.warn("Couldn't read the stream plan:", error))
 
@@ -322,8 +322,11 @@ watch(preflightOpen, (open) => {
 // internet verdict, and the encoder can differ by codec.
 watch(quality, () => {
   if (!preflightOpen.value) return
-  getPlan()
-    .then((result) => (plan.value = result))
+  // The old answer isn't about this quality, and measuring takes a moment.
+  plan.value = null
+  const picked = quality.value
+  getPlan(true)
+    .then((result) => picked === quality.value && (plan.value = result))
     .catch((error) => console.warn("Couldn't read the stream plan:", error))
 })
 
@@ -483,20 +486,31 @@ const audioRow = computed<Row>(() => {
   }
 })
 
+// 60 fps was picked, but this computer measured too slow for it.
+const steppedDown = computed(
+  () => !!plan.value && plan.value.fps < plan.value.pickedFps
+)
+
 const qualityRow = computed<Row>(() => {
   if (!plan.value)
     return { key: "quality", label: "Quality", value: "…", state: "checking" }
   const { height, fps, videoKbps, audioKbps } = plan.value
+  const hints = [
+    steppedDown.value
+      ? `This computer can't keep up with ${plan.value.pickedFps} fps, so we'll stream at ${fps}. Same size, still smooth.`
+      : "",
+    qualityIsUpscaled.value
+      ? `Your live window is ${sourceHeight.value}p, so this is an upscale. It won't look sharper than ${sourceHeight.value}p.`
+      : "",
+  ].filter(Boolean)
   return {
     key: "quality",
     label: "Quality",
     value: `${
       height === 2160 ? "4K" : `${height}p`
     } · ${fps} fps · ${formatMbps((videoKbps + audioKbps) / 1000)} Mbps`,
-    state: qualityIsUpscaled.value ? "warn" : "ok",
-    hint: qualityIsUpscaled.value
-      ? `Your live window is ${sourceHeight.value}p, so this is an upscale. It won't look sharper than ${sourceHeight.value}p.`
-      : undefined,
+    state: hints.length ? "warn" : "ok",
+    hint: hints.join(" ") || undefined,
   }
 })
 

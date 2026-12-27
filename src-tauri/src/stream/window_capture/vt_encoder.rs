@@ -4,8 +4,8 @@
 //! them to VideoToolbox. A separate writer delivers encoded frames to FFmpeg.
 //!
 //! The encoder is built for a fixed size and rate and fed one surface per tick
-//! of the pacer; presentation times are the frame index at the tier's rate, so
-//! the stream is constant frame rate and carries no B-frames.
+//! of the pacer. Presentation times are the pacer's ticks at the tier's rate,
+//! and each frame keeps its tick all the way to FFmpeg. No B-frames.
 
 use std::ffi::{c_char, c_void};
 use std::io::Write;
@@ -24,7 +24,7 @@ use core_foundation::string::{CFString, CFStringRef};
 
 use super::super::quality::Codec;
 use super::super::StreamQuality;
-use super::FailHandler;
+use super::{encoded_format, timed_video, EncodedFrame, FailHandler};
 
 type OSStatus = i32;
 type Session = *mut c_void;
@@ -149,7 +149,7 @@ extern "C" {
 
 /// Where encoded frames go, and who hears about a failure.
 struct Output {
-  frames: mpsc::SyncSender<Vec<u8>>,
+  frames: mpsc::SyncSender<EncodedFrame>,
   fail: FailHandler,
 }
 
@@ -172,10 +172,11 @@ pub struct VtEncoder {
   session: Session,
   state: *mut CallbackState,
   fps: i32,
-  /// Frames submitted so far, which is also the next presentation index.
+  width: u32,
+  height: u32,
+  codec: Codec,
+  /// Frames submitted so far.
   submitted: AtomicU64,
-  /// Dropped frames already made up for.
-  repaid: AtomicU64,
   /// The next frame must be a keyframe (a viewer or pusher just joined).
   keyframe_wanted: AtomicBool,
   writer: Mutex<Option<JoinHandle<()>>>,
@@ -245,8 +246,10 @@ impl VtEncoder {
       session,
       state,
       fps: quality.fps as i32,
+      width,
+      height,
+      codec: quality.codec,
       submitted: AtomicU64::new(0),
-      repaid: AtomicU64::new(0),
       keyframe_wanted: AtomicBool::new(false),
       writer: Mutex::new(None),
       written: Arc::new(AtomicU64::new(0)),
@@ -331,16 +334,21 @@ impl VtEncoder {
   /// writer is healthy. Never discard a reference frame to make room.
   pub fn attach(&self, stdin: Arc<Mutex<Option<ChildStdin>>>, fail: FailHandler) -> Result<(), String> {
     let capacity = self.fps as usize;
-    let (frames, pending) = mpsc::sync_channel::<Vec<u8>>(capacity);
+    let (frames, pending) = mpsc::sync_channel::<EncodedFrame>(capacity);
     let written = self.written.clone();
     let on_failure = fail.clone();
+    let mut header =
+      timed_video::stream_header(encoded_format(self.codec), self.width, self.height, self.fps as u32);
     let writer = std::thread::Builder::new()
       .name("cow-stream-video-writer".into())
       .spawn(move || {
         for frame in pending {
           let mut slot = stdin.lock().unwrap_or_else(|p| p.into_inner());
           let Some(pipe) = slot.as_mut() else { return };
-          if pipe.write_all(&frame).is_err() {
+          header.extend(timed_video::frame_header(frame.tick, frame.keyframe, frame.data.len()));
+          let sent = pipe.write_all(&header).and_then(|_| pipe.write_all(&frame.data));
+          header.clear();
+          if sent.is_err() {
             drop(slot);
             on_failure("The stream encoder stopped accepting video.".into());
             return;
@@ -362,33 +370,19 @@ impl VtEncoder {
     self.keyframe_wanted.store(true, Ordering::Release);
   }
 
-  /// Submits one picture as the next frame of the stream.
-  ///
-  /// FFmpeg times this video by counting frames, so every tick of the pacer
-  /// has to come out as exactly one frame. When rate control drops a frame
-  /// (a scene change that outruns the bitrate cap), the same picture is
-  /// submitted again straight away: the repeat costs almost nothing, and
-  /// video stays in step with the audio instead of falling behind by a frame
-  /// per drop.
-  pub fn encode(&self, surface: &CVPixelBuffer) -> Result<(), String> {
-    // More than a few at once means the encoder is overloaded, not unlucky;
-    // piling repeats on top would only make that worse.
-    const MAX_REPEATS: u64 = 4;
-    let dropped = unsafe { &*self.state }.dropped.load(Ordering::Relaxed);
-    let owed = dropped.saturating_sub(self.repaid.load(Ordering::Relaxed));
-    let repeats = owed.min(MAX_REPEATS);
-    self.repaid.store(dropped, Ordering::Relaxed);
-    let mut force = self.keyframe_wanted.swap(false, Ordering::AcqRel);
-    for _ in 0..=repeats {
-      self.submit(surface, std::mem::take(&mut force))?;
-    }
+  /// Submits one picture as the frame at `tick`. If rate control drops it (a
+  /// scene change that outruns the bitrate cap), the stream simply has no
+  /// frame at that tick; the ones after it keep their own times.
+  pub fn encode(&self, surface: &CVPixelBuffer, tick: u64) -> Result<(), String> {
+    let force = self.keyframe_wanted.swap(false, Ordering::AcqRel);
+    self.submit(surface, tick, force)?;
     if unsafe { &*self.state }.failed.load(Ordering::Acquire) {
       return Err("The stream encoder stopped accepting video.".into());
     }
     Ok(())
   }
 
-  fn submit(&self, surface: &CVPixelBuffer, force_keyframe: bool) -> Result<(), String> {
+  fn submit(&self, surface: &CVPixelBuffer, tick: u64, force_keyframe: bool) -> Result<(), String> {
     let capacity = self.capacity.load(Ordering::Acquire);
     if capacity > 0 {
       // Only the pacer waits. The writer and VideoToolbox remain free to
@@ -405,8 +399,8 @@ impl VtEncoder {
         std::thread::sleep(Duration::from_millis(2));
       }
     }
-    let index = self.submitted.fetch_add(1, Ordering::Relaxed) as i64;
-    let pts = CMTime { value: index, timescale: self.fps, flags: CM_TIME_VALID, epoch: 0 };
+    self.submitted.fetch_add(1, Ordering::Relaxed);
+    let pts = CMTime { value: tick as i64, timescale: self.fps, flags: CM_TIME_VALID, epoch: 0 };
     let duration = CMTime { value: 1, timescale: self.fps, flags: CM_TIME_VALID, epoch: 0 };
     let mut info = 0u32;
     let properties = force_keyframe.then(|| unsafe {
@@ -422,7 +416,8 @@ impl VtEncoder {
         pts,
         duration,
         properties.as_ref().map_or(std::ptr::null(), |p| p.as_concrete_TypeRef()),
-        std::ptr::null_mut(),
+        // Handed back with the encoded frame.
+        tick as usize as *mut c_void,
         &mut info,
       )
     };
@@ -432,13 +427,19 @@ impl VtEncoder {
     Ok(())
   }
 
+  /// Waits until every submitted frame has come out.
+  pub fn finish(&self) {
+    let everything = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
+    unsafe { VTCompressionSessionCompleteFrames(self.session, everything) };
+  }
+
   /// Frames the encoder has produced so far.
   #[cfg(test)]
   fn frames_out(&self) -> u64 {
     unsafe { &*self.state }.frames_out.load(Ordering::Relaxed)
   }
 
-  /// Frames rate control discarded so far (each was made up for by a repeat).
+  /// Frames rate control discarded so far.
   pub fn dropped(&self) -> u64 {
     unsafe { &*self.state }.dropped.load(Ordering::Relaxed)
   }
@@ -451,11 +452,10 @@ impl VtEncoder {
 
 impl Drop for VtEncoder {
   fn drop(&mut self) {
+    // Flush what's in flight, then tear the session down. The callback can't
+    // fire again after Invalidate returns, so the state is freed after it.
+    self.finish();
     unsafe {
-      // Flush what's in flight, then tear the session down. The callback can't
-      // fire again after Invalidate returns, so the state is freed after it.
-      let invalid = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
-      VTCompressionSessionCompleteFrames(self.session, invalid);
       VTCompressionSessionInvalidate(self.session);
       CFRelease(self.session as CFTypeRef);
       drop(Box::from_raw(self.state));
@@ -469,7 +469,7 @@ impl Drop for VtEncoder {
 /// VideoToolbox calls this once per encoded frame, in order, on its own thread.
 extern "C" fn on_encoded(
   refcon: *mut c_void,
-  _frame_refcon: *mut c_void,
+  frame_refcon: *mut c_void,
   status: OSStatus,
   info_flags: u32,
   sample: SampleBuffer,
@@ -481,10 +481,10 @@ extern "C" fn on_encoded(
   }
   let mut scratch = state.scratch.lock().unwrap_or_else(|p| p.into_inner());
   scratch.clear();
-  if unsafe { access_unit(sample, state.codec, &mut scratch) }.is_none() {
+  let Some(keyframe) = (unsafe { access_unit(sample, state.codec, &mut scratch) }) else {
     state.failed.store(true, Ordering::Release);
     return;
-  }
+  };
   state.frames_out.fetch_add(1, Ordering::Relaxed);
 
   #[cfg(test)]
@@ -492,8 +492,9 @@ extern "C" fn on_encoded(
 
   let guard = state.output.lock().unwrap_or_else(|p| p.into_inner());
   let Some(output) = guard.as_ref() else { return };
+  let frame = EncodedFrame { tick: frame_refcon as usize as u64, keyframe, data: scratch.clone() };
   if !state.failed.load(Ordering::Acquire)
-    && output.frames.try_send(scratch.clone()).is_err()
+    && output.frames.try_send(frame).is_err()
     && !state.failed.swap(true, Ordering::AcqRel)
   {
     (output.fail)("The stream encoder could not keep up with the video output.".into());
@@ -503,8 +504,8 @@ extern "C" fn on_encoded(
 /// Writes one frame as an Annex B access unit: a delimiter, the parameter sets
 /// on keyframes (so a pusher that reconnects mid-stream can start decoding),
 /// then the frame's NAL units with start codes in place of VideoToolbox's
-/// length prefixes.
-unsafe fn access_unit(sample: SampleBuffer, codec: Codec, out: &mut Vec<u8>) -> Option<()> {
+/// length prefixes. Returns whether it is a keyframe.
+unsafe fn access_unit(sample: SampleBuffer, codec: Codec, out: &mut Vec<u8>) -> Option<bool> {
   const START: [u8; 4] = [0, 0, 0, 1];
   out.extend_from_slice(&START);
   match codec {
@@ -583,7 +584,7 @@ unsafe fn access_unit(sample: SampleBuffer, codec: Codec, out: &mut Vec<u8>) -> 
     out.extend_from_slice(&bytes[at..at + length]);
     at += length;
   }
-  Some(())
+  Some(keyframe)
 }
 
 #[cfg(test)]
@@ -667,9 +668,9 @@ mod tests {
     let failure = failed.clone();
     encoder.attach(input.clone(), Arc::new(move |_| failure.store(true, Ordering::Release))).unwrap();
     for index in 0..90 {
-      encoder.encode(&frames[index % 2]).unwrap();
+      encoder.encode(&frames[index % 2], index as u64).unwrap();
     }
-    drop_flush(&encoder);
+    encoder.finish();
     let expected = encoder.take_output();
     assert!(encoder.frames_out() >= 85);
     drop(encoder);
@@ -677,8 +678,18 @@ mod tests {
     let actual = reader.join().unwrap();
     assert!(actual.status.success());
     assert!(!failed.load(Ordering::Acquire));
-    assert_eq!(actual.stdout.len(), expected.len());
-    assert!(actual.stdout == expected);
+    // The pipe carries the same frames, each with its time in front.
+    const DELIMITER: &[u8] = &[0, 0, 0, 1, 0x09, 0xF0];
+    let starts: Vec<usize> =
+      expected.windows(DELIMITER.len()).enumerate().filter(|(_, w)| *w == DELIMITER).map(|(i, _)| i).collect();
+    let mut rest = &actual.stdout[timed_video::stream_header(encoded_format(quality.codec), 1920, 1080, 30).len()..];
+    for (n, &start) in starts.iter().enumerate() {
+      let frame = &expected[start..starts.get(n + 1).copied().unwrap_or(expected.len())];
+      let header = timed_video::frame_header(0, false, frame.len()).len();
+      assert!(rest[header..].starts_with(frame), "frame {n} arrives whole and in order");
+      rest = &rest[header + frame.len()..];
+    }
+    assert!(rest.is_empty());
   }
 
   /// Encodes ten seconds of 4K60 and reports whether the Mac kept up. Needs a
@@ -701,10 +712,10 @@ mod tests {
     let mut slowest = Duration::ZERO;
     for index in 0..frames {
       let begin = Instant::now();
-      encoder.encode(&surfaces[(index % distinct as u64) as usize]).expect("encode");
+      encoder.encode(&surfaces[(index % distinct as u64) as usize], index).expect("encode");
       slowest = slowest.max(begin.elapsed());
     }
-    drop_flush(&encoder);
+    encoder.finish();
     let elapsed = started.elapsed();
     let bytes = encoder.take_output();
     let fps = frames as f64 / elapsed.as_secs_f64();
@@ -720,10 +731,8 @@ mod tests {
     );
     std::fs::write(std::env::var("VT_TEST_OUT").unwrap_or("/tmp/vt-4k60.h264".into()), &bytes)
       .unwrap();
-    // Every tick comes out as a frame; a few repeats for the very last drops
-    // may still be owed when the test stops submitting.
     assert!(
-      encoder.frames_out() + 5 >= frames,
+      encoder.frames_out() + encoder.dropped() >= frames,
       "{} frames out for {frames} submitted",
       encoder.frames_out()
     );
@@ -734,20 +743,15 @@ mod tests {
     );
   }
 
-  fn drop_flush(encoder: &VtEncoder) {
-    let invalid = CMTime { value: 0, timescale: 0, flags: 0, epoch: 0 };
-    unsafe { VTCompressionSessionCompleteFrames(encoder.session, invalid) };
-  }
-
   #[test]
   #[ignore]
   fn annex_b_starts_with_parameter_sets_on_the_first_frame() {
     let encoder = VtEncoder::new(1280, 720, StreamQuality::by_id(None)).expect("encoder");
     let surface = synthetic_surface(1280, 720, 10);
-    for _ in 0..10 {
-      encoder.encode(&surface).expect("encode");
+    for tick in 0..10 {
+      encoder.encode(&surface, tick).expect("encode");
     }
-    drop_flush(&encoder);
+    encoder.finish();
     let bytes = encoder.take_output();
     assert_eq!(&bytes[..6], &[0, 0, 0, 1, 0x09, 0xF0]);
     let types: Vec<u8> = bytes
@@ -770,17 +774,17 @@ mod tests {
     let idr_count = |bytes: &[u8]| {
       bytes.windows(5).filter(|w| w[..4] == [0, 0, 0, 1] && w[4] & 0x1F == 5).count()
     };
-    for _ in 0..20 {
-      encoder.encode(&surface).expect("encode");
+    for tick in 0..20 {
+      encoder.encode(&surface, tick).expect("encode");
     }
-    drop_flush(&encoder);
+    encoder.finish();
     // The default keyframe interval is two seconds, so 20 frames hold only the first.
     assert_eq!(idr_count(&encoder.take_output()), 1);
     encoder.request_keyframe();
-    for _ in 0..5 {
-      encoder.encode(&surface).expect("encode");
+    for tick in 20..25 {
+      encoder.encode(&surface, tick).expect("encode");
     }
-    drop_flush(&encoder);
+    encoder.finish();
     assert_eq!(idr_count(&encoder.take_output()), 1, "a keyframe within the next frames");
   }
 

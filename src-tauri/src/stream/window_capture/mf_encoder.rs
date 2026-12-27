@@ -12,9 +12,9 @@
 //! their event queue, when they can take a frame (`METransformNeedInput`) and
 //! when one is encoded (`METransformHaveOutput`). One thread here waits on
 //! those events and collects the output; the pacer submits frames, waiting
-//! for the encoder's go-ahead. Frames are stamped by index at the tier's rate,
-//! so the stream is constant frame rate, and low-latency mode keeps B-frames
-//! out of it.
+//! for the encoder's go-ahead. Frames are stamped with the pacer's ticks at the
+//! tier's rate and keep them all the way to FFmpeg, and low-latency mode keeps
+//! B-frames out.
 
 use std::ffi::c_void;
 use std::io::Write;
@@ -39,7 +39,8 @@ use windows::Win32::System::Variant::VARIANT;
 
 use super::super::quality::Codec;
 use super::super::StreamQuality;
-use super::FailHandler;
+use super::timed_video::{self, KeyframeTimer, PendingFrames};
+use super::{encoded_format, EncodedFrame, FailHandler};
 
 /// Encoder input textures. The encoder can hold a few frames at once in
 /// low-latency mode; the rest let a new picture land while those are read.
@@ -60,17 +61,18 @@ pub struct MfEncoder {
   _manager: IMFDXGIDeviceManager,
   /// The encoder's input textures, written by the GPU video processor.
   pool: Vec<ID3D11Texture2D>,
-  /// For each texture, the index of the last frame submitted from it.
+  /// For each texture, the index of the last frame submitted from it, for
+  /// picking the one unused longest.
   last_use: Mutex<Vec<Option<u64>>>,
   fps: u32,
-  #[cfg_attr(not(test), allow(dead_code))]
+  width: u32,
+  height: u32,
   codec: Codec,
   name: String,
   /// Frames submitted so far, which is also the next frame's index.
   submitted: AtomicU64,
-  /// Dropped frames already made up for.
-  repaid: AtomicU64,
   keyframe_wanted: AtomicBool,
+  keyframes: Mutex<KeyframeTimer>,
   shared: Arc<Shared>,
   events: Mutex<Option<Worker>>,
   writer: Mutex<Option<Worker>>,
@@ -85,10 +87,15 @@ struct Shared {
   /// Frames the encoder has said it can take and hasn't been given yet.
   credits: Mutex<u32>,
   credit_ready: Condvar,
-  /// Frames encoded (or dropped by the encoder) so far, in order: frame `n`'s
-  /// texture is free again once this passes `n`.
+  /// Frames encoded (or dropped by the encoder) so far.
   completed: AtomicU64,
   dropped: AtomicU64,
+  fps: u32,
+  /// The frames inside the encoder.
+  pending: Mutex<PendingFrames>,
+  /// A frame came out after one that belongs behind it (B-frames, although
+  /// they are asked to be off).
+  reordered: AtomicBool,
   failed: AtomicBool,
   /// Why it failed, for the pacer to pass on.
   reason: Mutex<Option<String>>,
@@ -105,7 +112,7 @@ struct Shared {
 }
 
 struct Output {
-  frames: mpsc::SyncSender<Vec<u8>>,
+  frames: mpsc::SyncSender<EncodedFrame>,
   fail: FailHandler,
 }
 
@@ -266,6 +273,9 @@ impl MfEncoder {
       credit_ready: Condvar::new(),
       completed: AtomicU64::new(0),
       dropped: AtomicU64::new(0),
+      fps: quality.fps.max(1),
+      pending: Mutex::new(PendingFrames::default()),
+      reordered: AtomicBool::new(false),
       failed: AtomicBool::new(false),
       reason: Mutex::new(None),
       written: AtomicU64::new(0),
@@ -296,11 +306,13 @@ impl MfEncoder {
       pool,
       last_use: Mutex::new(vec![None; POOL_SIZE]),
       fps: quality.fps,
+      width,
+      height,
       codec: quality.codec,
       name,
       submitted: AtomicU64::new(0),
-      repaid: AtomicU64::new(0),
       keyframe_wanted: AtomicBool::new(false),
+      keyframes: Mutex::new(KeyframeTimer::new(quality.keyframe_interval())),
       shared,
       events: Mutex::new(Some(events)),
       writer: Mutex::new(None),
@@ -329,25 +341,30 @@ impl MfEncoder {
   /// or `None` while every one of them is still queued in the encoder (the
   /// caller keeps showing the previous picture).
   pub fn free_texture(&self) -> Option<usize> {
-    let completed = self.shared.completed.load(Ordering::Acquire);
     let last_use = self.last_use.lock().unwrap_or_else(|p| p.into_inner());
+    let pending = self.shared.pending.lock().unwrap_or_else(|p| p.into_inner());
     // Least recently used first, so a texture just handed over is never the
     // one overwritten.
     (0..self.pool.len())
-      .filter(|&slot| last_use[slot].is_none_or(|frame| frame < completed))
+      .filter(|&slot| !pending.uses(slot))
       .min_by_key(|&slot| last_use[slot].map_or(-1, |frame| frame as i64))
   }
 
   /// Sends encoded frames to `stdin` from a writer thread of their own, so a
   /// slow pipe never holds up the encoder.
   pub fn attach(&self, stdin: Arc<Mutex<Option<ChildStdin>>>, fail: FailHandler) -> Result<(), String> {
-    let (frames, pending) = mpsc::sync_channel::<Vec<u8>>(self.fps as usize);
+    let (frames, pending) = mpsc::sync_channel::<EncodedFrame>(self.fps as usize);
     let shared = self.shared.clone();
+    let mut header =
+      timed_video::stream_header(encoded_format(self.codec), self.width, self.height, self.fps);
     let writer = Worker::spawn("cow-stream-video-writer", move || {
         for frame in pending {
           let mut slot = stdin.lock().unwrap_or_else(|p| p.into_inner());
           let Some(pipe) = slot.as_mut() else { return };
-          if pipe.write_all(&frame).is_err() {
+          header.extend(timed_video::frame_header(frame.tick, frame.keyframe, frame.data.len()));
+          let sent = pipe.write_all(&header).and_then(|_| pipe.write_all(&frame.data));
+          header.clear();
+          if sent.is_err() {
             drop(slot);
             shared.fail("The stream encoder stopped accepting video.".into(), Fault::Output);
             return;
@@ -366,29 +383,27 @@ impl MfEncoder {
     self.keyframe_wanted.store(true, Ordering::Release);
   }
 
-  /// Encodes the picture in `slot` as the next frame, plus a repeat of it for
-  /// each frame the encoder dropped since the last call, so the stream keeps
-  /// its frame count (FFmpeg times it by position).
-  pub fn encode(&self, slot: usize) -> Result<(), String> {
-    const MAX_REPEATS: u64 = 4;
-    let dropped = self.shared.dropped.load(Ordering::Relaxed);
-    let owed = dropped.saturating_sub(self.repaid.load(Ordering::Relaxed));
-    self.repaid.store(dropped, Ordering::Relaxed);
-    let mut force = self.keyframe_wanted.swap(false, Ordering::AcqRel);
-    for _ in 0..=owed.min(MAX_REPEATS) {
-      if let Err(error) = self.submit(slot, std::mem::take(&mut force)) {
-        // Anything not already put down to the output is the encoder's own.
-        self.shared.fail(error.clone(), Fault::Gpu);
-        return Err(error);
-      }
-    }
-    Ok(())
+  /// Encodes the picture in `slot` as the frame at `tick`. Ticks only go up.
+  pub fn encode(&self, slot: usize, tick: u64) -> Result<(), String> {
+    let asked = self.keyframe_wanted.swap(false, Ordering::AcqRel);
+    let force = self.keyframes.lock().unwrap_or_else(|p| p.into_inner()).wants(tick, asked);
+    self.submit(slot, tick, force).map_err(|error| {
+      // Anything not already put down to the output is the encoder's own.
+      self.shared.fail(error.clone(), Fault::Gpu);
+      error
+    })
   }
 
-  fn submit(&self, slot: usize, keyframe: bool) -> Result<(), String> {
+  fn submit(&self, slot: usize, tick: u64, keyframe: bool) -> Result<(), String> {
     self.wait_for_room()?;
     let index = self.submitted.fetch_add(1, Ordering::AcqRel);
-    self.last_use.lock().unwrap_or_else(|p| p.into_inner())[slot] = Some(index);
+    {
+      // Before the encoder has it: the frame can come out on the event thread
+      // before `ProcessInput` returns, and the capture mustn't take its texture.
+      let mut last_use = self.last_use.lock().unwrap_or_else(|p| p.into_inner());
+      self.shared.pending.lock().unwrap_or_else(|p| p.into_inner()).push(tick, slot);
+      last_use[slot] = Some(index);
+    }
     let duration = HNS_PER_SECOND / self.fps.max(1) as i64;
     unsafe {
       let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &self.pool[slot], 0, false)
@@ -400,7 +415,7 @@ impl MfEncoder {
       }
       let sample = MFCreateSample().map_err(|e| format!("Could not create a video sample ({e})."))?;
       sample.AddBuffer(&buffer).map_err(|e| format!("Could not fill a video sample ({e})."))?;
-      sample.SetSampleTime(index as i64 * duration).map_err(|e| format!("Could not time a frame ({e})."))?;
+      sample.SetSampleTime(tick_time(tick, self.fps)).map_err(|e| format!("Could not time a frame ({e})."))?;
       sample.SetSampleDuration(duration).map_err(|e| format!("Could not time a frame ({e})."))?;
       if keyframe {
         let _ = self.codec_api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32));
@@ -459,7 +474,7 @@ impl MfEncoder {
     }
   }
 
-  /// Frames the encoder dropped so far (each made up for by a repeat).
+  /// Frames the encoder dropped so far.
   pub fn dropped(&self) -> u64 {
     self.shared.dropped.load(Ordering::Relaxed)
   }
@@ -626,6 +641,22 @@ fn collect_output(transform: &IMFTransform, shared: &Shared, codec: Codec) -> Re
     Err(error) if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
     Err(error) => return Err(format!("The hardware encoder failed to deliver a frame ({error}).")),
   }
+  let reported = sample
+    .as_ref()
+    .and_then(|sample| unsafe { sample.GetSampleTime() }.ok())
+    .map(|time| time_tick(time, shared.fps));
+  let finished = shared.pending.lock().unwrap_or_else(|p| p.into_inner()).finish(reported);
+  let Some(timed_video::FinishedFrame { tick, lost, reordered }) = finished else {
+    return Err("The hardware encoder produced a frame it wasn't given.".into());
+  };
+  // FFmpeg puts these right as long as each keeps its own time.
+  if reordered && !shared.reordered.swap(true, Ordering::AcqRel) {
+    log::warn!("stream: the hardware encoder sends frames out of order");
+  }
+  if lost > 0 {
+    shared.dropped.fetch_add(lost, Ordering::Relaxed);
+    shared.completed.fetch_add(lost, Ordering::AcqRel);
+  }
   let Some(sample) = sample else {
     shared.dropped.fetch_add(1, Ordering::Relaxed);
     shared.completed.fetch_add(1, Ordering::AcqRel);
@@ -654,12 +685,22 @@ fn collect_output(transform: &IMFTransform, shared: &Shared, codec: Codec) -> Re
 
   let guard = shared.output.lock().unwrap_or_else(|p| p.into_inner());
   if let Some(output) = guard.as_ref() {
-    if output.frames.try_send(scratch.clone()).is_err() {
+    let frame = EncodedFrame { tick, keyframe, data: scratch.clone() };
+    if output.frames.try_send(frame).is_err() {
       drop(guard);
       shared.fail("The stream encoder could not keep up with the video output.".into(), Fault::Output);
     }
   }
   Ok(())
+}
+
+/// A tick as Media Foundation time, and back.
+fn tick_time(tick: u64, fps: u32) -> i64 {
+  (tick as i64 * HNS_PER_SECOND) / fps.max(1) as i64
+}
+
+fn time_tick(time: i64, fps: u32) -> u64 {
+  ((time.max(0) as u128 * fps as u128 + HNS_PER_SECOND as u128 / 2) / HNS_PER_SECOND as u128) as u64
 }
 
 /// The NAL unit types that matter here, per codec.
@@ -882,9 +923,22 @@ fn friendly_name(activate: &IMFActivate) -> String {
   }
 }
 
+/// How long the self-test may take before the driver counts as hung.
+const CHECK_LIMIT: Duration = Duration::from_secs(10);
+
+const CANCELLED: &str = "the check was no longer needed";
+
 type CheckKey = (u32, u32, u32, u32, bool);
+/// What the self-test found.
+#[derive(Clone)]
+struct Checked {
+  name: String,
+  /// Fast enough for the tier's frame rate (only measured above 30 fps).
+  fast: bool,
+}
+
 /// Self-test results by size, rate, bitrate and codec.
-static CHECKED: Mutex<Option<std::collections::HashMap<CheckKey, Result<String, String>>>> =
+static CHECKED: Mutex<Option<std::collections::HashMap<CheckKey, Result<Checked, String>>>> =
   Mutex::new(None);
 
 /// Whether this computer can hardware-encode `quality` at `width`×`height`,
@@ -892,6 +946,21 @@ static CHECKED: Mutex<Option<std::collections::HashMap<CheckKey, Result<String, 
 /// the way the window capture makes its own. Going live then either uses the
 /// encoder for the whole session or never tries it.
 pub fn available(width: u32, height: u32, quality: StreamQuality) -> Result<String, String> {
+  check(width, height, quality, &Arc::new(AtomicBool::new(false))).map(|checked| checked.name)
+}
+
+/// Whether the encoder is fast enough for `quality`, or `None` when it can't be
+/// used at all, or once `cancel` is set.
+pub fn keeps_up(width: u32, height: u32, quality: StreamQuality, cancel: &Arc<AtomicBool>) -> Option<bool> {
+  check(width, height, quality, cancel).ok().map(|checked| checked.fast)
+}
+
+fn check(
+  width: u32,
+  height: u32,
+  quality: StreamQuality,
+  cancel: &Arc<AtomicBool>,
+) -> Result<Checked, String> {
   if !ALLOWED.load(Ordering::Acquire) {
     return Err("turned off remotely".into());
   }
@@ -908,20 +977,34 @@ pub fn available(width: u32, height: u32, quality: StreamQuality) -> Result<Stri
   log::info!("stream: checking the GPU encoder for {width}x{height} @ {} fps", quality.fps);
   let started = Instant::now();
   let (sender, outcome) = mpsc::channel();
+  let cancelled = cancel.clone();
   let spawned = std::thread::Builder::new().name("cow-stream-mf-check".into()).spawn(move || {
     join_com();
-    let _ = sender.send(self_test(width, height, quality));
+    let _ = sender.send(self_test(width, height, quality, &cancelled));
   });
   let result = match spawned {
     Err(error) => Err(format!("could not start the check ({error})")),
-    Ok(_) => match outcome.recv_timeout(Duration::from_secs(8)) {
-      Ok(result) => result,
-      Err(_) => {
-        mark_broken("the check did not finish in 8 seconds");
-        Err("the check did not finish in 8 seconds".into())
+    Ok(_) => loop {
+      match outcome.recv_timeout(Duration::from_millis(20)) {
+        Ok(result) => break result,
+        // Says nothing about the encoder. The thread sees the same flag and
+        // stops at its next frame, unless the driver is hung.
+        Err(_) if cancel.load(Ordering::Acquire) => {
+          let _ = outcome.recv_timeout(Duration::from_millis(400));
+          break Err(CANCELLED.into());
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) if started.elapsed() < CHECK_LIMIT => {}
+        Err(_) => {
+          mark_broken("the check did not finish in time");
+          break Err("the check did not finish in time".into());
+        }
       }
     },
   };
+  // A cancelled check has no answer worth keeping.
+  if cancel.load(Ordering::Acquire) {
+    return result;
+  }
   log::info!("stream: GPU encoder check took {} ms", started.elapsed().as_millis());
   CHECKED
     .lock()
@@ -950,21 +1033,39 @@ pub fn set_allowed(allowed: bool) {
   }
 }
 
+/// Whether a stream started now would try this encoder.
+pub fn usable() -> bool {
+  ALLOWED.load(Ordering::Acquire) && !broken()
+}
+
 /// Whether `mark_broken` was called in this run.
 pub fn broken() -> bool {
   BROKEN.load(Ordering::Acquire)
 }
 
-fn self_test(width: u32, height: u32, quality: StreamQuality) -> Result<String, String> {
+fn self_test(
+  width: u32,
+  height: u32,
+  quality: StreamQuality,
+  cancel: &AtomicBool,
+) -> Result<Checked, String> {
+  // Enough for a driver that uses B-frames to show it.
+  const FRAMES: usize = 16;
   let device = test_device()?;
   let encoder = MfEncoder::new(&device, width, height, quality)?;
   let name = encoder.name().to_string();
   log::info!("stream: {name} started; test-encoding a few frames");
   let started = Instant::now();
-  for frame in 0..4 {
-    encoder.encode(frame % POOL_SIZE)?;
+  for frame in 0..FRAMES {
+    if cancel.load(Ordering::Acquire) {
+      return Err(CANCELLED.into());
+    }
+    encoder.encode(frame % POOL_SIZE, frame as u64)?;
   }
   while encoder.shared.completed.load(Ordering::Acquire) == 0 {
+    if cancel.load(Ordering::Acquire) {
+      return Err(CANCELLED.into());
+    }
     if encoder.shared.failed.load(Ordering::Acquire) || started.elapsed() > Duration::from_secs(3) {
       return Err(format!("{name} produced no video"));
     }
@@ -973,7 +1074,63 @@ fn self_test(width: u32, height: u32, quality: StreamQuality) -> Result<String, 
   if encoder.shared.parameter_sets.lock().unwrap_or_else(|p| p.into_inner()).is_empty() {
     return Err(format!("{name} gave no stream headers"));
   }
-  Ok(name)
+  settle(&encoder, started, Duration::from_secs(3), cancel);
+  let fast = quality.fps <= 30 || measure(&encoder, quality, cancel)?;
+  if cancel.load(Ordering::Acquire) {
+    return Err(CANCELLED.into());
+  }
+  // The stream could carry them, but it means the driver ignores what it is
+  // told. FFmpeg's own encoders are the safer choice for a whole service.
+  if encoder.shared.reordered.load(Ordering::Acquire) {
+    return Err(format!("{name} sends frames out of order"));
+  }
+  Ok(Checked { name, fast })
+}
+
+/// Encodes a second of video as fast as the encoder will take it.
+fn measure(encoder: &MfEncoder, quality: StreamQuality, cancel: &AtomicBool) -> Result<bool, String> {
+  // Slower than this is far too slow; no need to see it through.
+  const LIMIT: Duration = Duration::from_secs(3);
+  let first = encoder.submitted.load(Ordering::Acquire);
+  let before = encoder.shared.completed.load(Ordering::Acquire);
+  let last = first + quality.fps as u64;
+  let started = Instant::now();
+  for tick in first..last {
+    if started.elapsed() > LIMIT || cancel.load(Ordering::Acquire) {
+      break;
+    }
+    encoder.encode(tick as usize % POOL_SIZE, tick)?;
+  }
+  let submitted = encoder.submitted.load(Ordering::Acquire);
+  let elapsed = settle(encoder, started, LIMIT, cancel);
+  let completed = encoder.shared.completed.load(Ordering::Acquire);
+  // Any the check before this one left behind don't count.
+  let frames = (completed - before).min(submitted - first);
+  log::info!("stream: {} encoded {frames} frames in {} ms", encoder.name(), elapsed.as_millis());
+  Ok(quality.is_sustained_by(frames, elapsed))
+}
+
+/// Waits for the submitted frames to come out, and returns when the last one
+/// did, counted from `started`. Not all of them may: some drivers hold the final
+/// one or two back until more arrive, which says nothing about their speed.
+fn settle(encoder: &MfEncoder, started: Instant, limit: Duration, cancel: &AtomicBool) -> Duration {
+  const QUIET: Duration = Duration::from_millis(250);
+  let submitted = encoder.submitted.load(Ordering::Acquire);
+  let mut completed = encoder.shared.completed.load(Ordering::Acquire);
+  let mut last = started.elapsed();
+  while completed < submitted
+    && started.elapsed() < limit
+    && started.elapsed() - last < QUIET
+    && !cancel.load(Ordering::Acquire)
+  {
+    std::thread::sleep(Duration::from_millis(1));
+    let now = encoder.shared.completed.load(Ordering::Acquire);
+    if now != completed {
+      completed = now;
+      last = started.elapsed();
+    }
+  }
+  last
 }
 
 /// A device like the one `windows_capture` creates: default adapter, BGRA.
@@ -1036,7 +1193,7 @@ mod tests {
       .lock()
       .unwrap()
       .get_or_insert_with(Default::default)
-      .insert(key, Ok("Earlier encoder".into()));
+      .insert(key, Ok(Checked { name: "Earlier encoder".into(), fast: true }));
     assert!(available(1280, 720, quality).is_ok());
     mark_broken("test");
     assert!(available(1280, 720, quality).is_err());
@@ -1062,11 +1219,11 @@ mod tests {
     let quality = TIERS[1]; // 1080p30 H.264
     let Some((_device, encoder)) = hardware(1920, 1080, quality) else { return };
     for frame in 0..10 {
-      encoder.encode(frame % POOL_SIZE).unwrap();
+      encoder.encode(frame % POOL_SIZE, frame as u64).unwrap();
     }
     encoder.request_keyframe();
-    for frame in 0..5 {
-      encoder.encode(frame % POOL_SIZE).unwrap();
+    for frame in 10..15 {
+      encoder.encode(frame % POOL_SIZE, frame as u64).unwrap();
     }
     let started = Instant::now();
     while encoder.completed() < 15 && started.elapsed() < Duration::from_secs(5) {
@@ -1081,6 +1238,13 @@ mod tests {
     assert_eq!(kinds.iter().filter(|&&k| k == 5).count() >= 2, true, "the requested keyframe: {kinds:?}");
   }
 
+  #[test]
+  fn ticks_survive_media_foundation_time() {
+    for fps in [30, 60] {
+      assert!((0..500_000u64).step_by(7).all(|tick| time_tick(tick_time(tick, fps), fps) == tick));
+    }
+  }
+
   /// The pacer has 33 ms per frame at 1080p30; the encoder must keep well
   /// inside that on the GPU this runs on.
   #[test]
@@ -1091,7 +1255,7 @@ mod tests {
       let frames = quality.fps as u64 * 3;
       let started = Instant::now();
       for frame in 0..frames {
-        encoder.encode(frame as usize % POOL_SIZE).unwrap();
+        encoder.encode(frame as usize % POOL_SIZE, frame).unwrap();
       }
       while encoder.completed() < frames && started.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(2));
