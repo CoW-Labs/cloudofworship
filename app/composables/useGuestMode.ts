@@ -204,6 +204,14 @@ export const useApiSync = () => {
 export const isGuestSchedule = (schedule?: { _id?: string; churchId?: string; updatedAt?: string } | null) =>
   !!schedule?._id && !schedule.churchId && !schedule.updatedAt
 
+/**
+ * A church's schedule the server has never had: its create failed, or is still
+ * on its way. The server stamps `lastUpdated` on every schedule it returns.
+ * `updatedAt` proves nothing, because a rename on this device sets it too.
+ */
+export const isUnsentSchedule = (schedule?: Schedule | null) =>
+  !!schedule?._id && !schedule.lastUpdated && !isGuestSchedule(schedule)
+
 /** A server copy can appear before all the draft's slides have been transferred. */
 export const mergeSchedulesWithGuestDrafts = (remote: Schedule[], local: Schedule[]) => {
   const drafts = new Set(local.filter(isGuestSchedule).map(({ _id }) => _id))

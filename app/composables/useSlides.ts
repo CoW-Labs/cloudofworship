@@ -300,6 +300,9 @@ export default function useSlides() {
       }
 
       loading.value = true
+      if (isUnsentSchedule(activeSchedule)) {
+        await useSchedules().ensureScheduleSent(activeSchedule)
+      }
       const transportSlide = await toTransportSafeSlide(slide)
       // appStore.setSlidesLoading(true)
 
@@ -361,6 +364,9 @@ export default function useSlides() {
       }
 
       loading.value = true
+      if (isUnsentSchedule(activeSchedule)) {
+        await useSchedules().ensureScheduleSent(activeSchedule)
+      }
       const transportSlides = await Promise.all(
         slides.map((slide) => toTransportSafeSlide(slide))
       )

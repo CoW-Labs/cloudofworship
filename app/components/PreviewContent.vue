@@ -486,7 +486,7 @@ useSlidePairSync()
 const slides = computed<readonly Slide[]>(() => appStore.activeScheduleSlides ?? [])
 
 const { getLibraryItem, fetchSavedSlides } = useLibrary()
-const { createSchedule } = useSchedules()
+const { createSchedule, ensureScheduleSent } = useSchedules()
 const {
   createTextSlide,
   createBibleSlide,
@@ -3582,6 +3582,16 @@ const retrieveSlidesOnline = async (scheduleId: string) => {
     return
   }
 
+  // Asking for the slides of a schedule the server never had is a sure 404.
+  if (isUnsentSchedule(schedule)) {
+    try {
+      await ensureScheduleSent(schedule)
+    } catch (error) {
+      console.warn("Schedule is not on the server yet:", error)
+      return
+    }
+  }
+
   // Pairs ride alongside the slides. They hold no slide content, so they need
   // none of the pending-edit care below and are fetched straight away.
   fetchSchedulePairs(scheduleId).catch((error) =>
@@ -3866,11 +3876,11 @@ const loadSelectedScheduleSlides = async (schedule: Schedule | null) => {
     return
   }
 
-  // A schedule without updatedAt has not reached the server yet.
-  if (!schedule.updatedAt) {
+  if (isUnsentSchedule(schedule)) {
     isLoadingSlides.value = false
     void loadCachedPairs(scheduleId)
-    await createSchedule(schedule)
+    // Slides added while it could not be sent have been waiting for it.
+    if (await createSchedule(schedule)) uploadOfflineSlides()
     return
   }
 
