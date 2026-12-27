@@ -1172,15 +1172,17 @@ const ensureSettingsBackgroundLocal = async (
     console.warn(`Settings ${label} could not be made local:`, error)
 
     if (isRetryableMediaDownloadError(error)) {
-      posthog.captureException?.(
-        error instanceof Error ? error : new Error(String(error)),
-        {
+      // No status means the request never got through: the church's connection,
+      // not a fault in the app.
+      const status = (error as { status?: number })?.status
+      if (status) {
+        posthog.captureException?.(error as Error, {
           source: "retrieveAllMediaFilesFromDB",
           setting: label,
           media_key: key,
-          status: (error as { status?: number })?.status,
-        }
-      )
+          status,
+        })
+      }
       return null
     }
 

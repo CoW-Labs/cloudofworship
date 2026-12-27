@@ -15,6 +15,7 @@ import { useAppStore } from "~/store/app"
 import { MediaDownloadHttpError } from "~/utils/mediaDownloadErrors"
 import { fetchHostedMediaCors } from "~/utils/fetchHostedMedia"
 import { mediaUrlCandidates } from "~/utils/mediaRouting"
+import { writeOpfsInWorker } from "~/utils/opfsWorkerWrite"
 
 const MEDIA_ROOT = "cow-media/v1"
 const STORAGE_VERSION = 1 as const
@@ -309,6 +310,16 @@ export class BrowserOPFSAdapter implements LocalMediaAdapter {
     const handle = await directory.getFileHandle(basename(relativePath), {
       create: true,
     })
+    // Safari before 26 has the storage but not this way of writing to it.
+    if (typeof handle.createWritable !== "function") {
+      try {
+        await writeOpfsInWorker(splitPath(relativePath), stream)
+        return { relativePath, size: (await handle.getFile()).size }
+      } catch (error) {
+        await directory.removeEntry(basename(relativePath)).catch(() => {})
+        throw error
+      }
+    }
     const writable = await handle.createWritable()
     try {
       await stream.pipeTo(writable)
@@ -380,6 +391,10 @@ export class BrowserOPFSAdapter implements LocalMediaAdapter {
   }
 
   async capacity(_includeUsage = true) {
+    // Safari before 17 cannot say how much room is left. Let the write find out.
+    if (typeof navigator.storage.estimate !== "function") {
+      return { usage: 0, quota: 0, available: Number.MAX_SAFE_INTEGER, persistent: null }
+    }
     const estimate = await navigator.storage.estimate()
     const usage = estimate.usage || 0
     const quota = estimate.quota || 0

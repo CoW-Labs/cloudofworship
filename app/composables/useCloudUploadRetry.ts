@@ -79,6 +79,7 @@ const needsUpload = (
     ? record.status !== "uploaded"
     : record.reason !== "quota" &&
       record.reason !== "disabled" &&
+      record.reason !== "unsupported" &&
       (record.status === "failed" ||
         (record.status === "local-only" && record.reason === "offline") ||
         isStrandedPending(record)) &&

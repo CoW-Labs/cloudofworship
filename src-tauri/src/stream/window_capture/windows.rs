@@ -9,6 +9,7 @@
 //! finished frame to FFmpeg, which encodes it.
 
 use std::ffi::c_void;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -38,6 +39,21 @@ pub(super) fn source_height(app: &AppHandle) -> Option<u32> {
   app.get_webview_window(LIVE_WINDOW_LABEL)?.outer_size().ok().map(|size| size.height)
 }
 
+/// The tier's height, in the live window's own shape.
+pub(super) fn output_size(app: &AppHandle, quality: StreamQuality) -> (u32, u32) {
+  let size = app.get_webview_window(LIVE_WINDOW_LABEL).and_then(|window| window.outer_size().ok());
+  let aspect = size
+    .filter(|size| size.height > 0)
+    .map_or(16.0 / 9.0, |size| size.width as f64 / size.height as f64);
+  (quality.width_for(aspect), quality.height)
+}
+
+/// Whether the GPU encoder is fast enough for `quality`; `None` when streams
+/// would encode in FFmpeg instead, or once `cancel` is set.
+pub(super) fn keeps_up(width: u32, height: u32, quality: StreamQuality, cancel: &Arc<AtomicBool>) -> Option<bool> {
+  mf_encoder::keeps_up(width, height, quality, cancel)
+}
+
 pub(super) fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, String> {
   if !GraphicsCaptureApi::is_supported().unwrap_or(false) {
     return Err("Streaming the live window needs Windows 10 version 1903 or newer.".into());
@@ -58,9 +74,7 @@ pub(super) fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, 
     .map_err(|e| format!("Could not read the live window size ({e})."))?;
   // The GPU scales to the tier's height whatever the window's size (a
   // smaller window is upscaled, which the picker warns about).
-  let aspect =
-    if size.height > 0 { size.width as f64 / size.height as f64 } else { 16.0 / 9.0 };
-  let (width, height) = (quality.width_for(aspect), quality.height);
+  let (width, height) = output_size(app, quality);
   let hardware = match mf_encoder::available(width, height, quality) {
     Ok(name) => {
       log::info!("stream: {name} ready for {width}x{height} @ {} fps; frames stay on the GPU", quality.fps);

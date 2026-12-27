@@ -17,6 +17,10 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use super::bitrate::{Action, BitrateControl, Reading};
+use super::quality::AUDIO_KBPS;
+use super::uplink::Uplink;
+
 pub const STATS_EVENT: &str = "stream://stats";
 pub const AUDIO_LEVEL_EVENT: &str = "stream://audio-level";
 
@@ -49,6 +53,16 @@ pub struct Counters {
   pub window_frames: AtomicU64,
   /// Encoded chunks whose hand-off to the uploader stalled (upload too slow).
   pub upload_stalls: AtomicU64,
+  /// Times the upload backlog was thrown away, so viewers missed that part.
+  pub upload_drops: AtomicU64,
+  /// The video bitrate the encoder is using.
+  pub video_kbps: AtomicU32,
+  /// The video bitrate the stream was meant to have, before a slow upload.
+  pub full_video_kbps: AtomicU32,
+  /// A bitrate for the pacer to give the encoder; 0 once it has (see `bitrate`).
+  pub wanted_video_kbps: AtomicU32,
+  /// This encoder can't change its bitrate while running.
+  pub bitrate_fixed: AtomicBool,
   /// Times the connection to YouTube dropped and was re-established.
   pub reconnects: AtomicU64,
   /// Frames the hardware encoder's rate control discarded (each repeated).
@@ -80,10 +94,14 @@ pub struct StreamStats {
   pub bitrate_kbps: u32,
   /// What the encoder is set to produce, for comparison.
   pub target_kbps: u32,
+  /// What it would produce on a fast enough upload. Above `target_kbps` while
+  /// the picture is turned down for a slow one.
+  pub full_kbps: u32,
   pub fps: f32,
   pub target_fps: u32,
   pub encoder_drops: u64,
   pub upload_stalls: u64,
+  pub upload_drops: u64,
   pub frames_delayed: u64,
   pub delayed_percent: f32,
   /// New pictures per second from the live window (low while a slide is still).
@@ -94,13 +112,34 @@ pub struct StreamStats {
   pub audio_db: Option<f32>,
 }
 
+/// Watches the upload and lowers the bitrate when it can't keep up.
+pub struct UploadWatch {
+  pub control: BitrateControl,
+  pub queue: Arc<Uplink>,
+  /// Restarts the stream at this video bitrate.
+  pub restart: Box<dyn Fn(u32) + Send>,
+}
+
+impl UploadWatch {
+  pub fn check(&mut self, counters: &Counters, seconds: f64, sent: u64) {
+    let (fill, produced) = self.queue.level();
+    let current = counters.video_kbps.load(Ordering::Relaxed);
+    let fixed = counters.bitrate_fixed.load(Ordering::Acquire);
+    match self.control.step(Reading { seconds, fill, produced, sent }, current, fixed) {
+      Some(Action::Set(kbps)) => counters.wanted_video_kbps.store(kbps, Ordering::Release),
+      Some(Action::Restart(kbps)) => (self.restart)(kbps),
+      None => {}
+    }
+  }
+}
+
 /// Emits stats once a second until `stopping` is set.
 pub fn spawn_reporter(
   app: AppHandle,
   counters: Arc<Counters>,
   stopping: Arc<AtomicBool>,
-  target_kbps: u32,
   target_fps: u32,
+  mut upload: Option<UploadWatch>,
 ) -> Option<JoinHandle<()>> {
   std::thread::Builder::new()
     .name("cow-stream-stats".into())
@@ -119,14 +158,19 @@ pub fn spawn_reporter(
         let now_bytes = counters.sent_bytes.load(Ordering::Relaxed);
         let now_frames = counters.frames_sent.load(Ordering::Relaxed);
         let now_pictures = counters.window_frames.load(Ordering::Relaxed);
+        if let Some(upload) = &mut upload {
+          upload.check(&counters, started.elapsed().as_secs_f64(), now_bytes);
+        }
         let delayed = counters.frames_delayed.load(Ordering::Relaxed);
         let stats = StreamStats {
           uptime_secs: started.elapsed().as_secs(),
           bitrate_kbps: ((now_bytes - bytes) as f64 * 8.0 / 1000.0 / seconds) as u32,
-          target_kbps,
+          target_kbps: counters.video_kbps.load(Ordering::Relaxed) + AUDIO_KBPS,
+          full_kbps: counters.full_video_kbps.load(Ordering::Relaxed) + AUDIO_KBPS,
           target_fps,
           encoder_drops: counters.encoder_drops.load(Ordering::Relaxed),
           upload_stalls: counters.upload_stalls.load(Ordering::Relaxed),
+          upload_drops: counters.upload_drops.load(Ordering::Relaxed),
           fps: ((now_frames - frames) as f64 / seconds) as f32,
           frames_delayed: delayed,
           delayed_percent: if now_frames == 0 {

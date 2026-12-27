@@ -139,6 +139,7 @@ import {
   PAIR_LAYOUT_GEOMETRY,
   type PairRole,
   activeMemberOf,
+  drawnPairBackground,
   PAIR_CARD_COLOUR,
   pairAudioOwner,
   pairBackgroundOf,
@@ -431,14 +432,12 @@ onBeforeUnmount(() => clearTimeout(backdropTimer))
 const backdropUrl = computed(
   () => resolvedBackdrop.value || backdrop.value.background || ""
 )
-const backdropStyle = computed(() =>
-  backdrop.value.backgroundType === backgroundTypes.video
+const backdropStyle = computed(() => {
+  const drawn = drawnPairBackground(backdrop.value, backdropUrl.value)
+  return drawn.backgroundType === backgroundTypes.video
     ? undefined
-    : useSlideBackground({
-        ...backdrop.value,
-        background: backdropUrl.value,
-      } as unknown as Slide)
-)
+    : useSlideBackground(drawn as unknown as Slide)
+})
 
 // ── Animation ───────────────────────────────────────────────────────────────
 // Transform and opacity only, through the Web Animations API, so the browser

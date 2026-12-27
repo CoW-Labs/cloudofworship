@@ -32,12 +32,15 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, State};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod clock;
 mod keep_awake;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod mixer;
 mod quality;
 mod picture_delay;
 mod stats;
+mod bitrate;
 mod uplink;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod window_capture;
@@ -54,6 +57,8 @@ const YOUTUBE_INGEST_BASE: &str = "rtmp://a.rtmp.youtube.com/live2";
 /// How many seconds of stream the uplink queue holds before dropping its
 /// backlog. Rides out an upload hiccup without piling on delay.
 const UPLINK_BUFFER_SECONDS: usize = 6;
+/// How often one stream may be restarted at a lower quality.
+const MAX_SLOWER_RESTARTS: u32 = 2;
 
 /// Event name the frontend listens on for live status changes.
 const STATUS_EVENT: &str = "stream://status";
@@ -208,19 +213,41 @@ struct Feed {
   /// The local copy of the stream (MPEG-TS while live, MP4 once it ends) and
   /// the thread that writes it.
   recording: Option<Recording>,
-  /// How a window feed encoding on the GPU was started, so it can carry on
-  /// with FFmpeg encoding if the GPU encoder fails (see `fail_session`).
+  /// How a window feed was started, so it can carry on with FFmpeg encoding if
+  /// the GPU encoder fails (see `fail_session`), or at a lower bitrate if the
+  /// encoder can't change it while live (see `restart_slower`).
   restart: Option<WindowRestart>,
 }
 
-/// A window feed's start settings, kept while the GPU encodes it.
+/// A window feed's start settings.
 #[derive(Clone)]
 struct WindowRestart {
+  /// Encoding on the GPU, so FFmpeg encoding is still there to fall back to.
+  hardware: bool,
+  /// Restarts so far for a slow upload (see `restart_slower`).
+  slower: u32,
+  /// The video bitrate the stream was meant to have, before a slow upload.
+  full_kbps: u32,
   url: String,
   audio: Option<String>,
   quality: StreamQuality,
   mixer_settings: MixerSettings,
   recording: Option<PathBuf>,
+}
+
+impl Feed {
+  /// The settings to restart with: what the operator and the upload changed
+  /// while live, not what the stream opened with.
+  fn restart_now(&self) -> Option<WindowRestart> {
+    let mut restart = self.restart.clone()?;
+    restart.quality.video_kbps = self.counters.video_kbps.load(Ordering::Relaxed);
+    restart.full_kbps = self.counters.full_video_kbps.load(Ordering::Relaxed);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if let Some(mixer) = &self.mixer {
+      restart.mixer_settings = mixer.settings();
+    }
+    Some(restart)
+  }
 }
 
 struct Recording {
@@ -367,6 +394,8 @@ impl StreamBridge {
     mixer_settings: MixerSettings,
     recording: Option<PathBuf>,
   ) -> Result<StreamStatus, String> {
+    // A computer that can't manage 60 fps gets the same picture at 30.
+    let quality = window_capture::sustainable(&self.inner.app, quality, window_capture::Ask::Stream);
     // Find the window and audio device before touching a running stream.
     let target = window_capture::locate(&self.inner.app, quality)?;
     let hardware = target.hardware_encoded();
@@ -375,10 +404,12 @@ impl StreamBridge {
     let use_mixer = !matches!(audio, Some("") | Some("none"));
     let audio = resolve_audio_device(audio)?;
 
+    // The picture and the sound are timed by the same clock.
+    let clock = Arc::new(clock::StreamClock::new());
     // The mixer owns the audio: the microphone and the app's own sound go
     // through it, and the encoder reads the mix from a local socket.
     let (mixer, mixer_port) = if use_mixer {
-      let mixer = mixer::Mixer::start(self.inner.app.clone(), audio.clone(), mixer_settings)?;
+      let mixer = mixer::Mixer::start(self.inner.app.clone(), audio.clone(), mixer_settings, clock.clone())?;
       let port = mixer.port();
       (Some(mixer), Some(port))
     } else {
@@ -387,7 +418,7 @@ impl StreamBridge {
 
     let started = self.start_feed_locked(
       url,
-      window_encoder_args(&target, quality, audio, mixer_port),
+      window_encoder_args(hardware, quality, audio, mixer_port),
       quality,
       recording,
     );
@@ -422,7 +453,7 @@ impl StreamBridge {
       let bridge = self.clone();
       Arc::new(move |message| bridge.fail_session(&stopping, message))
     };
-    let capture = match window_capture::start(target, quality, input, fail, counters) {
+    let capture = match window_capture::start(target, quality, input, fail, counters, clock) {
       Ok(capture) => capture,
       Err(error) => {
         self.stop_locked();
@@ -438,15 +469,16 @@ impl StreamBridge {
       .and_then(|s| s.feed.as_mut())
     {
       feed.stop_source = Some(Box::new(move || capture.stop()));
-      if hardware {
-        feed.restart = Some(WindowRestart {
-          url: restart_url,
-          audio: restart_audio,
-          quality,
-          mixer_settings,
-          recording: restart_recording,
-        });
-      }
+      feed.restart = Some(WindowRestart {
+        hardware,
+        slower: 0,
+        full_kbps: quality.video_kbps,
+        url: restart_url,
+        audio: restart_audio,
+        quality,
+        mixer_settings,
+        recording: restart_recording,
+      });
     }
     Ok(self.set_status(StreamPhase::Live, None))
   }
@@ -474,6 +506,7 @@ impl StreamBridge {
     recording: Option<PathBuf>,
   ) -> Result<(), String> {
     self.stop_locked();
+    let record_only = url == RECORD_ONLY;
 
     // A requested recording must be writable before we report a live session.
     let (recording_tx, recording) = match recording {
@@ -498,6 +531,8 @@ impl StreamBridge {
     let input = Arc::new(Mutex::new(encoder.stdin.take()));
     let mut encoded = encoder.stdout.take().expect("encoder stdout is piped");
     let counters = Arc::new(Counters::default());
+    counters.video_kbps.store(quality.video_kbps, Ordering::Relaxed);
+    counters.full_video_kbps.store(quality.video_kbps, Ordering::Relaxed);
     {
       let counters = counters.clone();
       let stderr = encoder.stderr.take().expect("encoder stderr is piped");
@@ -608,6 +643,7 @@ impl StreamBridge {
             }
             if let Some(drops) = queue.push(chunk) {
               counters.upload_stalls.fetch_add(1, Ordering::Relaxed);
+              counters.upload_drops.fetch_add(1, Ordering::Relaxed);
               counters.keyframe_wanted.store(true, Ordering::Release);
               log::warn!(
                 "stream: the upload fell {UPLINK_BUFFER_SECONDS}s behind; dropped the backlog and resumed live ({drops} so far). The recording is unaffected."
@@ -625,12 +661,22 @@ impl StreamBridge {
 
     let supervisor =
       self.spawn_supervisor(spawner, child.clone(), stopping.clone(), Some(counters.clone()));
+    // A recording alone has no upload to keep up with.
+    let upload = (!record_only).then(|| {
+      let bridge = self.clone();
+      let stopping = stopping.clone();
+      stats::UploadWatch {
+        control: bitrate::BitrateControl::new(quality.video_kbps),
+        queue: queue.clone(),
+        restart: Box::new(move |kbps| bridge.restart_slower(&stopping, kbps)),
+      }
+    });
     let reporter = stats::spawn_reporter(
       self.inner.app.clone(),
       counters.clone(),
       stopping.clone(),
-      quality.total_kbps(),
       quality.fps,
+      upload,
     );
     self
       .inner
@@ -816,34 +862,91 @@ impl StreamBridge {
         .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .and_then(|session| session.feed.as_ref())
-        .and_then(|feed| feed.restart.clone())
-        .filter(|_| window_capture::hardware_encoder_disabled());
-      // What the operator changed while live, not what the stream opened with.
-      #[cfg(any(target_os = "macos", target_os = "windows"))]
-      let restart = restart.map(|mut restart| {
-        if let Some(mixer) = bridge.mixer() {
-          restart.mixer_settings = mixer.settings();
-        }
-        restart
-      });
+        .and_then(|feed| feed.restart_now())
+        .filter(|restart| restart.hardware && window_capture::hardware_encoder_disabled());
       bridge.stop_locked();
       let mut message = message;
       if let Some(restart) = restart {
         log::warn!("stream: the GPU encoder failed; continuing with FFmpeg encoding");
         bridge.set_status(StreamPhase::Reconnecting, None);
         let recording = restart.recording.as_deref().map(continued_recording);
+        let (slower, full_kbps) = (restart.slower, restart.full_kbps);
         match bridge.start_window_feed_locked(
           restart.url,
           restart.audio.as_deref(),
-          restart.quality,
+          // The encoder that managed 60 fps just failed, and measuring another
+          // now would only keep the stream down longer.
+          if restart.quality.fps > 30 { restart.quality.at_30_fps() } else { restart.quality },
           restart.mixer_settings,
           recording,
         ) {
-          Ok(_) => return,
+          Ok(_) => return bridge.carry_over(slower, full_kbps),
           Err(error) => message = format!("{message} Switching to the standard encoder failed too ({error})."),
         }
       }
       bridge.set_status(StreamPhase::Error, Some(message));
+    });
+  }
+
+  /// Tells a restarted stream what it was turned down from and how often, so
+  /// the operator still sees it and the restarts stay limited.
+  fn carry_over(&self, slower: u32, full_kbps: u32) {
+    let mut session = self.inner.session.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(feed) = session.as_mut().and_then(|s| s.feed.as_mut()) else { return };
+    feed.counters.full_video_kbps.store(full_kbps, Ordering::Relaxed);
+    if let Some(restart) = &mut feed.restart {
+      restart.slower = slower;
+    }
+  }
+
+  /// Carries on at a lower bitrate when the upload can't keep up and the
+  /// encoder can't change its bitrate while running. Viewers see one short gap
+  /// instead of losing six seconds over and over.
+  fn restart_slower(&self, stopping: &Arc<AtomicBool>, video_kbps: u32) {
+    let bridge = self.clone();
+    let stopping = stopping.clone();
+    // On its own thread: stopping the session joins the thread that asks.
+    std::thread::spawn(move || {
+      let _op = bridge.inner.operation.lock().unwrap_or_else(|p| p.into_inner());
+      let restart = {
+        let session = bridge.inner.session.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(session) = session.as_ref().filter(|s| Arc::ptr_eq(&s.stopping, &stopping)) else { return };
+        // The page's own recording has no restart; it keeps its bitrate.
+        let Some(feed) = &session.feed else { return };
+        // Each restart is a gap for viewers. If two didn't help, more won't.
+        let Some(restart) = feed.restart_now().filter(|r| r.slower < MAX_SLOWER_RESTARTS) else { return };
+        if stopping.swap(true, Ordering::AcqRel) {
+          return; // Already ending for another reason.
+        }
+        restart
+      };
+      log::warn!("stream: restarting at a lower quality; the upload has room for {video_kbps} kbps of video");
+      bridge.stop_locked();
+      bridge.set_status(StreamPhase::Reconnecting, None);
+      let quality = restart.quality.fitted_to(video_kbps);
+      let start = || {
+        bridge.start_window_feed_locked(
+          restart.url.clone(),
+          restart.audio.as_deref(),
+          quality,
+          restart.mixer_settings,
+          restart.recording.as_deref().map(continued_recording),
+        )
+      };
+      // The microphone or the window may not be free again yet, and giving up
+      // would end a stream that was still running.
+      let started = start().or_else(|error| {
+        log::warn!("stream: could not restart yet ({error}); trying once more");
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        start()
+      });
+      match started {
+        Ok(_) => bridge.carry_over(restart.slower + 1, restart.full_kbps),
+        Err(error) => {
+          let message = format!("The internet was too slow, and the stream couldn't restart at a lower quality ({error}).");
+          bridge.set_status(StreamPhase::Error, Some(message));
+        }
+      }
     });
   }
 
@@ -1441,6 +1544,65 @@ fn encoder_works(args: &[&str]) -> bool {
     .is_ok_and(|status| status.success())
 }
 
+/// Whether FFmpeg's encoder is fast enough for `quality` here: the time for 70
+/// blank frames less the time for 10, so starting up isn't counted. `None` once
+/// `cancel` is set.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn ffmpeg_keeps_up(width: u32, height: u32, quality: StreamQuality, cancel: &AtomicBool) -> Option<bool> {
+  // A computer that needs longer is far too slow, and the operator is waiting.
+  const LIMIT: Duration = Duration::from_secs(4);
+  enum Run {
+    Took(Duration),
+    TooSlow,
+    Failed,
+    Cancelled,
+  }
+  let time = |frames: u32| {
+    let started = std::time::Instant::now();
+    let source = format!("color=black:s={width}x{height}:r={},format=nv12", quality.fps);
+    let child = ffmpeg_command()
+      .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", source.as_str()])
+      .args(["-frames:v", &frames.to_string()])
+      .args(video_encoder_args(quality.codec))
+      .args(["-b:v", &format!("{}k", quality.video_kbps), "-f", "null", "-"])
+      .stdin(Stdio::null())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .spawn();
+    let Ok(mut child) = child else { return Run::Failed };
+    loop {
+      match child.try_wait() {
+        Ok(Some(status)) if status.success() => return Run::Took(started.elapsed()),
+        Ok(None) if cancel.load(Ordering::Acquire) => {
+          let _ = child.kill();
+          let _ = child.wait();
+          return Run::Cancelled;
+        }
+        Ok(None) if started.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(5)),
+        Ok(None) => {
+          let _ = child.kill();
+          let _ = child.wait();
+          return Run::TooSlow;
+        }
+        _ => return Run::Failed,
+      }
+    }
+  };
+  let short = match time(10) {
+    Run::Took(short) => short,
+    Run::TooSlow => return Some(false),
+    // The encoder didn't run at all; going live reports that better than this.
+    Run::Failed => return Some(true),
+    Run::Cancelled => return None,
+  };
+  match time(70) {
+    Run::Took(long) => Some(quality.is_sustained_by(60, long.saturating_sub(short))),
+    Run::TooSlow => Some(false),
+    Run::Failed => Some(true),
+    Run::Cancelled => None,
+  }
+}
+
 /// Encoder for the browser feed: reads the page's MediaRecorder output (WebM or
 /// fragmented MP4, autodetected) from stdin, re-times it to a constant 30fps
 /// (recorder timestamps are irregular, YouTube wants steady frames), encodes
@@ -1483,15 +1645,17 @@ const BT709_TAGS: [&str; 8] =
 ///   muxes it with the audio. Nothing but a few MB/s of compressed video
 ///   crosses the pipe, which is what makes 4K60 possible.
 ///
-/// Either way video is timed by its position in the pacer's steady schedule,
-/// not by when FFmpeg reads it. FFmpeg pauses reading any input that's more
-/// than 0.1s ahead of the others; with read-time stamps every paused frame
-/// came out even further ahead, which locked video at ~3fps. Audio keeps
+/// Either way every frame arrives with the time the pacer gave it, in a small
+/// Matroska wrapper (see `window_capture::timed_video`), not timed by when
+/// FFmpeg reads it or by counting frames. FFmpeg pauses reading any input that's
+/// more than 0.1s ahead of the others; with read-time stamps every paused frame
+/// came out even further ahead, which locked video at ~3fps. Counting frames
+/// made the stream too short whenever the encoder fell behind. Audio keeps
 /// wall-clock stamps (device clocks are unrelated to ours); FFmpeg starts both
 /// inputs at zero, and `aresample=async` absorbs small drift.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn window_encoder_args(
-  target: &window_capture::Target,
+  hardware: bool,
   quality: StreamQuality,
   audio: Option<String>,
   mixer_port: Option<u16>,
@@ -1501,41 +1665,20 @@ fn window_encoder_args(
   // picture (12 MB of NV12 at 4K), so 64 of them would be ~800 MB of memory
   // and a second of added delay on a computer that can't keep up; 16 still
   // rides out the encoder pausing for a quarter of a second at 60 fps.
-  let queue = if target.hardware_encoded() { "64" } else { "16" };
+  let queue = if hardware { "64" } else { "16" };
   let mut args = ["-hide_banner", "-loglevel", "warning", "-thread_queue_size", queue]
     .map(String::from)
     .to_vec();
-  if target.hardware_encoded() {
-    // Raw H.264 carries no timestamps, so FFmpeg numbers the frames at the
-    // pacer's rate. Probing is kept short: the stream opens with its
-    // parameter sets, and a long probe would delay the first output.
-    let demuxer = match quality.codec {
-      Codec::H264 => "h264",
-      Codec::Hevc => "hevc",
-    };
+  args.extend(["-f", "matroska"].map(String::from));
+  if hardware {
+    // Probing is kept short: the stream opens with its parameter sets, and a
+    // long probe would delay the first output.
     // No `-fflags nobuffer` here: it makes FFmpeg discard what it read while
     // probing, which at the start of a stream is its first ~2 seconds of video.
-    args.extend(
-      ["-probesize", "262144", "-analyzeduration", "100000", "-f", demuxer].map(String::from),
-    );
-    args.extend(["-framerate".to_string(), quality.fps.to_string()]);
-    // Raw H.264 packets arrive with no timestamps at all, so FFmpeg's input
-    // scheduler sees the video as stuck at zero and stops reading the audio
-    // device as "too far ahead": a handful of audio packets get through, then
-    // none, and the pusher sends video only. Stamp each frame by its position
-    // as it's read so both inputs advance together.
-    args.extend(["-bsf:v".to_string(), format!("setts=ts=N/({}*TB)", quality.fps)]);
+    args.extend(["-probesize", "262144", "-analyzeduration", "100000"].map(String::from));
   } else {
-    // Windows' GPU hands over NV12 at the final size; the macOS fallback
-    // pipes BGRA, also at the final size.
-    let raw_format = if cfg!(target_os = "windows") { "nv12" } else { "bgra" };
-    args.extend(["-f", "rawvideo", "-pix_fmt", raw_format].map(String::from));
-    args.extend([
-      "-s".to_string(),
-      format!("{}x{}", target.width, target.height),
-      "-framerate".to_string(),
-      quality.fps.to_string(),
-    ]);
+    // The wrapper says what the raw frames are: NV12 from Windows' GPU, BGRA
+    // from the macOS fallback, both at the final size.
     // Say what the GPU produced (BT.709 studio range) on the input as well as
     // the output. With the tags on the output only, FFmpeg reads the raw input
     // as untagged and inserts a software scaler that "converts" every frame
@@ -1570,19 +1713,23 @@ fn window_encoder_args(
       format!("aresample=async=1000,{}", stats::LEVEL_FILTERS),
     ]);
   }
-  if target.hardware_encoded() {
+  if hardware {
     args.extend(["-c:v", "copy"].map(String::from));
     args.extend(audio_encode_args());
   } else {
-    args.extend(encode_args(quality, true, false));
+    // Frames keep the times they came with. Filling a gap with repeats would
+    // give an encoder that is already behind even more to do.
+    args.extend(["-fps_mode", "passthrough"].map(String::from));
+    args.extend(encode_args(quality, false, false));
+    // By the clock as well as by frame count: with frames skipped, counting
+    // alone puts keyframes further apart than YouTube accepts.
+    args.extend(["-force_key_frames", "expr:gte(t,n_forced*2)"].map(String::from));
     // The GPU converted to BT.709 studio range; say so, or players may assume
     // BT.601 for an untagged stream and shift the colours.
     #[cfg(target_os = "windows")]
     args.extend(BT709_TAGS.map(String::from));
   }
-  // A raw stream has no timestamps, and FFmpeg can't work out the rate of one
-  // from a short probe, so each frame is stamped from its position instead.
-  let video_filters = if target.hardware_encoded() {
+  let video_filters = if hardware {
     // Windows' GPU encoders don't all write the colour description into the
     // stream, and a copied stream can't be re-tagged by FFmpeg's encoder
     // options; without it players guess BT.601 and shift the colours. Stamp
@@ -1590,12 +1737,12 @@ fn window_encoder_args(
     // range.
     #[cfg(target_os = "windows")]
     let colour = match quality.codec {
-      Codec::H264 => ",h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
-      Codec::Hevc => ",hevc_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
+      Codec::H264 => "h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1,",
+      Codec::Hevc => "hevc_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1,",
     };
     #[cfg(not(target_os = "windows"))]
     let colour = "";
-    format!("setts=ts=N/({}*TB){colour},dump_extra=freq=keyframe", quality.fps)
+    format!("{colour}dump_extra=freq=keyframe")
   } else {
     "dump_extra=freq=keyframe".to_string()
   };
@@ -1674,6 +1821,11 @@ impl StreamBridge {
 /// to the first part, which is finished and kept, never overwritten.
 fn continued_recording(first: &std::path::Path) -> PathBuf {
   let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("Recording");
+  // Continuing a part gives the next part, not a part of a part.
+  let stem = match stem.rsplit_once(" (part ") {
+    Some((name, part)) if part.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) => name,
+    _ => stem,
+  };
   let folder = first.parent().map(PathBuf::from).unwrap_or_default();
   (2..)
     .map(|part| folder.join(format!("{stem} (part {part}).ts")))
@@ -1937,7 +2089,10 @@ pub struct TierInfo {
 pub struct StreamPlan {
   pub quality: String,
   pub height: u32,
+  /// 30 on a 60 fps tier when this computer can't keep up with 60.
   pub fps: u32,
+  /// The frame rate that was picked.
+  pub picked_fps: u32,
   pub video_kbps: u32,
   pub audio_kbps: u32,
   /// The H.264 encoder this machine will use, in plain words.
@@ -1952,9 +2107,9 @@ pub struct StreamPlan {
 
 /// Whether this machine can produce `tier`, and if not, why.
 ///
-/// Every tier is offered wherever an encoder exists; whether a given computer
-/// can *sustain* 4K60 depends on its graphics card, which the status bar's
-/// delayed-frame count shows live.
+/// Every tier is offered wherever an encoder exists. Whether a computer can
+/// *sustain* 60 fps is measured when it's picked, and it streams at 30 if not
+/// (see `window_capture::sustainable`).
 fn tier_support(tier: &StreamQuality) -> (bool, Option<String>) {
   #[cfg(not(target_os = "macos"))]
   if video_encoder_args(tier.codec).is_empty() {
@@ -1971,9 +2126,28 @@ fn tier_support(tier: &StreamQuality) -> (bool, Option<String>) {
 pub async fn stream_plan(
   app: AppHandle,
   quality: Option<String>,
+  check_speed: Option<bool>,
 ) -> Result<StreamPlan, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let quality = StreamQuality::by_id(quality.as_deref());
+    let picked = StreamQuality::by_id(quality.as_deref());
+    // Measured only for the pre-flight check, and never next to a running
+    // stream, which it would slow down.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let quality = {
+      use tauri::Manager;
+      let idle = matches!(
+        app.state::<StreamBridge>().status().phase,
+        StreamPhase::Idle | StreamPhase::Error
+      );
+      let measure = idle && check_speed.unwrap_or(false);
+      let ask = if measure { window_capture::Ask::Preflight } else { window_capture::Ask::Remembered };
+      window_capture::sustainable(&app, picked, ask)
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let quality = {
+      let _ = check_speed;
+      picked
+    };
     // On Windows this probes the encoders once (a few seconds), so the real
     // start is faster afterwards.
     let codec = video_encoder_args(quality.codec).get(1).cloned().unwrap_or_default();
@@ -2000,9 +2174,10 @@ pub async fn stream_plan(
       None
     };
     StreamPlan {
-      quality: quality.id.to_string(),
+      quality: picked.id.to_string(),
       height: quality.height,
       fps: quality.fps,
+      picked_fps: picked.fps,
       video_kbps: quality.video_kbps,
       audio_kbps: AUDIO_KBPS,
       encoder: encoder.to_string(),

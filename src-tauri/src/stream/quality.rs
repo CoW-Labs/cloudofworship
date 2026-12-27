@@ -6,6 +6,8 @@
 //! a tier; the browser fallback, screen capture and test pattern keep the
 //! default, because their sources can't deliver more.
 
+use std::time::Duration;
+
 use serde::Serialize;
 
 pub const AUDIO_KBPS: u32 = 128;
@@ -59,6 +61,39 @@ impl StreamQuality {
     ((self.height as f64 * aspect).round() as u32).max(2) & !1
   }
 
+  /// The same picture at 30 fps, for a computer that can't keep up with 60.
+  pub fn at_30_fps(self) -> Self {
+    TIERS
+      .iter()
+      .find(|tier| tier.height == self.height && tier.fps == 30)
+      // A bitrate already lowered for a slow upload stays lowered.
+      .map(|tier| Self { video_kbps: tier.video_kbps.min(self.video_kbps), ..*tier })
+      // 4K has no 30 fps tier of its own. Half the frames need a little more
+      // than half the bitrate for the same picture.
+      .unwrap_or(Self { fps: 30, video_kbps: self.video_kbps * 3 / 5, ..self })
+  }
+
+  /// The best tier no higher than this one for `kbps` of video, sent at that
+  /// bitrate. 1080p60 squeezed into 3 Mbps looks worse than 720p, and busy
+  /// pictures don't fit into it at all.
+  pub fn fitted_to(self, kbps: u32) -> Self {
+    let fits = |tier: &Self| {
+      tier.height <= self.height
+        && tier.fps <= self.fps
+        && tier.video_kbps <= self.video_kbps
+        && tier.video_kbps as f64 * 0.8 <= kbps as f64
+    };
+    let tier = TIERS.iter().rev().find(|tier| fits(tier)).copied().unwrap_or(DEFAULT);
+    Self { video_kbps: tier.video_kbps.min(kbps), ..tier }
+  }
+
+  /// Whether an encoder that took `elapsed` for `frames` is fast enough for
+  /// this tier. It needs some room: during a service the graphics card also
+  /// draws the slides, the camera and the operator's screen.
+  pub fn is_sustained_by(&self, frames: u64, elapsed: Duration) -> bool {
+    frames as f64 >= self.fps as f64 * 1.25 * elapsed.as_secs_f64()
+  }
+
   /// Keyframe every two seconds, as YouTube asks.
   pub fn keyframe_interval(&self) -> u32 {
     self.fps * 2
@@ -74,6 +109,39 @@ mod tests {
     assert_eq!(StreamQuality::by_id(None), DEFAULT);
     assert_eq!(StreamQuality::by_id(Some("8k120")), DEFAULT);
     assert_eq!(StreamQuality::by_id(Some("2160p60")).codec, Codec::Hevc);
+  }
+
+  #[test]
+  fn sixty_fps_tiers_step_down_to_thirty_at_the_same_size() {
+    assert_eq!(StreamQuality::by_id(Some("1080p60")).at_30_fps().id, "1080p30");
+    let four_k = StreamQuality::by_id(Some("2160p60")).at_30_fps();
+    assert_eq!((four_k.height, four_k.fps, four_k.video_kbps), (2160, 30, 21_000));
+  }
+
+  #[test]
+  fn a_slow_upload_gets_a_tier_that_suits_it() {
+    let picked = StreamQuality::by_id(Some("1080p60"));
+    let fitted = |kbps| {
+      let quality = picked.fitted_to(kbps);
+      (quality.id, quality.video_kbps)
+    };
+    assert_eq!(fitted(7_500), ("1080p60", 7_500));
+    assert_eq!(fitted(4_500), ("1080p30", 4_500));
+    assert_eq!(fitted(3_300), ("720p30", 2_500));
+    assert_eq!(fitted(900), ("720p30", 900));
+    // Lowered once already: never back up to the tier's own bitrate.
+    let lowered = picked.fitted_to(3_300).fitted_to(1_500);
+    assert_eq!((lowered.id, lowered.video_kbps), ("720p30", 1_500));
+    assert_eq!(StreamQuality::by_id(Some("2160p60")).fitted_to(8_000).id, "1080p60");
+    assert_eq!(StreamQuality { video_kbps: 2_000, ..picked }.at_30_fps().video_kbps, 2_000);
+  }
+
+  #[test]
+  fn a_tier_needs_an_encoder_with_room_to_spare() {
+    let tier = StreamQuality::by_id(Some("1080p60"));
+    assert!(tier.is_sustained_by(60, Duration::from_millis(400)));
+    assert!(!tier.is_sustained_by(60, Duration::from_millis(950)));
+    assert!(!tier.is_sustained_by(60, Duration::from_secs(2)));
   }
 
   #[test]

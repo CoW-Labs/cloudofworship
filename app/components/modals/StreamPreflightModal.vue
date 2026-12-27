@@ -98,7 +98,7 @@
               width="w-[210px]"
               :options="qualityChoices"
               :model-value="qualityChoice"
-              @change="(label: string) => setQualityChoice(label)"
+              @change="pickQuality"
             />
             <SettingsSelect
               v-else-if="row.key === 'audio'"
@@ -205,7 +205,6 @@ const {
   setQualityChoice,
   qualityIsUpscaled,
   sourceHeight,
-  quality,
   audioChoices,
   audioChoice,
   setAudioChoice,
@@ -215,6 +214,9 @@ const {
   getPlan,
   checkServer,
   platformName,
+  streamQuality,
+  fitQualityToUpload,
+  forgetUploadQuality,
   measureUploadMbps,
   startAudioMeter,
   stopAudioMeter,
@@ -248,6 +250,16 @@ let listenTimer: ReturnType<typeof setTimeout> | null = null
 // Each run of the checks gets an id, so a slow answer from an earlier run
 // can't overwrite a newer one.
 let run = 0
+
+// The quality this check stepped down from, because the upload is too slow.
+const loweredFrom = ref<string | null>(null)
+// The operator picked a quality in this check, so it is left alone.
+let pickedByHand = false
+const pickQuality = (label: string) => {
+  pickedByHand = true
+  loweredFrom.value = null
+  setQualityChoice(label)
+}
 
 const neededMbps = computed(() =>
   plan.value ? (plan.value.videoKbps + plan.value.audioKbps) / 1000 : 2.6
@@ -285,11 +297,16 @@ const runChecks = async () => {
   const id = ++run
   upload.value = { state: "checking" }
   youtube.value = { state: "checking" }
+  loweredFrom.value = null
+  forgetUploadQuality()
   await listAudioDevices()
   void restartMeter()
 
-  getPlan()
-    .then((result) => id === run && (plan.value = result))
+  const picked = streamQuality.value
+  getPlan(true)
+    .then((result) => {
+      if (id === run && picked === streamQuality.value) plan.value = result
+    })
     .catch((error) => console.warn("Couldn't read the stream plan:", error))
 
   checkServer()
@@ -309,6 +326,7 @@ const runChecks = async () => {
 
 watch(preflightOpen, (open) => {
   if (open) {
+    pickedByHand = false
     void runChecks()
     return
   }
@@ -320,11 +338,23 @@ watch(preflightOpen, (open) => {
 
 // Picking another quality re-reads the plan: the bitrate it needs changes the
 // internet verdict, and the encoder can differ by codec.
-watch(quality, () => {
+watch(streamQuality, () => {
   if (!preflightOpen.value) return
-  getPlan()
-    .then((result) => (plan.value = result))
+  // The old answer isn't about this quality, and measuring takes a moment.
+  plan.value = null
+  const picked = streamQuality.value
+  getPlan(true)
+    .then((result) => picked === streamQuality.value && (plan.value = result))
     .catch((error) => console.warn("Couldn't read the stream plan:", error))
+})
+
+// Too slow for the picked quality: step down to one the upload can carry, once
+// per check. Picking another quality afterwards is the operator's call.
+watch([plan, upload], () => {
+  const { mbps } = upload.value
+  if (!preflightOpen.value || pickedByHand || loweredFrom.value) return
+  if (!plan.value || mbps === undefined) return
+  loweredFrom.value = fitQualityToUpload(plan.value, mbps)
 })
 
 // Seen once per run of the check, not on every re-render.
@@ -333,7 +363,7 @@ watch(
   (shown) => {
     if (shown) {
       usePosthogCapture("STREAM_QUALITY_UPSCALE_WARNING_SHOWN", {
-        quality: quality.value,
+        quality: streamQuality.value,
         sourceHeight: sourceHeight.value,
       })
     }
@@ -418,7 +448,7 @@ const internetRow = computed<Row>(() => {
         ? undefined
         : state === "warn"
         ? `Just enough (${needs}). Pause big uploads or downloads on this network.`
-        : `Too slow for a smooth stream (${needs}). Viewers will see buffering.`,
+        : `Too slow for this quality (${needs}). The picture will go soft, and viewers may miss parts.`,
   }
 })
 
@@ -483,20 +513,34 @@ const audioRow = computed<Row>(() => {
   }
 })
 
+// 60 fps was picked, but this computer measured too slow for it.
+const steppedDown = computed(
+  () => !!plan.value && plan.value.fps < plan.value.pickedFps
+)
+
 const qualityRow = computed<Row>(() => {
   if (!plan.value)
     return { key: "quality", label: "Quality", value: "…", state: "checking" }
   const { height, fps, videoKbps, audioKbps } = plan.value
+  const hints = [
+    loweredFrom.value
+      ? `Your upload is too slow for ${loweredFrom.value}, so this stream ${recordLocally.value ? "and its recording use" : "uses"} a lower quality.`
+      : "",
+    steppedDown.value
+      ? `This computer can't keep up with ${plan.value.pickedFps} fps, so we'll stream at ${fps}. Same size, still smooth.`
+      : "",
+    qualityIsUpscaled.value
+      ? `Your live window is ${sourceHeight.value}p, so this is an upscale. It won't look sharper than ${sourceHeight.value}p.`
+      : "",
+  ].filter(Boolean)
   return {
     key: "quality",
     label: "Quality",
     value: `${
       height === 2160 ? "4K" : `${height}p`
     } · ${fps} fps · ${formatMbps((videoKbps + audioKbps) / 1000)} Mbps`,
-    state: qualityIsUpscaled.value ? "warn" : "ok",
-    hint: qualityIsUpscaled.value
-      ? `Your live window is ${sourceHeight.value}p, so this is an upscale. It won't look sharper than ${sourceHeight.value}p.`
-      : undefined,
+    state: hints.length ? "warn" : "ok",
+    hint: hints.join(" ") || undefined,
   }
 })
 

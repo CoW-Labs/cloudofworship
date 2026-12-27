@@ -96,6 +96,13 @@ const health = computed(() => {
       }
     }
   }
+  if (current && current.targetKbps < current.fullKbps) {
+    return {
+      label: "Live",
+      dot: "bg-amber-500",
+      hint: "Slow internet, so the picture is softer for now.",
+    }
+  }
   return { label: "Live", dot: "bg-green-500", hint: "" }
 })
 

@@ -41,6 +41,15 @@ export default function useBackgroundUpload() {
       })
       return
     }
+    if (reason === "unsupported") {
+      toast.add({
+        title: "The cloud can't take this file type",
+        description: `This ${kind} works here, but other devices won't see it. Try a ${kind === "video" ? "MP4" : "JPG or PNG"} instead.`,
+        icon: "i-bx-cloud",
+        color: "amber",
+      })
+      return
+    }
     toast.add({
       title: reason === "offline" ? "You're offline" : "Saved on this device only",
       description:

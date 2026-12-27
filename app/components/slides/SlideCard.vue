@@ -93,8 +93,7 @@
 
         <!-- While this card is being dragged it says where to take it. -->
         <div v-if="isBeingDragged" :class="DRAG_HINT_CLASS">
-          <UIcon name="i-tabler-layout-columns" class="w-4 h-4 shrink-0" />
-          {{ DRAG_HINT }}
+          {{ dragHint }}
         </div>
 
         <!-- Editing indicator - avatar circle -->
@@ -344,7 +343,11 @@ import {
   pairRejection,
   pairRoles,
 } from "~/utils/slidePairs"
-import { draggingSlideId, editingMemberOf } from "~/composables/useSlidePairs"
+import {
+  SLIDE_DRAG_TYPE,
+  draggingSlideId,
+  editingMemberOf,
+} from "~/composables/useSlidePairs"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
 import { useIntervalFn } from "@vueuse/core"
@@ -447,11 +450,13 @@ const onCardDoubleClick = () => {
 }
 
 // ── Drag a slide onto a camera to pair them ─────────────────────────────────
+// The middle half of a card that would take the slide pairs. Everywhere else
+// the events go up to the grid, which moves the slide instead (see
+// PreviewContent's onSlideReorderDragOver).
 // A type of our own, so the grid's media-file drop (which looks for "Files")
 // and this never mistake one for the other. Only a camera takes a drop: every
 // pair has one. A pair's card takes one when it holds a single camera, and the
 // dropped slide replaces the camera's partner.
-const SLIDE_DRAG_TYPE = "application/x-cow-slide"
 const isPairDropTarget = ref(false)
 
 const isSlideDrag = (event: DragEvent) =>
@@ -486,7 +491,14 @@ const isBeingDragged = computed(
 const isPairCandidate = computed(() => acceptsPairDrop(draggingSlideId.value))
 
 // Shown on the card while it is dragged, and on the drag image itself.
-const DRAG_HINT = "Drop onto a camera slide to create a pair"
+const dragHint = computed(() =>
+  !props.pair &&
+  appStore.activeScheduleSlides.some(
+    (slide) => slide.id !== props.slide.id && isCameraSlide(slide)
+  )
+    ? "Drag to move, or drop on a camera to pair"
+    : "Drag to move"
+)
 const DRAG_HINT_CLASS =
   "absolute inset-0 z-10 flex flex-col items-center justify-center bg-black/70 px-3 text-center text-white text-xs font-semibold gap-1.5 pointer-events-none"
 
@@ -527,7 +539,7 @@ const onSlideDragStart = (event: DragEvent) => {
     return
   }
   event.dataTransfer.setData(SLIDE_DRAG_TYPE, props.slide.id)
-  event.dataTransfer.effectAllowed = "link"
+  event.dataTransfer.effectAllowed = "linkMove"
   // The browser snapshots the whole card for the drag image, which would drag
   // an open tooltip along with it, and it ignores the card's rounded clipping.
   // Snapshot a rounded copy of just the thumbnail instead.
@@ -546,7 +558,7 @@ const onSlideDragStart = (event: DragEvent) => {
     ghost.appendChild(copyForDragImage(thumb))
     const hint = document.createElement("div")
     hint.className = DRAG_HINT_CLASS
-    hint.textContent = DRAG_HINT
+    hint.textContent = dragHint.value
     ghost.appendChild(hint)
     document.body.appendChild(ghost)
     event.dataTransfer.setDragImage(
@@ -564,10 +576,22 @@ const onSlideDragEnd = () => {
   draggingSlideId.value = null
 }
 
+const isOverPairZone = (event: DragEvent) => {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const x = event.clientX - box.left
+  return x > box.width * 0.25 && x < box.width * 0.75
+}
+
 const onSlideDragOver = (event: DragEvent) => {
-  if (!isSlideDrag(event) || !acceptsPairDrop(draggingSlideId.value)) return
-  // Only a card that would take it says so; every other card leaves the
-  // browser's no-drop cursor.
+  if (
+    !isSlideDrag(event) ||
+    !acceptsPairDrop(draggingSlideId.value) ||
+    !isOverPairZone(event)
+  ) {
+    isPairDropTarget.value = false
+    return
+  }
+  // Tells the grid this card has the drag, so it shows no insertion line.
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = "link"
   isPairDropTarget.value = true
@@ -584,11 +608,11 @@ const onSlideDragLeave = (event: DragEvent) => {
 const onSlideDrop = (event: DragEvent) => {
   isPairDropTarget.value = false
   if (!isSlideDrag(event)) return
-  event.preventDefault()
   const sourceId =
     event.dataTransfer?.getData(SLIDE_DRAG_TYPE) || draggingSlideId.value
+  if (!sourceId || !acceptsPairDrop(sourceId) || !isOverPairZone(event)) return
+  event.preventDefault()
   draggingSlideId.value = null
-  if (!sourceId || !acceptsPairDrop(sourceId)) return
   emit("pair-drop", sourceId)
 }
 
@@ -628,7 +652,7 @@ const gridCardHint = computed(() =>
     ? "Click to edit · Double-click to take the pair live"
     : canBePairTarget(props.slide)
     ? "Click to preview · Double-click to take live · Drop a slide here to pair it"
-    : "Click to preview · Double-click to take live · Drag onto a camera slide to pair"
+    : "Click to preview · Double-click to take live · Drag to move"
 )
 
 // ── Cloud upload of this slide's media ──────────────────────────────────────

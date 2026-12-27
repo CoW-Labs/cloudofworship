@@ -59,7 +59,10 @@
               <!-- Only the number boxes have a fixed width, so the words next to
                    them sit snug and nothing moves sideways as values change. -->
               <CowTooltip>
-                <span class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]">
+                <span
+                  class="whitespace-nowrap text-gray-500 dark:text-[#9aa3b2]"
+                  :class="{ 'text-amber-600 dark:text-amber-400': streamStats && streamStats.targetKbps < streamStats.fullKbps }"
+                >
                   <template v-if="streamStats">
                     <span class="inline-block w-[4ch] text-right tabular-nums">{{ kbpsParts(streamStats.bitrateKbps).value }}</span>{{ kbpsParts(streamStats.bitrateKbps).unit }}
                     <template v-if="!isRecordOnly">
@@ -281,6 +284,7 @@ const explain = computed(() => {
   const fps = Math.round(s.fps)
   const fpsLow = s.fps < s.targetFps * MIN_HEALTHY_FPS_RATIO
   const delayedHigh = s.delayedPercent > MAX_HEALTHY_DELAYED_PERCENT
+  const turnedDown = s.targetKbps < s.fullKbps
   const bitrateLow = !isRecordOnly.value && s.bitrateKbps < s.targetKbps * 0.7
 
   let status: string
@@ -302,7 +306,9 @@ const explain = computed(() => {
     status,
     bitrate: isRecordOnly.value
       ? `Saving ${formatKbps(s.bitrateKbps)} to disk. The hard drive has room.`
-      : bitrateLow
+      : turnedDown
+        ? `Slow internet, so we went from ${formatKbps(s.fullKbps)} to ${formatKbps(s.targetKbps)}. Softer picture, same sermon.`
+        : bitrateLow
         ? `Sending ${formatKbps(s.bitrateKbps)} of ${formatKbps(s.targetKbps)}. The upload is squeezing through a straw.`
         : `Sending ${formatKbps(s.bitrateKbps)}. Right on target.`,
     fps: fpsLow ? `${fps} of ${s.targetFps} fps. Things may look a little jumpy.` : `${fps} of ${s.targetFps} fps. Butter.`,

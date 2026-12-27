@@ -75,18 +75,37 @@ export const DEFAULT_PAIR_BACKGROUND: Required<SlidePairBackground> = {
   backgroundVideoKey: null,
 }
 
-/** The pair's background, or the default. Never read from a member slide. */
+/**
+ * The pair's background, or the default. Never read from a member slide.
+ *
+ * An uploaded or preset file can arrive with an empty link and only its key:
+ * links that work in one window only are blanked on the way to the others (see
+ * useBroadcastPost), which find their own copy by the key. So a key alone still
+ * counts as a background.
+ */
 export const pairBackgroundOf = (
   source: SlidePairBackground | null | undefined
 ): Required<SlidePairBackground> =>
-  source?.background && source?.backgroundType
+  source?.backgroundType &&
+  (source.background || source.backgroundImageKey || source.backgroundVideoKey)
     ? {
-        background: source.background,
+        background: source.background ?? "",
         backgroundType: source.backgroundType,
         backgroundImageKey: source.backgroundImageKey ?? null,
         backgroundVideoKey: source.backgroundVideoKey ?? null,
       }
     : DEFAULT_PAIR_BACKGROUND
+
+/**
+ * What to draw for `background` once its link is known. A file with no link,
+ * because it is still being found or is not on this device, draws the default
+ * rather than a black screen.
+ */
+export const drawnPairBackground = (
+  background: Required<SlidePairBackground>,
+  url: string | null | undefined
+): Required<SlidePairBackground> =>
+  url ? { ...background, background: url } : DEFAULT_PAIR_BACKGROUND
 
 export type PairRole = "frame" | "text"
 
@@ -294,6 +313,11 @@ export const drivenMemberId = (
   return nonCameras.length === 1 ? nonCameras[0] : slideIds[0]
 }
 
+const pairBackgroundLink = (pair: SlidePair) =>
+  // A keyed file is the same background whichever link it currently carries:
+  // this device's own copy, or the cloud one saved for everyone else.
+  pair.backgroundImageKey || pair.backgroundVideoKey ? "" : pair.background ?? ""
+
 /**
  * Whether a change to a pair changes what is on screen. Which member is
  * active is per window and not part of it.
@@ -304,7 +328,7 @@ export const livePairChanged = (before: SlidePair, after: SlidePair) =>
   (before.hiddenSlideId ?? null) !== (after.hiddenSlideId ?? null) ||
   (before.audioSlideId ?? null) !== (after.audioSlideId ?? null) ||
   before.slideIds.join("|") !== after.slideIds.join("|") ||
-  (before.background ?? null) !== (after.background ?? null) ||
+  pairBackgroundLink(before) !== pairBackgroundLink(after) ||
   (before.backgroundType ?? null) !== (after.backgroundType ?? null) ||
   (before.backgroundImageKey ?? null) !== (after.backgroundImageKey ?? null) ||
   (before.backgroundVideoKey ?? null) !== (after.backgroundVideoKey ?? null)

@@ -6,14 +6,15 @@ import useAppVersion from "~/composables/useAppVersion";
 import { useTauri } from "~/composables/useTauri";
 import { BUILD_LINEAGE, isForeignHost } from "~/utils/deploymentHost";
 import { identifyPosthogUser } from "~/utils/posthogIdentity";
-import { scrubEventUrls } from "~/utils/scrubUrlSecrets";
+import { scrubEventUrls, scrubUrlSecrets, scrubbedFirstVisit } from "~/utils/scrubUrlSecrets";
 
 export default defineNuxtPlugin(nuxtApp => {
   const auth = useAuthStore();
   const appStore = useAppStore();
 
+  // Dev servers only. `tauri.localhost` is the Windows desktop app itself.
   if (
-    !/^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(window.location.hostname)
+    !/^((?!tauri\.)(?:.+\.)?localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/i.test(window.location.hostname)
   ) {
     posthog.init("phc_sZj5IKRKRCd6Mv8GrthWQOlWu4ihmCFry3oQAIKrW9T", {
       api_host: "https://intel.cloudofworship.com",
@@ -33,6 +34,18 @@ export default defineNuxtPlugin(nuxtApp => {
         // Reset and sign-in tokens ride in the address bar; keep them out of
         // every event's URL properties.
         return scrubEventUrls(event)
+      },
+      // Recordings keep page and request addresses, outside before_send too.
+      session_recording: {
+        maskCapturedNetworkRequestFn: (request) => ({
+          ...request,
+          name: request.name && scrubUrlSecrets(request.name),
+        }),
+      },
+      // Feature flag requests send the first address and skip before_send.
+      loaded: (client) => {
+        const first = scrubbedFirstVisit(document.referrer, window.location.href)
+        if (first) client.register_once({ $initial_person_info: first })
       },
     });
     // Stamped on every event, so a failure can be traced to the build that

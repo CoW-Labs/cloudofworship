@@ -97,7 +97,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_PRESENTED_LIVE` | `slideType`, `slideLayout`, `slideId` | Slide broadcasted to live output | ✅ Added |
 | `SLIDES_OUTPUT_OPENED` | `platform` (`web` or `desktop`) | Go Live opened the slides-only display on its assigned screen | ✅ Added |
 | `MEDIA_SEEKED` | `method` (`track`), `live` | The seek track in a media slide's toolbar was moved; one event per drag, after it settles | ✅ Added |
-| `SLIDES_REORDERED` | `slideCount` | User reorders slides in live output | ✅ Added |
+| `SLIDES_REORDERED` | `slideCount`, `source` (`schedule_list` or `preview_grid`) | A slide was moved in the schedule list or the preview grid, by dragging or with the move buttons; one event per move that changed the order | ✅ Added |
 | `LIVE_SESSION_STARTED` | `scheduleId`, `slideCount` | First slide goes live in a session | ⚠️ Missing |
 | `LIVE_SESSION_ENDED` | `scheduleId`, `sessionDuration`, `totalSlides` | Live window closed after session | ⚠️ Missing |
 | `LIVE_PRESENTATION_PAUSED` | `slideId` | Presentation paused (blank screen) | ⚠️ Missing |
@@ -200,6 +200,8 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SLIDE_THEME_APPLIED` | `themeName` | Pre-built theme applied | ⚠️ Missing |
 | `STREAM_QUALITY_CHANGED` | `quality`, `codec`, `height`, `fps` | Operator picked a stream quality tier (settings or the pre-flight check); only fires on a real change to an available tier | ✅ Added |
 | `STREAM_QUALITY_UPSCALE_WARNING_SHOWN` | `quality`, `sourceHeight` | The pre-flight check warned that the chosen tier is taller than the live window, so the stream is only an upscale | ✅ Added |
+| `STREAM_QUALITY_LOWERED` | `reason` (`slow-upload`), `stage` (`preflight`\|`live`), `quality`, `fromKbps`, `toKbps`, `uploadMbps` (preflight only) | The upload couldn't carry the picked quality, so the stream was turned down: before going live (the operator can still pick another), or while live, once per stream. `quality` is the tier it came down from | ✅ Added |
+| `STREAM_UPLOAD_FELL_BEHIND` | `quality`, `targetKbps`, `uptimeSecs` | Part of a stream never reached viewers because the upload stalled or was too slow even for the lowered quality; once per stream | ✅ Added |
 | `STREAM_STARTED` | `source`, `quality`, `recordOnly`, `destination`, `audioDelayMs` | A live stream started (`quality` is the tier id; sources other than the live window always use the default; `recordOnly` is true when the live window is only being recorded and nothing is sent online; `destination` is `youtube`, `facebook` or `custom`; `audioDelayMs` is the mixer delay the stream opened with: above 0 the voice is held back, below 0 the picture) | ✅ Added |
 | `STREAM_FAILED` | `source`, `quality`, `destination`, `error` | Starting a live stream failed; `error` is the first 120 characters of the app's own message | ✅ Added |
 | `STREAM_DESTINATION_CHANGED` | `destination` (`youtube`\|`facebook`\|`custom`) | Operator picked where the stream goes in Live Stream Settings; only fires on a real change. The custom server URL is never sent | ✅ Added |
@@ -233,7 +235,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PLAN_CHANGE_FAILED` | `from`, `to`, `provider`, `legacyPrice`, `error` (the API's code) | The API would not open that checkout | ✅ Added |
 | `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Payment completed | ✅ Exists |
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
-| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
+| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs or Dodo paid but not confirmed by the API yet; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
 | `TEAMS_FEATURE_BLOCKED` | `feature`, `stage`, `requiredTier` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |
@@ -330,6 +332,18 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `SELAH_OPEN_FAILED` | `source`, `error` (`no_report`, `http_<status>`, `network`) | Selah could not be opened | ✅ Added |
 | `SELAH_SIGNIN_PROMPTED` | `reason` (`no_credentials`, `expired`) | Someone reached the Selah site signed out, or with a rejected link, and was asked to sign in. A normal first visit, not a failure (selah repo) | ✅ Added |
 | `SELAH_LOAD_FAILED` | `error` (`missing`, `failed`, `storage`) | The Selah site could not load a signed-in church's recap. Sign-in prompts no longer count here; older rows with `error: signin` are those prompts (selah repo) | ✅ Added |
+| `GIFT_PAGE_VIEWED` | none | Someone opened the gift page (website) | ✅ Added |
+| `GIFT_PLAN_SELECTED` | `tier`, `currency` | A giver picked Teams or Teams Plus (website) | ✅ Added |
+| `GIFT_BOX_TOGGLED` | `on` (`true` wrapped, `false` opened) | A giver opened the wrapped box to look, or wrapped it again by hand (website) | ✅ Added |
+| `GIFT_CHECKOUT_ATTEMPTED` | `tier`, `currency`, `hasNote`, `hasChurchEmail` | A giver pressed the pay button (website) | ✅ Added |
+| `GIFT_CHECKOUT_COMPLETED` | `tier`, `method` (`overlay`, `redirect`) | A gift was paid for and its link was shown. Once per gift, even after a refresh (website) | ✅ Added |
+| `GIFT_CHECKOUT_FAILED` | `tier`, `currency`, `error` (`closed`, `declined`, `expired`, or the API's code) | The payment did not go through (website) | ✅ Added |
+| `GIFT_LINK_SHARED` | `tier`, `method` (`copy`, `share_sheet`, `whatsapp`) | The giver copied or shared the link (website) | ✅ Added |
+| `GIFT_OPENED` | `tier` | Someone untied the gift on its link page (website) | ✅ Added |
+| `GIFT_CLAIM_PAGE_VIEWED` | `tier`, `outcome` (`starts`, `extends`, `upgrades`, `converts`), or `error` when it could not be claimed | A signed-in person reached the claim page | ✅ Added |
+| `GIFT_CLAIM_ATTEMPTED` | `tier`, `outcome` | A church admin pressed the claim button | ✅ Added |
+| `GIFT_CLAIM_COMPLETED` | `tier`, `outcome` | The gifted plan is on | ✅ Added |
+| `GIFT_CLAIM_FAILED` | `tier`, `outcome`, `error` | The claim was refused or failed | ✅ Added |
 | `PILLAR_OPENED` | `source` (`navbar` Pillar avatar beside the account avatar, `mobile-bar` phone action bar, `whats-new` the What's new panel) | The Pillar assistant panel was opened | ✅ Added |
 
 ---

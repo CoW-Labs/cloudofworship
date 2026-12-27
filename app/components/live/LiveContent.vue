@@ -39,7 +39,7 @@
       :content-visible="contentVisible"
       :slide="slide"
       :padding="padding"
-      :show-template-boxes="showTemplateBoxes"
+      :flow-text="flowText"
     />
   </div>
 </template>
@@ -51,7 +51,8 @@ const props = defineProps<{
   slide: Slide
   padding: { top: number; right: number; bottom: number; left: number }
   contentVisible: boolean
-  showTemplateBoxes?: boolean
+  /** See SlideContentByLayout. */
+  flowText?: boolean
 }>()
 
 // Text slides own their typography inside TipTap HTML. Global slide text

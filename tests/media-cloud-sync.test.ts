@@ -47,6 +47,9 @@ describe("media cloud sync reporting", () => {
     expect(mediaCloudFailureReason(new Error("Storage limit reached"))).toBe(
       "quota"
     )
+    expect(mediaCloudFailureReason(new Error("Invalid file type"))).toBe(
+      "unsupported"
+    )
     expect(mediaCloudFailureReason(new Error("Network request failed"))).toBe(
       "upload-error"
     )

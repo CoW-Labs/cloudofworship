@@ -7,6 +7,10 @@ export type ScheduleUpdateResult =
   | { status: 'queued' }
   | { status: 'failed' }
 
+// One create per schedule at a time. Opening a new schedule and adding its
+// first slide both need it on the server, and share the same request.
+const schedulesBeingSent = new Map<string, Promise<Schedule>>()
+
 export default function useSchedules() {
   const authStore = useAuthStore()
   const appStore = useAppStore()
@@ -21,24 +25,47 @@ export default function useSchedules() {
   const loading = ref<boolean>(false)
 
   /**
-   * Create a new schedule online
+   * Put the server's copy in the store. A schedule already on this device is
+   * replaced where it stands, so a slow create never pulls the operator back to
+   * a schedule they have left, or brings back one they deleted meanwhile.
    */
-  const createSchedule = async (schedule: Schedule): Promise<Schedule | null> => {
-    if (isGuest.value) {
-      appStore.setActiveSchedule(schedule)
-      return schedule
+  const adoptSentSchedule = (created: Schedule, wasListed: boolean): Schedule => {
+    const local = appStore.currentState.schedules.find((sch) => sch?._id === created._id)
+    if (!local) {
+      if (!wasListed) appStore.setActiveSchedule(created)
+      return created
     }
-    try {
+    // A rename made on this device while the create was on its way is newer.
+    const saved =
+      local.name === created.name
+        ? created
+        : { ...created, name: local.name, updatedAt: local.updatedAt ?? created.updatedAt }
+    if (appStore.currentState.activeSchedule?._id === saved._id) {
+      appStore.setActiveSchedule(saved)
+    } else {
+      appStore.setSchedules(
+        appStore.currentState.schedules.map((sch) => (sch?._id === saved._id ? saved : sch))
+      )
+    }
+    return saved
+  }
+
+  /** The create itself. Safe to repeat: the API returns the one it already has. */
+  const sendSchedule = (schedule: Schedule, queueOffline = true): Promise<Schedule> => {
+    const inFlight = schedulesBeingSent.get(schedule._id)
+    if (inFlight) return inFlight
+
+    const send = async () => {
       const churchId = getChurchId()
       if (!churchId) {
         throw new Error('No church ID available')
       }
-
-      loading.value = true
+      const wasListed = appStore.currentState.schedules.some((sch) => sch?._id === schedule._id)
       const { data, error } = await useAPIFetch(`/church/${churchId}/schedules`, {
         method: 'POST',
         body: schedule,
         key: 'create-schedule',
+        queueOffline,
       })
 
       if (error.value) {
@@ -49,11 +76,51 @@ export default function useSchedules() {
         throw new Error(reason || error.value?.message || 'Failed to create schedule')
       }
 
-      const createdSchedule = data.value as Schedule
-      appStore.setActiveSchedule(createdSchedule)
+      const created = data.value as Schedule
+      const saved = adoptSentSchedule(created, wasListed)
+      // The server already had it (an earlier reply was lost) under the name it
+      // had then. Send the rename made here since.
+      if (created.name !== schedule.name) {
+        void useAPIFetch(`/church/${churchId}/schedules/${created._id}`, {
+          method: 'PUT',
+          body: { name: saved.name },
+          key: 'update-schedule',
+        })
+      }
       appStore.setLastSynced(new Date().toISOString())
+      return saved
+    }
+    const sending = send().finally(() => schedulesBeingSent.delete(schedule._id))
+    schedulesBeingSent.set(schedule._id, sending)
+    return sending
+  }
 
-      return createdSchedule
+  /**
+   * Make sure the server has a schedule before anything is saved into it. A
+   * create lost to a dropped connection was never tried again, so every slide
+   * added afterwards was refused with a 404. Throws when it still can't be
+   * sent. Only a schedule the server never had is sent: one with `lastUpdated`
+   * may have been deleted by a teammate, and creating it would bring it back.
+   */
+  const ensureScheduleSent = async (schedule?: Schedule | null): Promise<void> => {
+    if (!schedule || isGuest.value || !isUnsentSchedule(schedule)) return
+    // The device's latest copy, which may have been renamed or sent since.
+    const latest =
+      appStore.currentState.schedules.find((sch) => sch?._id === schedule._id) || schedule
+    if (isUnsentSchedule(latest)) await sendSchedule(latest, false)
+  }
+
+  /**
+   * Create a new schedule online
+   */
+  const createSchedule = async (schedule: Schedule): Promise<Schedule | null> => {
+    if (isGuest.value) {
+      appStore.setActiveSchedule(schedule)
+      return schedule
+    }
+    try {
+      loading.value = true
+      return await sendSchedule(schedule)
     } catch (error: any) {
       console.error('Error creating schedule:', error)
       toast.add({
@@ -140,6 +207,16 @@ export default function useSchedules() {
 
       loading.value = true
       const queuedOffline = !online.value
+      // Renaming one the server never had would be a 404. The new name is
+      // already on this device, and goes up when the schedule does.
+      if (!queuedOffline && isUnsentSchedule(local)) {
+        try {
+          await ensureScheduleSent(local)
+        } catch (error) {
+          console.warn('Schedule is not on the server yet, so its name waits too:', error)
+          return { status: 'queued' }
+        }
+      }
       const { data, error } = await useAPIFetch(
         `/church/${churchId}/schedules/${scheduleId}`,
         {
@@ -240,7 +317,7 @@ export default function useSchedules() {
    */
   const batchUploadSchedules = async (): Promise<void> => {
     const schedules = appStore.currentState.schedules
-    const unsyncedSchedules = schedules?.filter((schedule) => !schedule?.lastUpdated && !isGuestSchedule(schedule))
+    const unsyncedSchedules = schedules?.filter((schedule) => isUnsentSchedule(schedule))
 
     if (unsyncedSchedules.length === 0) {
       await fetchSchedules()
@@ -337,6 +414,7 @@ export default function useSchedules() {
   return {
     loading,
     createSchedule,
+    ensureScheduleSent,
     fetchSchedules,
     updateSchedule,
     deleteSchedule,

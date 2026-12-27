@@ -860,6 +860,13 @@ html.dark .cow-search-input input::placeholder {
 .box-bold * {
   font-weight: 850;
 }
+/* Verses, lyrics and countdowns set a weight of their own further down, which
+   would beat the rule above. */
+.tiptap.live-content .box-bold .scripture-content,
+.tiptap.live-content .box-bold .song-content,
+.tiptap.live-content .box-bold .countdown-content {
+  font-weight: 850;
+}
 .box-bold-off,
 .box-bold-off *:not([style*="font-weight"]) {
   font-weight: normal !important;
@@ -1565,6 +1572,12 @@ html.cow-reduce-effects *::after {
 
 .template-canvas-frame .slide-box p {
   margin: 0;
+}
+
+/* A pair's slide can be shorter than the operator preview's minimum height,
+   which would push its boxes off the places they were given. */
+.live-pair-projection .slide-boxes {
+  min-height: 0;
 }
 
 /* The phone's slide editor, light and dark. The values are the app's own

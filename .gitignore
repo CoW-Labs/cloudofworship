@@ -67,3 +67,6 @@ design-system/carousels/**
 !design-system/carousels/*/
 !design-system/carousels/*/*.py
 !design-system/carousels/*/*.json
+
+# Christmas poster, kept on this computer only
+design-system/christmas-poster/

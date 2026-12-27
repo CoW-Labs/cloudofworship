@@ -206,7 +206,7 @@ export default function useAppUpdater() {
       retryAttempt = 0
       usePosthogCapture("desktop_update_staged", { version })
     } catch (error) {
-      console.error("Failed to stage update:", error)
+      console.warn("Failed to stage update, will retry:", error)
       status.value = "error"
       usePosthogCapture("desktop_update_failed", {
         stage: "download", message: String(error),
