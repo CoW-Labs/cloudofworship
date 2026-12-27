@@ -235,7 +235,7 @@ This document outlines all PostHog events tracked in Cloud of Worship presentati
 | `PLAN_CHANGE_FAILED` | `from`, `to`, `provider`, `legacyPrice`, `error` (the API's code) | The API would not open that checkout | ✅ Added |
 | `PAYMENT_SUCCESSFUL` | `plan`, `amount`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Payment completed | ✅ Exists |
 | `PAYMENT_SUCCESS_ACTION_SELECTED` | `action` (`invite`, `continue`), `plan` | Button picked in the "Team Activated" modal after payment | ✅ Exists |
-| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs mobile money paid but not confirmed within a minute; the webhook settles it later | ✅ Exists |
+| `PAYMENT_PENDING` | `plan`, `currency`, `provider`, `tier`, `discounted`, `legacyPrice` | Bachs or Dodo paid but not confirmed by the API yet; the webhook settles it later | ✅ Exists |
 | `CURRENCY_AUTO_DETECTED` | `currency`, `country` | Currency auto-selected | ✅ Exists |
 | `TEAMS_FEATURE_BLOCKED` | `feature`, `stage`, `requiredTier` | Free user hits Teams feature. `feature: mobile-remote-control` is a Starter phone tapping a screen to drive it (with `TEAMS_FEATURE_PREVIEWED` when the Live tab opens) | ✅ Exists |
 | `SUBSCRIPTION_CANCELLED` | `plan`, `reason` | User cancels subscription | ⚠️ Missing |

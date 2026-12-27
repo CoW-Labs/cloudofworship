@@ -164,7 +164,11 @@
                 class="mt-4 min-h-[20px] text-center text-sm leading-5 text-gray-500 dark:text-gray-400 text-balance"
               >
                 <p v-if="awaitingConfirmation" role="status">
-                  Waiting for your mobile money payment to go through…
+                  {{
+                    selectedProvider === "bachs"
+                      ? "Waiting for your mobile money payment to go through…"
+                      : "Turning on your plan…"
+                  }}
                 </p>
                 <template v-else-if="selectedTier !== 'free'">
                   <!-- What the API will charge, and the days it adds -->

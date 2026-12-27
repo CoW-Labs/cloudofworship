@@ -237,7 +237,7 @@ export const usePayment = () => {
    * Calls the backend to initialize the checkout session and returns a checkoutUrl.
    */
   const initiateDodoPayment = async (config: PaymentConfig) => {
-    const { plan, tier = 'teams', currency = 'USD', onSuccess, onCancel, onError } = config
+    const { plan, tier = 'teams', currency = 'USD', onSuccess, onPending, onCancel, onError } = config
 
     if (!canStartPayment(onError)) return
 
@@ -261,6 +261,9 @@ export const usePayment = () => {
 
       const { checkoutUrl, checkoutReference, markChanged } = await openCheckout(planDetails, 'dodo')
 
+      // Once paid, the closing overlay is not a cancellation.
+      let paid = false
+
       // Initialise SDK and open overlay
       DodoPayments.Initialize({
         mode: isProduction ? 'live' : 'test',
@@ -272,6 +275,7 @@ export const usePayment = () => {
               break
 
             case 'checkout.closed':
+              if (paid) break
               loading.value = false
               usePosthogCapture('PAYMENT_CANCELLED', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo', ...planProperties(planDetails) })
               const { trackPaymentCancelled } = useSendEvent()
@@ -289,26 +293,34 @@ export const usePayment = () => {
             case 'checkout.status': {
               const status = event.data?.message?.status as 'succeeded' | 'failed' | 'processing' | undefined
               if (status === 'succeeded') {
+                paid = true
+                // Keep the spinner on while we confirm.
+                loading.value = true
                 DodoPayments.Checkout.close()
                 usePosthogCapture('PAYMENT_SUCCESSFUL', { plan, amount: planDetails.amount, currency: planDetails.currency, provider: 'dodo', ...planProperties(planDetails) })
                 useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount / 100, currency: planDetails.currency, transactionId: checkoutReference })
 
-                // Confirm subscription with backend and refresh church state immediately
-                try {
-                  const { data: confirmData } = await useAPIFetch<{ message: string; data: { status: string } }>('/billing/confirm', {
-                    method: 'POST',
-                    body: { provider: 'dodo', checkoutReference },
-                    key: `dodo-confirm-${checkoutReference}`,
+                awaitingConfirmation.value = true
+                const confirmed = await confirmCheckout('dodo', checkoutReference)
+                awaitingConfirmation.value = false
+                loading.value = false
+
+                // Never claim the plan is on until the API says so.
+                if (confirmed !== 'active') {
+                  usePosthogCapture('PAYMENT_PENDING', { plan, currency: planDetails.currency, provider: 'dodo', ...planProperties(planDetails) })
+                  useToast().add({
+                    icon: 'i-heroicons-clock',
+                    title: 'Payment received, waiting for confirmation',
+                    description: `Please don't pay again. If ${planDetails.name} isn't on in a few minutes, contact us.`,
+                    color: 'amber',
+                    timeout: 0,
                   })
-                  if (confirmData.value?.data?.status === 'active') {
-                    applyPlan(tier)
-                    markChanged()
-                  }
-                } catch (confirmErr) {
-                  console.error('Failed to confirm Dodo subscription:', confirmErr)
-                  // Webhook will still activate — don't block success modal
+                  onPending?.('dodo_payment_succeeded')
+                  break
                 }
 
+                applyPlan(tier)
+                markChanged()
                 successPlanName.value = planDetails.name
                 successTier.value = tier
                 showSuccessModal.value = true
@@ -356,10 +368,11 @@ export const usePayment = () => {
   // ─── Bachs (mobile money) ────────────────────────────────────────────────────
 
   /**
-   * Ask the API whether a Bachs checkout has been paid, until it says
+   * Ask the API whether a checkout has been paid, until it says
    * "active" or we run out of attempts. 202 means not settled yet.
    */
-  const confirmBachsCheckout = async (
+  const confirmCheckout = async (
+    provider: 'dodo' | 'bachs',
     checkoutReference: string,
     attempts = BACHS_CONFIRM_ATTEMPTS
   ): Promise<'active' | 'pending'> => {
@@ -367,15 +380,15 @@ export const usePayment = () => {
       try {
         const { data, error } = await useAPIFetch<{ message: string; data: { status: string } }>('/billing/confirm', {
           method: 'POST',
-          body: { provider: 'bachs', checkoutReference },
-          key: `bachs-confirm-${checkoutReference}-${attempt}`,
+          body: { provider, checkoutReference },
+          key: `${provider}-confirm-${checkoutReference}-${attempt}`,
         })
         if (data.value?.data?.status === 'active') return 'active'
         // A 4xx won't change on retry; the webhook still activates a real payment.
         const status = (error.value as any)?.statusCode ?? (error.value as any)?.status
         if (status >= 400 && status < 500) return 'pending'
       } catch (err) {
-        console.error('Failed to confirm Bachs checkout:', err)
+        console.error(`Failed to confirm ${provider} checkout:`, err)
       }
       if (attempt < attempts) {
         await new Promise((resolve) => setTimeout(resolve, BACHS_CONFIRM_INTERVAL_MS))
@@ -450,7 +463,7 @@ export const usePayment = () => {
         useGoogleAdsConversion().trackPurchaseConversion({ value: planDetails.amount, currency: planDetails.currency, transactionId: checkoutReference })
 
         awaitingConfirmation.value = true
-        const status = await confirmBachsCheckout(checkoutReference)
+        const status = await confirmCheckout('bachs', checkoutReference)
         awaitingConfirmation.value = false
         loading.value = false
 
@@ -477,7 +490,7 @@ export const usePayment = () => {
       // a cancellation.
       const handleClosed = async () => {
         loading.value = true
-        const status = await confirmBachsCheckout(checkoutReference, 1)
+        const status = await confirmCheckout('bachs', checkoutReference, 1)
         loading.value = false
         if (status === 'active') {
           usePosthogCapture('PAYMENT_SUCCESSFUL', {
