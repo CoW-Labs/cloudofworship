@@ -78,9 +78,9 @@ const useScheduleViewerLink = (options: {
  * the Go Live popover it used to hide behind is about opening a second window,
  * which a phone has no way to do.
  *
- * Unlimited on Teams. A free church gets a lifetime allowance of sessions (a
- * schedule watched on a new day spends one), counted and enforced by the
- * server when a viewer connects. `canUseLivestreamLink` is false only once the
+ * Unlimited on Teams. A free church gets a monthly allowance of sessions,
+ * counted and enforced by the server: a schedule spends one on each day a slide
+ * goes live while somebody is watching. `canUseLivestreamLink` is false only once the
  * allowance is known to be spent, and callers show the upgrade prompt then.
  */
 export const useLivestreamLink = () => {
@@ -96,10 +96,10 @@ export const useLivestreamLink = () => {
 
   const hasTeamsAccess = computed(() => hasAccessToFeature("livestream-url"))
 
-  /** e.g. "3 of 5 free sessions left". Null on Teams or while unknown. */
+  /** e.g. "7 of 10 free sessions left this month". Null on Teams or while unknown. */
   const livestreamSessionsLabel = computed(() => {
     if (hasTeamsAccess.value || livestreamSessionsLeft.value === null) return null
-    return `${livestreamSessionsLeft.value} of ${livestreamSessionsLimit.value} free sessions left`
+    return `${livestreamSessionsLeft.value} of ${livestreamSessionsLimit.value} free sessions left this month`
   })
 
   const link = useScheduleViewerLink({
@@ -108,7 +108,7 @@ export const useLivestreamLink = () => {
     copiedTitle: "Livestream URL copied to clipboard",
     copiedDescription: computed(() =>
       livestreamSessionsLabel.value
-        ? `Streaming a schedule on a new day uses one free session. ${livestreamSessionsLabel.value}.`
+        ? `Only counts once a slide goes live. ${livestreamSessionsLabel.value}.`
         : undefined
     ),
     // An unknown count is let through: the server has the final say.

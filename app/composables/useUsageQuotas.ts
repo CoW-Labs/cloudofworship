@@ -10,8 +10,8 @@ export interface UsageQuotas {
     limitSeconds: number
     remainingSeconds: number
   }
-  /** Livestream sessions (schedule × day with a viewer), ever. */
-  livestream: { used: number; limit: number | null }
+  /** Livestream sessions this month: a schedule taken live with a viewer, per day. */
+  livestream: { used: number; limit: number | null; resetsAt?: string | null }
 }
 
 let inFlight: Promise<void> | null = null

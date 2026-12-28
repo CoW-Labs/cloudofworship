@@ -11,8 +11,8 @@
         v-if="reason === 'quota'"
         class="text-white/60 text-[15px] leading-relaxed"
       >
-        This church has used its free livestream sessions. Unlimited
-        livestreaming is part of the
+        This church has used its free livestream sessions for this month. More
+        arrive on the 1st. Unlimited livestreaming is part of the
         <span class="text-white/90 font-medium">Teams</span> plan. Nothing is
         being sent to this screen.
       </p>
@@ -49,7 +49,7 @@
 withDefaults(
   defineProps<{
     title?: string
-    /** "quota": a free church has spent its livestream sessions. */
+    /** "quota": a free church has spent this month's livestream sessions. */
     reason?: "plan" | "quota"
   }>(),
   {

@@ -289,7 +289,7 @@
                 >
                   {{
                     livestreamSessionsLabel.replace(
-                      " free sessions left",
+                      " free sessions left this month",
                       " left"
                     )
                   }}

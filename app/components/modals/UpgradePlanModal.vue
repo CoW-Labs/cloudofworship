@@ -372,7 +372,7 @@ const FEATURE_UPGRADE_COPY: Record<
   "livestream-url": {
     title: "Keep livestreaming with Teams",
     description:
-      "Free churches get 5 livestream sessions. Teams streams every service.",
+      "Free churches get 10 livestream sessions a month. Teams has no limit.",
   },
   "open-stage-display": {
     title: "Stage Display is part of Teams",
