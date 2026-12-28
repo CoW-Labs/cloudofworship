@@ -269,11 +269,11 @@ export const quickActionsArr: QuickAction[] = [
   {
     icon: "i-bx-time",
     name: "Add Countdown Timer",
-    desc: "Engage your church with countdown",
+    desc: "Count down to the start of your service",
     action: appWideActions.newCountdown,
     meta: "",
     type: slideTypes.countdown,
-    tier: "teams",
+    tier: "free",
     // unreleased: true,
   },
   {

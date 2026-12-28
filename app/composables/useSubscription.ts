@@ -66,8 +66,8 @@ const ACTION_TIER_MAP: Record<string, PlanTier> = {
   // live slide. Filling one in is the preview; showing or saving is the commit.
   'new-overlay': 'teams',
   'remove-alert': 'teams',
-  'new-countdown': 'teams',
-  // A countdown sent to the stage display only — same feature, other screen.
+  'additional-countdown': 'teams',
+  // Stage-only timers are part of the stage display.
   'new-stage-countdown': 'teams',
   'clear-stage-countdown': 'teams',
   'open-stage-display': 'teams',
@@ -124,7 +124,7 @@ const ACTION_TIER_MAP: Record<string, PlanTier> = {
 /**
  * Teams features a free church may open and try before paying.
  *
- * These are the ones with a panel to fill in (a countdown, an alert, an
+ * These are the ones with a panel to fill in (a stage countdown, an alert, an
  * interlude, a template gallery) or a metered free allowance (song library,
  * transcription). The panel opens so the church can see what it would get,
  * and the upgrade modal waits for the step that delivers it: the Create, Add
@@ -137,7 +137,6 @@ export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
   'new-templates',
   'new-alert',
   'new-overlay',
-  'new-countdown',
   'new-stage-countdown',
   appWideActions.newInterlude,
   'new-youtube-video',
@@ -324,6 +323,20 @@ export default function useSubscription() {
     return requireFeatureAccess(DIRECT_STREAMING)
   }
 
+  // The first standalone countdown in each schedule is free. Read the current
+  // slides so deletion, offline edits and switching schedules update the slot.
+  const freeCountdownFor = (scheduleId: string) => {
+    const store = useAppStore()
+    return store.slidesBySchedule[scheduleId]?.find(slide =>
+      slide.type === slideTypes.countdown &&
+      slide.slideMode !== 'overlay' &&
+      !store.pairForSlide(slide.id)
+    )
+  }
+
+  const requireCountdownSlot = (scheduleId: string): boolean =>
+    !freeCountdownFor(scheduleId) || requireFeatureAccess('additional-countdown')
+
   /**
    * The Teams action a slide was made with, or null for a slide that is free
    * to project. A slide made while on Teams stays in the schedule after the
@@ -337,8 +350,11 @@ export default function useSubscription() {
     // the pairs, which `slide.pairId` can lag.
     if (useAppStore().pairForSlide(slide.id)) return appWideActions.slidePair
     switch (slide.type) {
-      case slideTypes.countdown:
-        return appWideActions.newCountdown
+      case slideTypes.countdown: {
+        if (slide.slideMode === 'overlay') return appWideActions.showSlideOverlay
+        const first = freeCountdownFor(slide.scheduleId)
+        return !first || first.id === slide.id ? null : 'additional-countdown'
+      }
       case slideTypes.time:
         return appWideActions.newTimeSlide
       case slideTypes.interlude:
@@ -427,6 +443,8 @@ export default function useSubscription() {
     openFeatureOrUpgrade,
     requireFeatureAccess,
     requireStreamingAccess,
+    freeCountdownFor,
+    requireCountdownSlot,
     requireSlideAccess,
     hasAccessToSlide,
     getStorageLimit,
