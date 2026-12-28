@@ -39,7 +39,7 @@ interface SocketIOOptions {
 export interface TierRestriction {
   feature?: string
   plan?: string
-  /** "quota" when a free church has used its livestream sessions. */
+  /** "quota" when a free church has used this month's livestream sessions. */
   reason?: "plan" | "quota"
   used?: number
   limit?: number

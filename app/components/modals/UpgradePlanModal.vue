@@ -341,9 +341,13 @@ const FEATURE_UPGRADE_COPY: Record<
     title: "Transcribe more with Teams Plus",
     description: "Get 6 hours of transcription a week, up from 3 on Teams.",
   },
-  "new-countdown": {
-    title: "Countdowns are part of Teams",
-    description: "Start every service on time, on screen and on stage.",
+  "additional-countdown": {
+    title: "Add more countdowns with Teams",
+    description: "Free includes one countdown per schedule. Teams lets you use more.",
+  },
+  "new-stage-countdown": {
+    title: "Stage countdowns are part of Teams",
+    description: "Show a countdown just for the band and speaker on the stage display.",
   },
   "new-alert": {
     title: "Alerts are part of Teams",
@@ -372,7 +376,7 @@ const FEATURE_UPGRADE_COPY: Record<
   "livestream-url": {
     title: "Keep livestreaming with Teams",
     description:
-      "Free churches get 5 livestream sessions. Teams streams every service.",
+      "Free churches get 10 livestream sessions a month. Teams has no limit.",
   },
   "open-stage-display": {
     title: "Stage Display is part of Teams",
@@ -402,10 +406,8 @@ const FEATURE_UPGRADE_COPY: Record<
   },
 }
 // Sibling actions that share a feature's copy.
-FEATURE_UPGRADE_COPY["new-stage-countdown"] =
-  FEATURE_UPGRADE_COPY["new-countdown"]!
 FEATURE_UPGRADE_COPY["clear-stage-countdown"] =
-  FEATURE_UPGRADE_COPY["new-countdown"]!
+  FEATURE_UPGRADE_COPY["new-stage-countdown"]!
 FEATURE_UPGRADE_COPY["remove-alert"] = FEATURE_UPGRADE_COPY["new-alert"]!
 FEATURE_UPGRADE_COPY["remove-slide-overlay"] =
   FEATURE_UPGRADE_COPY["show-slide-overlay"]!

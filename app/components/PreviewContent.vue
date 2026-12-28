@@ -474,7 +474,12 @@ const {
   republishLivePair,
   updatePair,
 } = useSlidePairs()
-const { hasAccessToSlide } = useSubscription()
+const {
+  hasAccessToSlide,
+  hasAccessToFeature,
+  freeCountdownFor,
+  requireCountdownSlot,
+} = useSubscription()
 // Pairs made offline go up as soon as the connection is back.
 useSlidePairSync()
 
@@ -996,6 +1001,7 @@ const updateBibleSlideFromScripture = (
 }
 
 const duplicatePreviewSlide = (slide: Slide) => {
+  if (slide.type === slideTypes.countdown && !requireCountdownSlot(slide.scheduleId)) return
   const newSlide = duplicateSlide(slide)
   if (!newSlide) return
 
@@ -2780,9 +2786,23 @@ emitter.on(appWideActions.pillarAddSlides, async ({ slides: toAdd, swaps = [], s
     for (const { slideId } of setlists) getPillarEditTarget(slideId)
     // Built before anything changes, so a slide that can't be built leaves the schedule as it was.
     const alreadyThere = new Set(slides.value.map((slide) => slide.id))
+    let addingCountdown = false
     await placePillarSlides(toAdd, {
       has: (slideId) => slides.value.some((slide) => slide.id === slideId),
-      build: buildPillarSlide,
+      build: async (item) => {
+        const slide = await buildPillarSlide(item)
+        if (slide.type === slideTypes.countdown && slide.slideMode !== "overlay") {
+          const occupied = addingCountdown || freeCountdownFor(slide.scheduleId)
+          if (occupied && !hasAccessToFeature("additional-countdown")) {
+            throw new PillarApplyError(
+              "This schedule can have one countdown on Free. Edit the existing countdown or upgrade to Teams to add another.",
+              "teams_required"
+            )
+          }
+          addingCountdown = true
+        }
+        return slide
+      },
       insert: (newSlide, { position }) => {
         insertSlideAt(newSlide, insertionIndex(slides.value, position))
         if (savesToLibrary(newSlide)) saveSlide(newSlide)
@@ -2887,15 +2907,34 @@ emitter.on("new-active-slide", (data: Slide) => {
 
 emitter.on("new-countdown", (data: Countdown) => {
   if (data) {
-    // Remove existing countdown slides. This has to go through the store:
-    // filtering a local copy left them in `activeSlides`, so appending the new
-    // slide re-derived the grid from the store and brought them back.
-    slides.value
-      .filter(
-        (slide) =>
-          slide.type === slideTypes.countdown && slide.slideMode !== "overlay"
-      )
-      .forEach((slide) => appStore.removeActiveSlide(slide))
+    // Reuse the free slot, including its saved id, so syncing cannot bring
+    // back the old countdown or remove other slides from a lapsed Teams plan.
+    const canAddMore = hasAccessToFeature("additional-countdown")
+    if (!canAddMore) {
+      const existing = freeCountdownFor(appStore.currentState.activeSchedule?._id ?? "")
+      if (existing) {
+        const goLive = activeSlide.value?.id === existing.id
+        stopCountdown()
+        const updated = {
+          ...existing,
+          data,
+          contents: useSlideContent(existing, data),
+          slideStyle: { ...existing.slideStyle, isMediaPlaying: false },
+        }
+        if (!existing.customName) updated.name = useSlideName(updated)
+        onUpdateSlide(updated)
+        if (goLive && !appStore.isSlideLive(existing.id)) {
+          makeSlideActive(updated, { goLive: true, newlyCreated: false })
+        }
+        return
+      }
+    }
+    // Keep the existing Teams replacement behavior.
+    if (canAddMore) {
+      slides.value
+        .filter((slide) => slide.type === slideTypes.countdown && slide.slideMode !== "overlay")
+        .forEach((slide) => appStore.removeActiveSlide(slide))
+    }
     stopCountdown()
 
     const newSlide = createCountdownSlide(data)

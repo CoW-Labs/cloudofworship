@@ -103,7 +103,11 @@ const props = defineProps<{
 }>()
 
 const appStore = useAppStore()
-const { hasAccessToFeature, requireFeatureAccess } = useSubscription()
+const { hasAccessToFeature, requireFeatureAccess, freeCountdownFor } = useSubscription()
+const replacingCountdown = computed(() =>
+  !hasAccessToFeature("additional-countdown") &&
+  !!freeCountdownFor(appStore.currentState.activeSchedule?._id ?? "")
+)
 
 // No icons: the quick actions panel is only ~340px wide by default, and an
 // icon pushes "Stage Display" into an ellipsis.
@@ -127,9 +131,11 @@ const destination = computed(() =>
         action: appWideActions.newStageCountdown,
       }
     : {
-        hint: "Adds a countdown slide to this schedule, ready to take live.",
+        hint: replacingCountdown.value
+          ? "This updates the countdown already in this schedule."
+          : "Adds a countdown slide to this schedule, ready to take live.",
         textareaLabel: "Optional text above your countdown",
-        cta: "Create countdown slide",
+        cta: replacingCountdown.value ? "Update countdown slide" : "Create countdown slide",
         action: appWideActions.newCountdown,
       }
 )
@@ -174,10 +180,8 @@ const createCountdown = async () => {
   useGlobalEmit(destination.value.action, countdown)
 }
 
-const formatTime = (value: string | number) => {
-  value = value.toString()
-  return value.length < 2 ? "0" + value : value
-}
+const formatTime = (value: string | number = 0) =>
+  String(value).padStart(2, "0")
 
 watch(
   time,

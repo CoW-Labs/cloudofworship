@@ -546,8 +546,11 @@ export const usePillar = (
     return await pickUpReply(expected, reason, arrived ? PICK_UP_MS : PICK_UP_UNSENT_MS, signal)
   })
 
-  /** Sends a typed message, with any pasted text as attachments and any photos and PDFs of notes. */
-  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[], documents: PillarDocument[] = []) => {
+  /**
+   * Sends a message, with any pasted text as attachments and any photos and PDFs of notes. `spoken` when it was
+   * dictated, so Pillar allows for misheard names; `corrected` when the person changed the words before sending.
+   */
+  const send = async (text: string, attachments: string[] = [], photos: PillarPhoto[] = [], previews?: PillarPhotoPreview[], documents: PillarDocument[] = [], spoken?: { corrected: boolean }) => {
     if (busy.value || starting.value || (!chatId.value && !blank.value)) return false
     const message: PillarChatEntry = {
       type: "message", role: "user", text, attachments: attachments.length || undefined, photos: photos.length || undefined, documents: documents.length || undefined,
@@ -559,11 +562,11 @@ export const usePillar = (
       entries.value = entries.value.filter((entry) => entry !== message)
       return false
     }
-    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length, documents: documents.length })
+    usePosthogCapture("PILLAR_MESSAGE_SENT", { attachments: attachments.length, photos: photos.length, documents: documents.length, spoken: !!spoken, ...(spoken ? { corrected: spoken.corrected } : {}) })
     // Typing instead of tapping answers the question in words; the card closes.
     if (ask.value) usePosthogCapture("PILLAR_QUESTION_SKIPPED", { questions: ask.value.questions.length })
     ask.value = null
-    await addToSchedule(await stream({ text, attachments, ...liveSlide(), ...(photos.length ? { images: photos } : {}), ...(documents.length ? { documents } : {}) }))
+    await addToSchedule(await stream({ text, attachments, ...(spoken ? { spoken: true } : {}), ...liveSlide(), ...(photos.length ? { images: photos } : {}), ...(documents.length ? { documents } : {}) }))
     return true
   }
 
@@ -739,18 +742,31 @@ export const usePillar = (
     }
   }
 
-  /** Turns a spoken clip into text on the server, for browsers without their own speech recognition. */
-  const dictate = async (clip: Blob): Promise<string> => {
-    const response = await fetch(url("/dictation"), {
+  /** The open schedule, whose song titles dictation should expect. */
+  const dictationSchedule = () => (/^[0-9a-f]{24}$/i.test(scheduleId.value ?? "") ? scheduleId.value : undefined)
+
+  /** Where dictation streams to. The token goes in the first message, not the address. */
+  const dictationStream = () => ({
+    url: url("/dictation/stream").replace(/^http/, "ws"),
+    token: getToken() ?? "",
+    scheduleId: dictationSchedule(),
+  })
+
+  /** Turns a recorded clip into text on the server, when streaming it didn't work. */
+  const dictate = async (clip: Blob, timeoutMs: number): Promise<string> => {
+    const query = new URLSearchParams({ language: navigator.language || "en", ...(dictationSchedule() ? { scheduleId: dictationSchedule()! } : {}) })
+    const response = await fetch(url(`/dictation?${query}`), {
       method: "POST",
       headers: { ...headers(), "Content-Type": clip.type || "audio/webm" },
       body: clip,
+      signal: AbortSignal.timeout(timeoutMs),
     })
     const json = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(json?.message ?? "Pillar couldn't hear that. Try again, or type it.")
-    usePosthogCapture("PILLAR_DICTATION_TRANSCRIBED", { source: "server" })
+    if (!response.ok) {
+      throw Object.assign(new Error(json?.message ?? "Pillar couldn't hear that. Try again, or type it."), { code: json?.code ?? `http_${response.status}` })
+    }
     return String(json.text ?? "")
   }
 
-  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, restore, reset, newChat, blank, start, send, answer, apply, resume, dictate }
+  return { chatId, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, restore, reset, newChat, blank, start, send, answer, apply, resume, dictate, dictationStream }
 }

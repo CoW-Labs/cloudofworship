@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { computed, reactive, ref } from "vue"
 import { PLAN_LIMITS, isAtLeast, paidTierOf, planTierOf } from "~/utils/planTier"
+import type { Slide } from "~/types"
 
 const auth = reactive<any>({ user: null, church: null, planVerifiedAt: null })
 vi.mock("~/store/auth", () => ({ useAuthStore: () => auth }))
-vi.mock("~/store/app", () => ({ useAppStore: () => ({ pairForSlide: () => null }) }))
+const slidesBySchedule: Record<string, Slide[]> = {}
+const pairForSlide = vi.fn()
+vi.mock("~/store/app", () => ({ useAppStore: () => ({ slidesBySchedule, pairForSlide }) }))
 const paywall = ref(true)
 const streamingPlusOnly = ref(true)
 vi.mock("~/composables/useAppInfo", () => ({
@@ -57,6 +60,46 @@ describe("feature gates by tier", () => {
     streamingPlusOnly.value = true
     emit.mockClear()
     capture.mockClear()
+    pairForSlide.mockReset()
+    for (const id of Object.keys(slidesBySchedule)) delete slidesBySchedule[id]
+  })
+
+  it("allows one standalone countdown per schedule and frees the slot on deletion", () => {
+    onPlan({ subscriptionPlan: "free" })
+    const sub = useSubscription()
+    const first = { id: "a", scheduleId: "one", type: "countdown" } as Slide
+    const extra = { ...first, id: "b" }
+    const other = { ...first, id: "c", scheduleId: "two" }
+    expect(sub.requireFeatureAccess("new-countdown")).toBe(true)
+    expect(sub.requireCountdownSlot("one")).toBe(true)
+    slidesBySchedule.one = [first, extra]
+    slidesBySchedule.two = [other]
+    expect(sub.requireSlideAccess(first)).toBe(true)
+    expect(sub.requireSlideAccess(other)).toBe(true)
+    expect(sub.requireCountdownSlot("one")).toBe(false)
+    expect(sub.requireSlideAccess(extra)).toBe(false)
+    expect(emit).toHaveBeenCalledWith("show-upgrade-modal", { feature: "additional-countdown", tier: "teams" })
+    slidesBySchedule.one = [extra]
+    expect(sub.hasAccessToSlide(extra)).toBe(true)
+    slidesBySchedule.one = []
+    expect(sub.requireCountdownSlot("one")).toBe(true)
+  })
+
+  it("keeps stage, overlay and paired timers gated without using the free slot", () => {
+    onPlan({ subscriptionPlan: "free" })
+    const sub = useSubscription()
+    const timer = { id: "a", scheduleId: "one", type: "countdown" } as Slide
+    const overlay = { ...timer, id: "overlay", slideMode: "overlay" as const }
+    const paired = { ...timer, id: "paired" }
+    pairForSlide.mockImplementation(id => id === paired.id ? {} : undefined)
+    slidesBySchedule.one = [overlay, paired, timer]
+    expect(sub.hasAccessToFeature("new-stage-countdown")).toBe(false)
+    expect(sub.hasAccessToSlide(overlay)).toBe(false)
+    expect(sub.hasAccessToSlide(paired)).toBe(false)
+    expect(sub.hasAccessToSlide(timer)).toBe(true)
+    onPlan({ subscriptionPlan: "teams" })
+    expect(sub.requireCountdownSlot("one")).toBe(true)
+    expect(sub.hasAccessToSlide(overlay)).toBe(true)
   })
 
   it("keeps every Teams feature on Plus, and adds streaming", () => {

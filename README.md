@@ -15,6 +15,7 @@ Use it at [app.cloudofworship.com](https://app.cloudofworship.com).
 - **Songs**: add your own songs, keep them in your library and build setlists.
 - **Text and media slides**: images, videos, PDFs and your own text.
 - **Schedules**: plan each service ahead and reuse recent ones.
+- **Countdowns**: show one countdown on the live screen per schedule.
 - **Live output**: a second window for your projector, with blank screen, overlays and slide styles.
 - **Works offline**: Bibles, hymns, songs and media are cached on your device.
 
@@ -25,7 +26,7 @@ Use it at [app.cloudofworship.com](https://app.cloudofworship.com).
 - **Team collaboration**: invite your team and edit the same schedule in real time.
 - **Stage display**: a confidence monitor with the next slide, clock and countdown, also viewable over the network.
 - **Livestream link**: share your slides as a link for online viewers.
-- **More slide types**: alerts and banners, countdowns, clock, interludes, slide pairs, YouTube and Vimeo.
+- **More slide types**: alerts and banners, extra countdowns, clock, interludes, slide pairs, YouTube and Vimeo.
 
 See [cloudofworship.com/pricing](https://www.cloudofworship.com/pricing) for plans.
 

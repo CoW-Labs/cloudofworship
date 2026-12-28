@@ -45,7 +45,7 @@ Rough cost: a 720p feed is about 0.7 GB per viewer per hour. 100 viewers for a 9
 
 - **New module** `src/modules/livestreamCamera/`, a thin client for the Cloudflare Realtime API (create session, push tracks, pull tracks, renegotiate, close). The secret `CLOUDFLARE_REALTIME_APP_TOKEN` and the app id stay on the server.
 - **Publish route.** Requires an authenticated member of the schedule's church (reuse `authorizeLiveControlSocket` logic) and a Teams plan from `church.subscriptionPlan`. It stores `{ scheduleId, cfSessionId, trackName, startedAt }` in memory, with Redis if the API runs on more than one instance.
-- **Pull route** `POST /livestream/:code/camera/pull`. Public, but it runs the same `checkPublicViewerAccess` as the socket gate, so the 5 free sessions and Teams rules carry over unchanged. It creates a viewer session pulling the publisher's track and returns the SDP offer. A matching `PUT` takes the viewer's answer.
+- **Pull route** `POST /livestream/:code/camera/pull`. Public, but it runs the same `checkPublicViewerAccess` as the socket gate, so the 10 free sessions a month and Teams rules carry over unchanged. It creates a viewer session pulling the publisher's track and returns the SDP offer. A matching `PUT` takes the viewer's answer.
 - **Socket.** Emit `livestream-camera { state: "on" | "off" }` to the viewer room when a publish starts or stops, so viewers connect only when there is something to pull.
 - **Guards.**
   - Rate limit the pull route per IP (the existing `rate-limiter.js`).
@@ -108,7 +108,7 @@ For a staged rollout, a staff-only PostHog flag may hide the toggle until step 5
 ## Open questions
 
 1. With several outputs, should the main output always send, or should the operator pick one?
-2. Should the free tier get camera on its 5 livestream sessions, or stay placeholder-only?
+2. Should the free tier get camera on its 10 livestream sessions a month, or stay placeholder-only?
 3. Does Cloudflare's SFU support simulcast for this flow? Check before step 2.
 4. Is the API one instance or several? That decides between memory and Redis for the publish table.
 
