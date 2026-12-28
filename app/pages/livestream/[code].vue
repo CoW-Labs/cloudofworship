@@ -20,16 +20,10 @@
 
           <div
             class="bar mt-[34px] h-1 w-full overflow-hidden rounded-full bg-[#e6e8ef] dark:bg-[#222838]"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="downloadProgress"
-            aria-label="Loading background videos"
+            role="status"
+            aria-label="Loading livestream"
           >
-            <div
-              class="h-full rounded-full bg-current transition-[width] duration-500 ease-out"
-              :style="{ width: `${Math.max(downloadProgress, 3)}%` }"
-            />
+            <div class="livestream-boot-fill h-full rounded-full bg-current" />
           </div>
         </div>
       </div>
@@ -87,6 +81,7 @@ import {
   patchLivePayload,
 } from "~/utils/slidePairs"
 import { useAppStore } from "@/store/app"
+import { isSessionMediaUrl } from "~/utils/mediaTransport"
 import { until } from "@vueuse/core"
 import {
   exitFullscreenSafely,
@@ -117,8 +112,6 @@ const onScreenSlide = (slideId?: string | null) =>
       ).find((slide) => slide.id === slideId)
     : undefined
 const isFullScreen = ref(false)
-// 0–100 across every background video still to download.
-const downloadProgress = ref(0)
 const route = useRoute()
 // The public livestream page is the "Online viewers" output for overlays.
 // The livestream page shows what the projector shows, overlays included,
@@ -179,53 +172,40 @@ onMounted(() => {
   cleanupShortcut = useRegisteredShortcut(shortcutIds.fullscreen, toggleFullScreen)
 })
 
+// The slide on screen comes first: the presets below wait for its media, so
+// they never compete with it for a weak connection.
+let liveMediaDownload: Promise<unknown> = Promise.resolve()
+let unmounted = false
+
+// Keeps the preset background videos on this device, so a slide that uses one
+// later plays from a local copy. Runs behind the stream and nothing waits on it.
 const saveAllBackgroundVideos = async () => {
   const videoIds = [1, 2, 3, 4, 5, 6, 9, 10]
   const savedKeys = new Set(
     (await localMedia.listRecords()).map((record) => record.key)
   )
-
   const missingVideoIds = videoIds.filter(
     (id) => !savedKeys.has(`/video-bg-${id}.mp4`)
   )
-  // Two download at once, so each reports its own fraction and the bar shows
-  // their sum. A failed video counts as done: it no longer holds the loader.
-  const fractions = new Map<number, number>()
-  const reportProgress = (id: number, fraction: number) => {
-    fractions.set(id, Math.min(Math.max(fraction, 0), 1))
-    const done = [...fractions.values()].reduce((sum, f) => sum + f, 0)
-    downloadProgress.value = Math.round(
-      (done / Math.max(missingVideoIds.length, 1)) * 100
-    )
-  }
 
-  const batchSize = 2
-  for (let i = 0; i < missingVideoIds.length; i += batchSize) {
-    await Promise.all(
-      missingVideoIds.slice(i, i + batchSize).map(async (id) => {
-        // One dropped download must not hold the viewer on the loader: a
-        // video that failed to cache is simply left out of the cached list,
-        // as the operator console does.
-        try {
-          await localMedia.downloadToLocal({
-            key: `/video-bg-${id}.mp4`,
-            groupId: `/video-bg-${id}.mp4`,
-            category: "preset",
-            kind: "video",
-            url: await backgroundVideoAssetUrl(id),
-            mimeType: "video/mp4",
-            recoverable: true,
-            onProgress: (fraction) => {
-              if (Number.isFinite(fraction)) reportProgress(id, fraction)
-            },
-          })
-        } catch (err) {
-          console.warn(`Failed to download video-bg-${id}:`, err)
-        } finally {
-          reportProgress(id, 1)
-        }
+  for (const id of missingVideoIds) {
+    await liveMediaDownload
+    if (unmounted || tierRestricted.value) return
+    // A video that fails is left out; a slide that uses it still streams it.
+    try {
+      const key = `/video-bg-${id}.mp4`
+      // `ensureLocal` shares one download with a live slide using this video.
+      await localMedia.ensureLocal(key, {
+        groupId: key,
+        category: "preset",
+        kind: "video",
+        url: backgroundVideoAssetUrl(id),
+        mimeType: "video/mp4",
+        recoverable: true,
       })
-    )
+    } catch (err) {
+      console.warn(`Failed to download video-bg-${id}:`, err)
+    }
   }
 }
 
@@ -245,6 +225,15 @@ const updateBlobBackgroundURl = (slide: Slide) => {
       (video) => video.id === updatedSlide.backgroundVideoKey
     )?.url
   }
+  // A preset that is not on this device yet, sent without its cloud address.
+  if (!updatedSlide.background) {
+    const presetId = updatedSlide.backgroundVideoKey?.match(
+      /^\/video-bg-(\d+)\.mp4$/
+    )?.[1]
+    if (presetId) {
+      updatedSlide.background = backgroundVideoAssetUrl(Number(presetId))
+    }
+  }
   return updatedSlide
 }
 
@@ -253,28 +242,101 @@ const updateBlobBackgroundURls = (slides: Slide[]) => {
   return slides?.map((slide) => updateBlobBackgroundURl(slide))
 }
 
-// Resolved once the background videos are cached and registered on the store.
-// The socket now connects before that work starts, so without this a slide
-// arriving early would resolve its video background against an empty list and
-// render with no background at all.
+// Resolved once the background videos already on this device are registered on
+// the store. That is a local lookup, not a download: the socket connects first,
+// and a slide arriving early would otherwise resolve against an empty list.
 let markResourcesReady: () => void = () => {}
 const resourcesReady = new Promise<void>((resolve) => {
   markResourcesReady = resolve
 })
 
-// A download that fails (a weak connection at the start of a service) is
-// retried inside useSlideMediaCache; `onRecovered` hands back the slide once the
-// bytes land, so the media appears without waiting for the next slide change.
+// Swapping a playing video for its saved copy empties the picture for a moment,
+// which would show as a blink on the church's stream. So a video that is playing
+// well from the cloud is left alone, and the copy is for the next time.
+const videoPlaying = (url?: string | null) =>
+  url && !isSessionMediaUrl(url)
+    ? [...document.querySelectorAll("video")].find(
+        (video) =>
+          video.src === new URL(url, location.href).href &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          !video.error
+      )
+    : undefined
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Calls `swap` if the cloud video later stalls for a second or fails, unless
+// the screen has moved on to another video by then.
+const swapWhenStalled = (video: HTMLVideoElement, swap: () => void) => {
+  const url = video.src
+  const stop = () => {
+    video.removeEventListener("waiting", check)
+    video.removeEventListener("error", check)
+    video.removeEventListener("loadstart", check)
+  }
+  const check = async () => {
+    if (video.src === url) await wait(1000)
+    if (video.src !== url || !video.isConnected) return stop()
+    if (video.error || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      stop()
+      swap()
+    }
+  }
+  video.addEventListener("waiting", check)
+  video.addEventListener("error", check)
+  video.addEventListener("loadstart", check)
+}
+
+/**
+ * Resolves a slide for the screen without waiting for the network: media saved
+ * on this device plays from the local copy, anything else from its cloud URL.
+ * Call `saveMedia` once the slide is on screen to download what was missing;
+ * `onSaved` hands back the slide with its local URLs, as /live does.
+ */
 const localizeSlide = async (
   slide: Slide,
-  onRecovered?: (recovered: Slide) => void
+  onSaved: (saved: Slide) => void
 ) => {
   await resourcesReady
-  const { slide: localized } = await rehydrateSlideMediaWithStatus(
-    updateBlobBackgroundURl({ ...slide }),
-    { allowDownload: true, onRecovered }
+  // Resolving writes into `data`, so each pass gets its own.
+  const copy = (source: Slide): Slide => ({
+    ...source,
+    data:
+      source.data && typeof source.data === "object"
+        ? ({ ...(source.data as any) } as Slide["data"])
+        : source.data,
+  })
+  const source = updateBlobBackgroundURl(slide)
+  const { slide: localized, pendingKeys } = await rehydrateSlideMediaWithStatus(
+    copy(source),
+    { allowDownload: false }
   )
-  return localized
+
+  const isVideo = source.backgroundType === backgroundTypes.video
+  // An edit, or another slide with the same video, carries on with the stream.
+  if (isVideo && videoPlaying(source.background)) {
+    localized.background = source.background
+    const data = localized.data as any
+    if (data?.url && localized.type === slideTypes.media) {
+      data.url = source.background
+    }
+  }
+
+  const saveMedia = async () => {
+    if (!pendingKeys.length) return
+    // Let the video start before a download of it shares the connection.
+    for (let i = 0; isVideo && i < 32 && !videoPlaying(source.background); i++) {
+      await wait(250)
+    }
+    // A failed download is retried inside useSlideMediaCache, which calls
+    // `onRecovered` once the bytes land.
+    const { slide: saved } = await rehydrateSlideMediaWithStatus(copy(source), {
+      allowDownload: true,
+      onRecovered: onSaved,
+    })
+    onSaved(saved)
+  }
+  return { slide: localized, saveMedia }
 }
 
 // Recovered media only applies while that slide is still the one on screen.
@@ -297,9 +359,32 @@ const withRecoveredMedia = (current: Slide, recovered: Slide): Slide => ({
       : current.data,
 })
 
-const applyRecoveredToLive = (recovered: Slide) => {
+// The operator may have picked another background while this one downloaded.
+const hasSameBackground = (a: Slide, b: Slide) =>
+  a.backgroundType === b.backgroundType &&
+  (a.backgroundVideoKey || "") === (b.backgroundVideoKey || "") &&
+  (a.backgroundImageKey || "") === (b.backgroundImageKey || "")
+
+// A CSS background goes blank while a new address decodes, even a local one.
+const decodeImage = async (slide: Slide) => {
+  if (slide.backgroundType !== backgroundTypes.image || !slide.background) return
+  const image = new Image()
+  image.src = slide.background
+  await image.decode().catch(() => {})
+}
+
+const applyRecoveredToLive = async (recovered: Slide, stalled = false) => {
+  await decodeImage(recovered)
   const current = onScreenSlide(recovered.id)
-  if (current) {
+  const playing =
+    !stalled && current?.backgroundType === backgroundTypes.video
+      ? videoPlaying(current.background)
+      : undefined
+  if (playing) {
+    swapWhenStalled(playing, () => void applyRecoveredToLive(recovered, true))
+    return
+  }
+  if (current && hasSameBackground(current, recovered)) {
     livePayload.value = patchLivePayload(
       livePayload.value,
       withRecoveredMedia(current, recovered)
@@ -307,15 +392,16 @@ const applyRecoveredToLive = (recovered: Slide) => {
   }
 }
 
-const applyRecoveredToOverlay = (recovered: Slide) => {
+const applyRecoveredToOverlay = async (recovered: Slide) => {
+  await decodeImage(recovered)
   const overlay = appStore.currentState.activeOverlaySlide
-  if (overlay?.id === recovered.id) {
+  if (overlay?.id === recovered.id && hasSameBackground(overlay, recovered)) {
     appStore.setActiveOverlaySlide(withRecoveredMedia(overlay, recovered))
   }
 }
 
-// Media is downloaded before a slide is shown, so a slow slide can finish
-// after a quicker one sent later. As /live does with its broadcast timestamps,
+// Resolving a slide's media is async, so a slow slide can finish after a
+// quicker one sent later. As /live does with its broadcast timestamps,
 // only the newest message may land: `liveSeq` moves on each `live-slide`,
 // `updateSeq` orders edits to the slide on screen, `overlaySeq` the overlay.
 let liveSeq = 0
@@ -324,11 +410,12 @@ let overlaySeq = 0
 
 const showOverlaySlide = async (data: Slide | null) => {
   const seq = ++overlaySeq
-  const slide = data
+  const resolved = data
     ? await localizeSlide({ ...data }, applyRecoveredToOverlay)
     : null
   if (seq !== overlaySeq) return
-  appStore.setActiveOverlaySlide(slide)
+  appStore.setActiveOverlaySlide(resolved?.slide ?? null)
+  void resolved?.saveMedia()
 }
 
 const handleWebSocketMessage = async (parsedData: any) => {
@@ -350,16 +437,16 @@ const handleWebSocketMessage = async (parsedData: any) => {
       // A slide pair arrives as its members' array, each localised on its own.
       {
         const seq = ++liveSeq
-        const payload: LivePayload = isPairPayload(data)
-          ? await Promise.all(
-              (data as Slide[]).map((member) =>
-                localizeSlide({ ...member }, applyRecoveredToLive)
-              )
-            )
-          : data
-          ? await localizeSlide({ ...data }, applyRecoveredToLive)
-          : null
+        const members: Slide[] = isPairPayload(data) ? data : data ? [data] : []
+        const resolved = await Promise.all(
+          members.map((member) =>
+            localizeSlide({ ...member }, (saved) => applyRecoveredToLive(saved))
+          )
+        )
         if (seq !== liveSeq) break
+        const payload: LivePayload = isPairPayload(data)
+          ? resolved.map(({ slide }) => slide)
+          : resolved[0]?.slide ?? null
         const sent = (Array.isArray(data) ? data[0] : data) as
           | { verseNumbers?: boolean }
           | null
@@ -370,6 +457,10 @@ const handleWebSocketMessage = async (parsedData: any) => {
           isPairPayload(livePayload.value) && payload && !isPairPayload(payload)
             ? continueAsSolo(livePayload.value, payload) ?? payload
             : payload
+        loadingResources.value = false
+        liveMediaDownload = Promise.allSettled(
+          resolved.map(({ saveMedia }) => saveMedia())
+        )
       }
       break
     case "new-slide":
@@ -387,13 +478,17 @@ const handleWebSocketMessage = async (parsedData: any) => {
         // landed, while this one's media was loading.
         const live = liveSeq
         const seq = ++updateSeq
-        const slideData = await localizeSlide({ ...data }, applyRecoveredToLive)
+        const { slide: slideData, saveMedia } = await localizeSlide(
+          { ...data },
+          (saved) => applyRecoveredToLive(saved)
+        )
         if (live === liveSeq && seq === updateSeq) {
           // Create a new object to trigger Vue reactivity
           livePayload.value = patchLivePayload(livePayload.value, {
             ...slideData,
             id: slideData.id || data.slideId,
           })
+          liveMediaDownload = saveMedia().catch(() => {})
         }
       }
       if (
@@ -510,36 +605,37 @@ watch(
 )
 
 onBeforeMount(async () => {
-  // Connect before downloading, not after. The background videos are hundreds
-  // of megabytes, and a refused viewer used to pay for all of them before
-  // finding out no slide was ever coming.
   socketManager.connect()
 
-  // The server answers from a cached plan, so a refusal lands in milliseconds.
-  // This only ever waits out the grace period when the schedule is allowed —
-  // and a fraction of a second is nothing against the download it precedes.
+  try {
+    await setCachedVideosURL()
+  } catch (err) {
+    console.warn("Could not read the saved background videos:", err)
+  } finally {
+    // Until this runs no live slide renders.
+    markResourcesReady()
+  }
+
+  // The first live slide clears the loader. With nothing live, or a refusal,
+  // this does: the server answers a refusal from a cached plan in milliseconds,
+  // so a refused viewer never pays for the videos.
   await Promise.race([
     until(tierRestricted).toBe(true),
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ])
-  if (tierRestricted.value) return
+  loadingResources.value = false
+  if (tierRestricted.value || unmounted) return
 
   try {
     await saveAllBackgroundVideos()
     await setCachedVideosURL()
-  } finally {
-    // Whatever failed is still reported, but the viewer gets the stream:
-    // until this runs no live slide renders, and the loader never clears.
-    markResourcesReady()
-
-    downloadProgress.value = 100
-    setTimeout(() => {
-      loadingResources.value = false
-    }, 100)
+  } catch (err) {
+    console.warn("Could not save the background videos:", err)
   }
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   // Clean up Socket.IO connection
   socketManager.disconnect()
   cleanupShortcut?.()
@@ -559,5 +655,16 @@ html.livestream-browser-source.dark,
 html.livestream-browser-source body,
 html.livestream-browser-source .app-root {
   background: transparent !important;
+}
+
+/* Carries on the boot screen's bar for the moment before the first slide. */
+.livestream-boot-fill {
+  width: 3%;
+  animation: livestream-boot-fill 1.6s ease-out forwards;
+}
+@keyframes livestream-boot-fill {
+  to {
+    width: 90%;
+  }
 }
 </style>
