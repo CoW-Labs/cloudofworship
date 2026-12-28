@@ -81,3 +81,14 @@ export const resolveDevicePerformance = (
   shareCameraWithTeam:
     settings?.shareCameraWithTeam ?? DEFAULT_DEVICE_PERFORMANCE.shareCameraWithTeam,
 })
+
+/**
+ * The background blur worth drawing on a full-size slide. Under a pixel (the
+ * default is 0.5px) nobody can see it, but over a video it made each frame
+ * about four times slower on a computer without a capable graphics card. "Reduce
+ * visual effects" drops it altogether.
+ */
+export const projectedBlur = (
+  blur: number | undefined,
+  reduceEffects: boolean
+): number => (reduceEffects || !blur || blur < 1 ? 0 : blur)

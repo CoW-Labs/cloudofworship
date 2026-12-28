@@ -165,10 +165,11 @@ export const tidyReference = (query: string): string => {
 // "CCC Hymn 238", "#45". The catalogue's own hymn numbers are internal ids,
 // never shown and not any hymnal's numbering, so a number query is matched
 // against song and hymn titles instead (churches save "Hymn 84" as a song).
-// The one real hymnal in the catalogue is the SDA Hymnal: its hymns carry
-// "SDAH109" in their author field (see `isSdaHymnalNumber`).
+// Two real hymnals are in the catalogue: SDA Hymnal hymns carry "SDAH109" in
+// their author field (see `isSdaHymnalNumber`), and United Methodist Hymnal
+// ones carry "UMH 57" in their meta (see `isUmhHymnalNumber`).
 const HYMNAL_NUMBER_PATTERN =
-  /^(?:((?:sdah?|ccc)(?:\s*hymn(?:s|al)?)?|hymn(?:s|al)?)\s*(?:no\.?|number|#)?|#|no\.?)\s*(\d{1,4})$/i
+  /^(?:((?:sdah?|umh|ccc)(?:\s*hymn(?:s|al)?)?|hymn(?:s|al)?)\s*(?:no\.?|number|#)?|#|no\.?)\s*(\d{1,4})$/i
 
 export const parseHymnalNumberQuery = (
   query: string
@@ -183,6 +184,15 @@ export const isSdaHymnalNumber = (author: string, number: string): boolean => {
   const match = (author || "").trim().match(/^sdah\s*(\d+)$/i)
   return !!match && Number(match[1]) === Number(number)
 }
+
+/**
+ * True when a hymn's meta lists the United Methodist Hymnal entry `number`.
+ * One text can hold several: "SDAH1985/65 || UMH 672, UMH 673".
+ */
+export const isUmhHymnalNumber = (meta: string, number: string): boolean =>
+  [...(meta || "").matchAll(/\bUMH (\d+)/g)].some(
+    (match) => Number(match[1]) === Number(number)
+  )
 
 /** True when `title` carries `number` as a whole number, so 23 never matches 238. */
 export const titleHasNumber = (title: string, number: string): boolean =>

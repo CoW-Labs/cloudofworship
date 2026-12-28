@@ -120,6 +120,17 @@
           Done
         </button>
       </template>
+      <!-- The title, reference or credits under the words can be turned off,
+           but only in settings, so point there from the box itself. -->
+      <button
+        v-if="!annotatingId && footnoteSetting"
+        type="button"
+        class="flex items-center gap-1.5 rounded-full px-3 py-1.5 hover:bg-gray-100 dark:hover:bg-[#2b3242]"
+        @click="openFootnoteSetting"
+      >
+        <SettingsIcon class="h-4 w-4" />
+        Footnote settings
+      </button>
     </div>
 
     <!-- Guides while a box moves: the slide's centre, always, and any edge or
@@ -646,6 +657,35 @@ const canAnnotate = (box: TextBox) =>
   (!props.passThrough &&
     props.slide.layout !== slideLayoutTypes.countdown &&
     props.slide.layout !== slideLayoutTypes.time)
+
+// The setting behind the selected box, when it is the one under the lyrics or
+// verse. Without that box (full text layout) slot 1 holds the lyrics.
+const footnoteSetting = computed(() => {
+  if (selected.value?.source !== 1 || props.slide.layout !== slideLayoutTypes.bible)
+    return null
+  switch (props.slide.type) {
+    case slideTypes.song:
+    case slideTypes.songSetlist:
+    case slideTypes.hymn:
+      return "Song/hymn title and artistes"
+    case slideTypes.bible:
+      return "Footnotes and credits"
+    default:
+      return null
+  }
+})
+
+const openFootnoteSetting = () => {
+  const setting = footnoteSetting.value
+  if (!setting) return
+  // Let go of the box, or the arrow keys would move it behind the settings.
+  selectedId.value = null
+  useGlobalEmit(appWideActions.openSettings, {
+    page: "Slide Settings",
+    setting,
+    source: "text-box",
+  })
+}
 
 const boxKey = (box: TextBox) =>
   box.source === "custom" ? box.id : String(box.source)

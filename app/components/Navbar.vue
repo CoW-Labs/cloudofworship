@@ -141,6 +141,7 @@
         <SettingsModal
           :is-open="settingsModalOpen"
           :page="settingsPage"
+          :setting="settingsTarget"
           @close-modal="settingsModalOpen = false"
         />
 
@@ -409,6 +410,11 @@ import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 const route = useRoute()
 const settingsModalOpen = ref(false)
 const settingsPage = ref("")
+// The one setting to scroll to and flash, when the opener names it
+const settingsTarget = ref("")
+watch(settingsModalOpen, (open) => {
+  if (!open) settingsTarget.value = ""
+})
 const colorMode = useColorMode()
 const authStore = useAuthStore()
 const appStore = useAppStore()
@@ -744,11 +750,15 @@ emitter?.on("close-modal", () => {
   settingsPage.value = ""
 })
 
+// Takes a tab name, or { page, setting, source } to land on one setting.
 emitter?.on("open-settings", (data) => {
+  const target = data && typeof data === "object" ? data : { page: data }
   settingsModalOpen.value = true
-  settingsPage.value = data
+  settingsPage.value = target.page
+  settingsTarget.value = target.setting || ""
   usePosthogCapture("OPEN_SETTINGS_MODAL", {
-    page: data || "Slide Settings",
+    page: target.page || "Slide Settings",
+    ...(target.source ? { source: target.source } : {}),
   })
 })
 

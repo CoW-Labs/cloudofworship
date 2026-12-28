@@ -1,6 +1,7 @@
 import { defineStore } from "pinia"
 import type {
   LiveOverlay,
+  LiveWindowMode,
   VerseTransitionStyle,
   Alert,
   AppSettings,
@@ -670,6 +671,9 @@ export const useAppStore = defineStore("app", {
         transcriptionVoiceBibleVersionCommands:
           settings.transcriptionVoiceBibleVersionCommands ?? true,
         uploadVideosToCloud: settings.uploadVideosToCloud ?? true,
+        // The live window choice belongs to this computer's screens.
+        liveWindowMode:
+          settings.liveWindowMode ?? this.currentState.settings.liveWindowMode,
         // An API that predates this field omits it; keep the local choice.
         transitionType:
           settings.transitionType ?? this.currentState.settings.transitionType,
@@ -808,12 +812,13 @@ export const useAppStore = defineStore("app", {
     setDefaultCamera(deviceId: string) {
       this.currentState.defaultCameraId = deviceId
     },
-    setLiveWindowFullscreen(fullscreen: boolean) {
+    setLiveWindowMode(mode: LiveWindowMode) {
       this.currentState.settings = {
         ...this.currentState.settings,
-        liveWindowFullscreen: fullscreen,
+        liveWindowMode: mode,
+        liveWindowFullscreen: mode === "fullscreen",
       }
-      usePosthogCapture("LIVE_WINDOW_FULLSCREEN_SETTINGS_CHANGED")
+      usePosthogCapture("LIVE_WINDOW_FULLSCREEN_SETTINGS_CHANGED", { mode })
     },
     setCloseLiveWindowWithOperator(value: boolean) {
       this.currentState.settings = {

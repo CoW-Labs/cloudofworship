@@ -1,6 +1,7 @@
 import type { BackgroundThrottlingPolicy } from '@tauri-apps/api/window'
 import { useAppStore } from '~/store/app'
 import { desktopLiveWindowBounds } from '~/utils/desktopLiveWindowBounds'
+import { liveWindowMode, opensFullscreen } from '~/utils/liveWindowMode'
 import { WEBVIEW2_WINDOW_OPTIONS } from '~/utils/constants'
 
 /**
@@ -112,7 +113,12 @@ export const useTauriWindows = () => {
         throw new Error('No monitors detected')
       }
 
-      const isFullscreen = appStore.currentState.settings.liveWindowFullscreen ?? false
+      const { currentMonitor } = await import('@tauri-apps/api/window')
+      const isFullscreen = opensFullscreen(
+        liveWindowMode(appStore.currentState.settings),
+        targetMonitor,
+        await currentMonitor()
+      )
       const bounds = desktopLiveWindowBounds(targetMonitor, isFullscreen)
 
       // Create the window
