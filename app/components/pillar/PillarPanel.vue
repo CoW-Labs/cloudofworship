@@ -388,7 +388,7 @@
                 class="pillar-send !size-10 !min-w-0 shrink-0 !p-0"
                 :style="{ clipPath: voiceActive ? SEND_SQUIRCLE : SEND_CIRCLE }"
                 aria-label="Send message"
-                :disabled="!canSend"
+                :disabled="!canSend || dictation.transcribing.value"
               >
                 <!-- Arrow turns into a paper plane once there's something to send. Two
                      stacked SVGs that only move and fade, so it stays on the compositor. -->
@@ -437,7 +437,7 @@ import { useAppStore } from "~/store/app"
 import type { PostHog } from "posthog-js"
 import { preparePillarPhoto } from "~/utils/pillarPhoto"
 import { OFFICE_FILE_MESSAGE, PILLAR_FILE_TYPES, PillarFileError, pillarFileKind, preparePillarPdf, readPillarText } from "~/utils/pillarDocument"
-import { joinDictation, MAX_DOCUMENTS, MAX_FILE_CHARS, MAX_PHOTOS, revokePhotoPreview, speakableText, splitPaste, type PillarDocument, type PillarPhoto, type PillarPhotoPreview } from "~/utils/pillar"
+import { dictationCorrected, joinDictation, MAX_DOCUMENTS, MAX_FILE_CHARS, MAX_PHOTOS, revokePhotoPreview, speakableText, splitPaste, type PillarDocument, type PillarPhoto, type PillarPhotoPreview } from "~/utils/pillar"
 import PillarLightbox from "./PillarLightbox.vue"
 import { appWideActions } from "~/utils/constants"
 import PillarActivity from "./PillarActivity.vue"
@@ -516,7 +516,7 @@ const toggleReadAloud = () => {
   usePosthogCapture("PILLAR_READ_ALOUD_TOGGLED", { on: readAloud.value })
 }
 
-const { chatId, blank, newChat: openBlankChat, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, reset, start, send, answer, apply, resume, dictate } =
+const { chatId, blank, newChat: openBlankChat, entries, applyProgress, ask, preview, starting, streaming, busy, notice, needsUpgrade, chats, loadingChats, loadChats, switchChat, reset, start, send, answer, apply, resume, dictate, dictationStream } =
   usePillar(scheduleId, { onReply: speak })
 
 const open = ref(false)
@@ -809,6 +809,8 @@ const connect = async () => {
 }
 
 const clearComposer = () => {
+  // Words still on their way belong to the message that was here.
+  dictation.cancel()
   photoBatch?.abort()
   draft.value = ""
   attachments.value = []
@@ -857,7 +859,11 @@ const newChat = async () => {
 watch(open, async (isOpen) => {
   if (suggestionTimer) clearInterval(suggestionTimer)
   suggestionTimer = undefined
-  if (!isOpen) return
+  if (!isOpen) {
+    // Never leave the mic on behind a closed panel. What was said stays in the text box.
+    dictation.stop()
+    return
+  }
   usePosthogCapture("PILLAR_PANEL_OPENED", { resumedChat: entries.value.length > 0 })
   if (reducedMotion.value !== "reduce") {
     suggestionTimer = setInterval(() => {
@@ -1032,8 +1038,22 @@ const dictation = usePillarDictation(
   (spoken) => {
     draft.value = joinDictation(typedBeforeDictation, spoken)
   },
-  { transcribe: dictate }
+  {
+    transcribe: dictate,
+    live: dictationStream,
+    onEnd: ({ source, text, seconds, fallback, failed }) => {
+      const details = { source, seconds: Math.round(seconds), ...(fallback ? { fallback } : {}) }
+      if (!text) return usePosthogCapture("PILLAR_DICTATION_FAILED", { ...details, reason: failed })
+      dictated.push(text)
+      usePosthogCapture("PILLAR_DICTATION_COMPLETED", { ...details, words: text.split(/\s+/).length })
+    },
+  }
 )
+/** What was spoken into this message, to tell Pillar and to count corrections. An emptied text box starts over. */
+let dictated: string[] = []
+watch(draft, (text) => {
+  if (!text.trim() && !dictation.listening.value) dictated = []
+}, { flush: "sync" })
 watch(dictation.error, (message) => {
   if (message) notice.value = message
 })
@@ -1073,9 +1093,10 @@ const openVoiceBar = (el: Element, done: () => void) => voiceBarMotion(el, true,
 const closeVoiceBar = (el: Element, done: () => void) => voiceBarMotion(el, false, done)
 
 const toggleDictation = () => {
+  if (dictation.transcribing.value) return
   if (!dictation.listening.value) {
     typedBeforeDictation = draft.value
-    usePosthogCapture("PILLAR_DICTATION_STARTED")
+    usePosthogCapture("PILLAR_DICTATION_STARTED", { source: dictation.mode })
   }
   dictation.toggle()
 }
@@ -1184,10 +1205,16 @@ const flyToBubble = (from: FlightStart, index: number) => {
 }
 
 const sendMessage = async () => {
-  if (!canSend.value) return
-  dictation.stop()
+  if (!canSend.value || dictation.transcribing.value) return
+  if (dictation.listening.value) {
+    // Sent while still speaking: wait for the last words, so they go with the message.
+    await dictation.finish()
+    if (dictation.error.value || !canSend.value) return
+  }
   showHistory.value = false
   const text = draft.value.trim()
+  const said = [...dictated]
+  const spoken = said.length ? { corrected: dictationCorrected(said, text) } : undefined
   const pasted = attachments.value.map(({ text: words }) => words)
   const pdfs = documents.map(({ mediaType, data }) => ({ mediaType, data }))
   const pages = photos.value.map(({ mediaType, data }) => ({ mediaType, data }))
@@ -1202,13 +1229,16 @@ const sendMessage = async () => {
   }
   clearComposer()
   for (const preview of previews) sentPreviews.add(preview)
-  void send(text, pasted, pages, previews, pdfs).then((sent) => {
+  void send(text, pasted, pages, previews, pdfs, spoken).then((sent) => {
     if (sent) return
     for (const preview of previews) {
       if (sentPreviews.delete(preview)) revokePhotoPreview(preview)
     }
     // The chat couldn't be created: put the words back so nothing typed is lost.
-    if (!draft.value) draft.value = text
+    if (!draft.value) {
+      draft.value = text
+      dictated = said
+    }
   })
   await jumpToLatest()
   if (from) flyToBubble(from, index)

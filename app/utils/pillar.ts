@@ -112,6 +112,13 @@ export function joinDictation(typed: string, spoken: string): string {
   return before ? `${before} ${words}` : words
 }
 
+/** Whether any dictated words were changed before sending. Words added around them don't count. */
+export function dictationCorrected(spoken: string[], sent: string): boolean {
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim()
+  const message = plain(sent)
+  return spoken.some((words) => !message.includes(plain(words)))
+}
+
 /** Pages of notes per message; the API refuses more. */
 export const MAX_PHOTOS = 10
 
