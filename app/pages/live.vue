@@ -559,6 +559,9 @@ onMounted(() => {
       if (!isSlidesOutput)
         usePosthogCapture("SLIDE_PRESENTED_LIVE", {
           slideType: primary?.type,
+          ...(primary?.type === "bible"
+            ? { reference: (primary.data as { labelShortFormat?: string } | undefined)?.labelShortFormat }
+            : {}),
           slideLayout: primary?.layout,
           slideId: primary?.id,
           ...(isPairPayload(parsed)

@@ -86,6 +86,16 @@ export default function useDeepgramTranscription() {
   })
 
   const micLevel = ref(0)
+  const transcriptionSessionId = ref<string>()
+  let finalCount = 0
+  // Analytics must never interrupt projection, mic release or socket recovery.
+  const captureTranscript = (event: string, properties: Record<string, unknown>) => {
+    try {
+      usePosthogCapture(event, properties)
+    } catch {
+      // The app context may already be gone during teardown.
+    }
+  }
 
   // Lines created since the last clear. `segments` is capped, so analytics
   // read this to report how long the transcript really was.
@@ -310,6 +320,7 @@ export default function useDeepgramTranscription() {
     if (meta.correction || isFinalCorrection || now - lastAutoLiveAt >= AUTO_LIVE_COOLDOWN_MS) {
       lastAutoLiveAt = now
       lastAutoLiveReference = nextReference
+      captureTranscript('TRANSCRIPTION_REFERENCE_AUTO_SELECTED', { reference: nextReference, transcriptionSessionId: transcriptionSessionId.value })
       useGlobalEmit(appWideActions.updateOrCreateBible, nextReference)
     }
   }
@@ -469,6 +480,8 @@ export default function useDeepgramTranscription() {
         const msg = JSON.parse(event.data)
 
         if (msg.type === 'ready') {
+          transcriptionSessionId.value = msg.sessionId
+          finalCount = 0
           // The server read the allowance as this socket opened, so it already
           // counts any earlier session, including one a reconnect replaced.
           liveSessionSeconds = 0
@@ -529,16 +542,26 @@ export default function useDeepgramTranscription() {
             // Some short commands arrive as final-only results, so run the
             // same latched detector here as well as on interim text.
             maybeFireVoiceCommand(msg.transcript ?? '')
+            if (msg.isFinal && msg.transcript?.trim()) finalCount++
             const correction = msg.correction
             if (correction) {
               const prior = state.value.segments.at(-correction.distance)
               if (correction.distance > 0 && prior && prior.bibleReferences.at(-1)?.shortLabel === correction.previous) {
                 prior.bibleReferences.pop()
               }
+              captureTranscript('TRANSCRIPTION_REFERENCE_CORRECTED', {
+                previous: correction.previous, transcriptionSessionId: msg.sessionId, segmentId: msg.segmentId,
+              })
             }
             createSegmentFromText(msg.transcript ?? '', msg.references)
             const latest = state.value.segments.at(-1)
             if (latest && correction) latest.superseded = correction.previous
+            for (const reference of msg.references ?? []) {
+              captureTranscript('TRANSCRIPTION_REFERENCE_DETECTED', {
+                transcriptionSessionId: msg.sessionId, segmentId: msg.segmentId, reference: reference.shortLabel,
+                inferred: !!reference.inferred, chapterOnly: !!reference.chapterOnly,
+              })
+            }
           } else {
             state.value.currentTranscript = msg.transcript ?? ''
             // Fire voice commands on interim for snappy response
@@ -611,6 +634,7 @@ export default function useDeepgramTranscription() {
       if (stableTimer) { clearTimeout(stableTimer); stableTimer = null }
       ws = null
       socketReady = false
+      finishAnalytics(event.code)
       // The server records this session as the socket closes, so later usage
       // reads include it.
       liveSessionSeconds = 0
@@ -853,7 +877,18 @@ export default function useDeepgramTranscription() {
     }, 3000)
   }
 
+  const finishAnalytics = (closeCode?: number) => {
+    if (transcriptionSessionId.value) {
+      captureTranscript('TRANSCRIPTION_SESSION_COMPLETED', {
+        transcriptionSessionId: transcriptionSessionId.value, finalCount,
+        elapsedSeconds: liveSessionSeconds, stopRequested, closeCode,
+      })
+      transcriptionSessionId.value = undefined
+    }
+  }
+
   const cleanup = () => {
+    finishAnalytics()
     if (sessionElapsedTimer) { clearInterval(sessionElapsedTimer); sessionElapsedTimer = null }
     if (usageSyncTimer) { clearInterval(usageSyncTimer); usageSyncTimer = null }
     if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null }
@@ -928,6 +963,7 @@ export default function useDeepgramTranscription() {
   return {
     isTranscribing: computed(() => state.value.isTranscribing),
     isConnecting: computed(() => state.value.isConnecting),
+    transcriptionSessionId,
     isPaused: computed(() => isPaused.value),
     isReconnecting: computed(() => isReconnecting.value),
     error: computed(() => state.value.error),
