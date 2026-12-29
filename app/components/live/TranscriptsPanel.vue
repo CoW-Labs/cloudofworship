@@ -618,7 +618,10 @@ const {
   clearResults: clearHttpScriptureResults,
 } = useScriptureSearch()
 
-const scriptureResults = computed(() => httpScriptureResults.value)
+const scriptureResults = computed(() => {
+  const corrected = segments.value.at(-1)?.superseded
+  return corrected ? httpScriptureResults.value.filter(item => item.shortLabel !== corrected) : httpScriptureResults.value
+})
 
 const scriptureVisibleCount = ref(20)
 const visibleScriptureResults = computed(() =>

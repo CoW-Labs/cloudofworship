@@ -40,6 +40,7 @@ interface ReferenceMessageMeta {
   isFinal?: boolean
   speechFinal?: boolean
   provisional?: boolean
+  correction?: { replacement: string }
   receivedAt?: number
   sentAt?: number
 }
@@ -293,7 +294,10 @@ export default function useDeepgramTranscription() {
     // text can say the chapter before the verse, and a casual mention should not
     // move the projector. An inferred reference (a verse placed from context) is
     // a click target too: the server guessed which passage it belongs to.
-    const firstReference = references.find((reference) => !reference.chapterOnly && !reference.inferred)
+    const firstReference = references.find(reference =>
+      !reference.chapterOnly && !reference.inferred &&
+      (!meta.correction || reference.shortLabel === meta.correction.replacement)
+    )
     if (!firstReference) return
 
     const nextReference = firstReference.shortLabel
@@ -303,7 +307,7 @@ export default function useDeepgramTranscription() {
 
     const now = Date.now()
     const isFinalCorrection = !meta.provisional && !!lastAutoLiveReference
-    if (isFinalCorrection || now - lastAutoLiveAt >= AUTO_LIVE_COOLDOWN_MS) {
+    if (meta.correction || isFinalCorrection || now - lastAutoLiveAt >= AUTO_LIVE_COOLDOWN_MS) {
       lastAutoLiveAt = now
       lastAutoLiveReference = nextReference
       useGlobalEmit(appWideActions.updateOrCreateBible, nextReference)
@@ -525,7 +529,16 @@ export default function useDeepgramTranscription() {
             // Some short commands arrive as final-only results, so run the
             // same latched detector here as well as on interim text.
             maybeFireVoiceCommand(msg.transcript ?? '')
-            createSegmentFromText(msg.transcript ?? '')
+            const correction = msg.correction
+            if (correction) {
+              const prior = state.value.segments.at(-correction.distance)
+              if (correction.distance > 0 && prior && prior.bibleReferences.at(-1)?.shortLabel === correction.previous) {
+                prior.bibleReferences.pop()
+              }
+            }
+            createSegmentFromText(msg.transcript ?? '', msg.references)
+            const latest = state.value.segments.at(-1)
+            if (latest && correction) latest.superseded = correction.previous
           } else {
             state.value.currentTranscript = msg.transcript ?? ''
             // Fire voice commands on interim for snappy response
@@ -536,6 +549,7 @@ export default function useDeepgramTranscription() {
             isFinal: msg.isFinal,
             speechFinal: msg.speechFinal,
             provisional: msg.provisional,
+            correction: msg.correction,
             receivedAt: msg.receivedAt,
             sentAt: msg.sentAt,
           })
