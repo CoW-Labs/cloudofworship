@@ -10,7 +10,7 @@
     panel-class="whats-new-panel"
     @update:open="onToggle"
   >
-    <CowTooltip text="What's new" placement="bottom" class="hidden md:block" :prevent="open">
+    <CowTooltip text="What's new" placement="bottom" :prevent="open">
       <button
         type="button"
         class="whats-new-bell theme-toggle relative grid h-8 w-8 place-items-center rounded-full bg-gray-100 text-gray-500 hover:text-gray-900 dark:bg-[#171d2b] dark:text-gray-400 dark:hover:text-white"
