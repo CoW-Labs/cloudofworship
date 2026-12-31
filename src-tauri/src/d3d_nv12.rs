@@ -22,6 +22,7 @@ use windows::Win32::Graphics::Direct3D11::{
   ID3D11VideoProcessorOutputView, D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ,
   D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV,
   D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+  D3D11_VIDEO_COLOR, D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA,
   D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_COLOR_SPACE,
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC, D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT,
   D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
@@ -222,6 +223,27 @@ impl Nv12Converter {
     };
     unsafe {
       self.video_context.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&rect));
+    }
+  }
+
+  /// Draws the picture in `area` of the output (left, top, right, bottom), with
+  /// black around it. The whole output is filled until this is called. Costs
+  /// nothing per frame: the same single pass writes the bars.
+  pub fn place_output(&self, area: (u32, u32, u32, u32)) {
+    let rect = RECT {
+      left: area.0 as i32,
+      top: area.1 as i32,
+      right: area.2 as i32,
+      bottom: area.3 as i32,
+    };
+    let black = D3D11_VIDEO_COLOR {
+      Anonymous: D3D11_VIDEO_COLOR_0 {
+        RGBA: D3D11_VIDEO_COLOR_RGBA { R: 0.0, G: 0.0, B: 0.0, A: 1.0 },
+      },
+    };
+    unsafe {
+      self.video_context.VideoProcessorSetOutputBackgroundColor(&self.processor, false, &black);
+      self.video_context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&rect));
     }
   }
 
@@ -494,5 +516,12 @@ mod tests {
     assert!(near(luma[18 * 64 + 32], 63), "Y was {}", luma[18 * 64 + 32]);
     assert!(near(chroma[9 * 64 + 32], 102), "Cb was {}", chroma[9 * 64 + 32]);
     assert!(near(chroma[9 * 64 + 33], 240), "Cr was {}", chroma[9 * 64 + 33]);
+
+    // Placed in the middle: black bars at the sides (studio-range Y is 16).
+    converter.place_output((8, 0, 56, 36));
+    converter.convert(&source).unwrap();
+    converter.read_packed(&mut packed).unwrap();
+    assert!(near(packed[18 * 64 + 2], 16), "bar Y was {}", packed[18 * 64 + 2]);
+    assert!(near(packed[18 * 64 + 32], 63), "Y was {}", packed[18 * 64 + 32]);
   }
 }

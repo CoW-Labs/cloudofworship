@@ -938,6 +938,7 @@ import type {
   ExternalVideo,
   InterludeSlideData,
   MediaCloudSyncReason,
+  Scripture,
   Slide,
   SlideStyle,
   Song,
@@ -968,6 +969,7 @@ import { pairBackgroundOf } from "~/utils/slidePairs"
 import { usesTemplateCanvas } from "~/utils/templates/apply"
 import { templateGapColor } from "~/utils/templates/gapFill"
 import { loadThemeArt, withSlideTheme } from "~/utils/templates/themes"
+import { withFootnoteSettings } from "~/utils/slideFootnotes"
 import { stripInline, supportsTextBoxes } from "~/utils/textBoxes"
 import { useCanvasEditor } from "~/composables/useCanvasEditor"
 import {
@@ -2157,6 +2159,7 @@ onMounted(() => {
   emitter.on(appWideActions.previousVerse, handleVoicePreviousVerse)
   emitter.on(appWideActions.gotoVerseNumber, handleVoiceGotoVerseNumber)
   emitter.on(appWideActions.changeBibleVersion, handleVoiceBibleVersionChange)
+  emitter.on(appWideActions.footnoteSettingsChanged, onFootnoteSettingsChanged)
 })
 
 onUnmounted(() => {
@@ -2165,6 +2168,7 @@ onUnmounted(() => {
   emitter.off(appWideActions.previousVerse, handleVoicePreviousVerse)
   emitter.off(appWideActions.gotoVerseNumber, handleVoiceGotoVerseNumber)
   emitter.off(appWideActions.changeBibleVersion, handleVoiceBibleVersionChange)
+  emitter.off(appWideActions.footnoteSettingsChanged, onFootnoteSettingsChanged)
 })
 
 // Close an open overlay panel on Escape, ahead of the Quick Actions pane's
@@ -2665,6 +2669,38 @@ watch(
   },
   { immediate: true }
 )
+
+// The open slide picks up a footnote setting at once; the others keep theirs
+// until they are next moved to another verse.
+const onFootnoteSettingsChanged = async () => {
+  const slideId = props.slide?.id
+  const type = props.slide?.type
+  if (
+    type !== slideTypes.song &&
+    type !== slideTypes.songSetlist &&
+    type !== slideTypes.hymn &&
+    type !== slideTypes.bible
+  )
+    return
+  const hymn =
+    type === slideTypes.hymn ? await useHymn(props.slide!.songId as string) : null
+
+  // Read again: the operator may have moved on while the hymn was looked up.
+  const slide = props.slide
+  if (!slide || slide.id !== slideId) return
+  const source =
+    type === slideTypes.hymn
+      ? hymn
+      : type === slideTypes.bible
+        ? (slide.data as Scripture | undefined)
+        : songOnSlide(slide)
+  const updated = withFootnoteSettings(
+    slide,
+    source,
+    appStore.currentState.settings.songAndHymnLabelsVisibility
+  )
+  if (updated !== slide) emit("slide-update", updated)
+}
 
 const onUpdateSongLines = async (linesPerSlide: number) => {
   // Captured before anything re-chunks, so the active chunk can be re-pointed

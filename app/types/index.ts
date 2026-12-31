@@ -978,6 +978,9 @@ export interface DefaultBackgroundSetting {
   custom?: boolean
 }
 
+/** "auto" fills a second screen and stays windowed on the operator's own. */
+export type LiveWindowMode = "auto" | "fullscreen" | "windowed"
+
 export interface AppSettings {
   appVersion: string
   defaultBibleVersion: string
@@ -1007,7 +1010,10 @@ export interface AppSettings {
   footnotes?: boolean
   songAndHymnLabelsVisibility: boolean
   bibleVerseNumbers?: boolean // Superscript verse numbers on Bible slides. Defaults to true.
-  liveWindowFullscreen?: boolean // Whether live window opens in fullscreen mode
+  liveWindowFullscreen?: boolean // Whether live window always opens in fullscreen mode
+  // Desktop live window choice made on this computer. Device-local like
+  // ndiEnabled; read it through liveWindowMode(). Defaults to "auto".
+  liveWindowMode?: LiveWindowMode
   closeLiveWindowWithOperator?: boolean // Whether live window closes when the operator tab/window closes
   ndiEnabled?: boolean // Device-local desktop NDI preference. Never synced to the backend.
   // Whether this device answers live-output control requests from a team

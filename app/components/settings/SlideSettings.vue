@@ -166,7 +166,7 @@
     <!-- FOOTNOTES & CREDITS -->
     <SettingsGroup
       title="Footnotes & Credits"
-      note="These settings ONLY apply to new slides."
+      note="Applies to the open slide and new slides."
     >
       <SettingsRow label="Song/hymn title and artistes">
         <CowToggle
@@ -175,7 +175,7 @@
           :model-value="
             appStore.currentState.settings.songAndHymnLabelsVisibility
           "
-          @update:model-value="appStore.setSongAndHymnLabelsVisibility($event)"
+          @update:model-value="setTitleVisibility"
         />
       </SettingsRow>
 
@@ -187,7 +187,7 @@
           bare
           label="Footnotes and credits"
           :model-value="appStore.currentState.settings.footnotes"
-          @update:model-value="appStore.setFootnotes($event)"
+          @update:model-value="setFootnotes"
         />
       </SettingsRow>
     </SettingsGroup>
@@ -439,6 +439,17 @@
 import { useAppStore } from "~/store/app"
 import type { TransitionType } from "~/types"
 const appStore = useAppStore()
+
+// Announced from the switches, not watched in the store: settings also change
+// when they sync from the account or another window, which must not edit slides.
+const setTitleVisibility = (on: boolean) => {
+  appStore.setSongAndHymnLabelsVisibility(on)
+  useGlobalEmit(appWideActions.footnoteSettingsChanged)
+}
+const setFootnotes = (on: boolean) => {
+  appStore.setFootnotes(on)
+  useGlobalEmit(appWideActions.footnoteSettingsChanged)
+}
 
 type PaddingSide = "top" | "right" | "bottom" | "left"
 

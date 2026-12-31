@@ -144,24 +144,15 @@
     >
       <SettingsRow
         v-if="isTauri"
-        label="Open in fullscreen mode"
-        description="When enabled, the live window opens in fullscreen without window decorations. When disabled, it opens as a resizable window with title bar controls."
+        label="Open the live window"
+        description="Automatic fills your projector or second screen, and opens as a window when there is only one screen. Applies the next time you go live."
       >
-        <CowToggle
-          bare
-          label="Open in fullscreen mode"
-          :model-value="currentState.settings.liveWindowFullscreen ?? false"
-          @update:model-value="
-            (value: boolean) => {
-              appStore.setLiveWindowFullscreen(value)
-              useToast().add({
-                title: value
-                  ? 'Live window will open in fullscreen'
-                  : 'Live window will open as resizable window',
-                icon: 'i-bx-check-circle',
-              })
-            }
-          "
+        <SettingsSelect
+          class="shrink-0"
+          width="w-[190px]"
+          :options="Object.values(liveWindowModeLabels)"
+          :model-value="liveWindowModeLabels[liveWindowMode(currentState.settings)]"
+          @change="setLiveWindowMode"
         />
       </SettingsRow>
 
@@ -217,6 +208,8 @@
 <script setup lang="ts">
 import { useAppStore } from "@/store/app"
 import { useDebounceFn } from "@vueuse/core"
+import type { LiveWindowMode } from "~/types"
+import { liveWindowMode } from "~/utils/liveWindowMode"
 
 const appStore = useAppStore()
 const { isTauri } = useTauri()
@@ -225,6 +218,19 @@ const currentScreen = ref<any>({})
 const allScreens = ref<any>([])
 const { currentState } = storeToRefs(appStore)
 const isLoading = ref(false)
+
+const liveWindowModeLabels: Record<LiveWindowMode, string> = {
+  auto: "Automatic",
+  fullscreen: "Always full screen",
+  windowed: "In a window",
+}
+const setLiveWindowMode = (label: string) => {
+  const mode = (Object.keys(liveWindowModeLabels) as LiveWindowMode[]).find(
+    (key) => liveWindowModeLabels[key] === label
+  )
+  if (mode && mode !== liveWindowMode(currentState.value.settings))
+    appStore.setLiveWindowMode(mode)
+}
 let screenDetails: any
 
 const externalScreens = computed(() => {

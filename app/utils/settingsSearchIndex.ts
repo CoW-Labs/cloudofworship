@@ -31,7 +31,7 @@ export const settingsSearchIndex: SettingsSearchEntry[] = [
   { tab: "Display Settings", label: "Control Center", group: true, keywords: "operator" },
   { tab: "Display Settings", label: "Secondary Screens", group: true, keywords: "projector monitor display output tv second screen" },
   { tab: "Display Settings", label: "Live Window Settings", group: true, keywords: "projector output" },
-  { tab: "Display Settings", label: "Open in fullscreen mode", keywords: "full screen projector" },
+  { tab: "Display Settings", label: "Open the live window", keywords: "fullscreen full screen windowed projector" },
   { tab: "Display Settings", label: "Close live window", keywords: "close projector" },
   { tab: "Display Settings", label: "Let a team member's phone control this output", keywords: "mobile remote control" },
 

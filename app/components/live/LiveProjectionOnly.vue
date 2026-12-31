@@ -500,6 +500,7 @@ import {
 } from "~/utils/browserSafety"
 import { externalEmbedUrl, externalPlayerMessage } from "~/utils/externalVideo"
 import { listenToExternalPlayer } from "~/utils/externalPlayerClock"
+import { projectedBlur } from "~/utils/performanceSettings"
 import { cameraCaptureIsExclusive } from "~/composables/useCameraStream"
 import useCameraShare from "~/composables/useCameraShare"
 import {
@@ -1218,12 +1219,13 @@ const computeBackgroundStyles = (slide: Slide): string => {
   return `${useSlideBackground(slide)}; ${backgroundFilter()}`
 }
 
-// "Reduce visual effects" drops the blur, which is a full-screen convolution
-// on every frame of a video background; the dimming stays.
+// The blur is a full-screen convolution on every frame of a video background,
+// so it is left out when it can't be seen (see projectedBlur); the dimming stays.
+const visibleBlur = computed(() =>
+  projectedBlur(props.slideStyles.blur, performanceSettings.value.reduceEffects)
+)
 const backgroundFilter = (): string => {
-  const blur = performanceSettings.value.reduceEffects
-    ? ""
-    : `blur(${props.slideStyles.blur}px) `
+  const blur = visibleBlur.value ? `blur(${visibleBlur.value}px) ` : ""
   return `filter: ${blur}brightness(${props.slideStyles.brightness}%);`
 }
 
@@ -1241,9 +1243,7 @@ const videoFilterStyle = computed(() => {
   }
   // A blur fades an element's edges to transparent, which shows the black
   // behind as a border. Scaling up pushes that edge outside the clipped layer.
-  const blurred =
-    !performanceSettings.value.reduceEffects && props.slideStyles.blur > 0
-  return blurred
+  return visibleBlur.value
     ? `${backgroundFilter()} transform: scale(1.1);`
     : backgroundFilter()
 })

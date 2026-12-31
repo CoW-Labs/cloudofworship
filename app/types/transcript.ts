@@ -15,6 +15,7 @@ export interface BibleReference {
 export interface TranscriptSegment {
   id: string
   text: string
+  superseded?: string
   timestamp: number
   bibleReferences: BibleReference[]
 }

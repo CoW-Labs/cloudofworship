@@ -82,6 +82,8 @@ export const appWideActions = {
   newStageCountdown: 'new-stage-countdown',
   clearStageCountdown: 'clear-stage-countdown',
   openSettings: 'open-settings',
+  // A footnote or title setting was switched in this window (no payload)
+  footnoteSettingsChanged: 'footnote-settings-changed',
   newActiveSlide: 'new-active-slide',
   deleteSlide: 'delete-slide',
   showChangelog: 'show-changelog',

@@ -1,7 +1,8 @@
 <template>
   <Transition>
     <div
-      class="navbar-ctn relative h-[50px] w-[100%] shrink-0 flex justify-between items-center px-4 short:h-[42px] short:px-3"
+      ref="bar"
+      class="navbar-ctn gap-2 relative h-[50px] w-[100%] shrink-0 flex justify-between items-center px-2 sm:px-4 short:h-[42px] short:px-3"
       v-if="route.name !== 'live'"
     >
       <UProgress
@@ -10,63 +11,64 @@
         size="xs"
       />
       <div
-        class="logo flex items-center gap-2 min-w-0 md:w-[400px] short:w-[300px]"
+        class="logo flex items-center gap-2 shrink-0 md:shrink md:basis-[400px] md:min-w-max short:md:basis-[300px]"
       >
-        <Logo class="w-[38px] short:w-[30px]" />
-        <h1
-          class="text-md font-semibold short:text-sm truncate hidden md:block"
-        >
-          Cloud of Worship
-        </h1>
-        <button
-          v-if="isTeamsPlan"
-          type="button"
-          class="shrink-0 rounded-md bg-primary-500/10 hover:bg-primary-500/20 transition-colors px-1.5 py-0.5 text-xs font-semibold text-primary-600 dark:text-primary-400 short:text-[10px]"
-          @click="toast.add({ ...pickBadgeTip(), icon: 'i-tabler-bulb' })"
-        >
-          Teams
-        </button>
+        <div class="flex items-center gap-1 sm:gap-2">
+          <div ref="brand">
+            <Logo class="w-[30px] md:w-[38px] short:w-[30px]" />
+          </div>
+          <div ref="title" :class="{ 'overflow-action': !fits.title }">
+            <h1 class="text-md font-semibold short:text-sm whitespace-nowrap">Cloud of Worship</h1>
+          </div>
+          <button
+            ref="teamsBadge"
+            v-if="isTeamsPlan"
+            type="button"
+            class="shrink-0 rounded-md bg-primary-500/10 hover:bg-primary-500/20 transition-colors px-1.5 py-0.5 text-xs font-semibold text-primary-600 dark:text-primary-400 short:text-[10px]"
+            @click="toast.add({ ...pickBadgeTip(), icon: 'i-tabler-bulb' })"
+          >
+            Teams
+          </button>
+        </div>
+        <div ref="attention" :class="{ 'overflow-action': !fits.attention }">
+          <!-- ACCOUNT ATTENTION CHIP — only for churches that had Teams and lost it -->
+          <CowTooltip
+            v-if="hasLapsedTeamsSubscription"
+            text="Your account needs attention"
+            placement="bottom"
+          >
+            <button
+              type="button"
+              class="attention-chip shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-semibold leading-none text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors"
+              @click="handleAttentionChipClick"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-red-500" />
+              Requires attention
+            </button>
+          </CowTooltip>
+        </div>
 
-        <!-- ACCOUNT ATTENTION CHIP — only for churches that had Teams and lost it -->
-        <CowTooltip
-          v-if="hasLapsedTeamsSubscription"
-          text="Your account needs attention"
-          placement="bottom"
-        >
-          <button
-            type="button"
-            class="attention-chip shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-semibold leading-none text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors"
-            @click="handleAttentionChipClick"
-          >
-            <span class="w-1.5 h-1.5 rounded-full bg-red-500" />
-            Requires attention
-          </button>
-        </CowTooltip>
-        <!-- UPDATE READY CHIP — the staged update survives dismissing the card -->
-        <CowTooltip
-          v-if="isUpdateReady"
-          :text="
-            isTauri
-              ? 'An update is ready to install'
-              : 'A new version is ready. Click to reload.'
-          "
-          placement="bottom"
-        >
-          <button
-            type="button"
-            class="update-chip shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-semibold leading-none text-primary-600 dark:text-primary-400 bg-primary-500/10 hover:bg-primary-500/20 transition-colors"
-            @click="
-              useGlobalEmit(
-                isTauri
-                  ? appWideActions.revealUpdate
-                  : appWideActions.installUpdate
-              )
+        <div ref="update" :class="{ 'overflow-action': !fits.update }">
+          <!-- UPDATE READY CHIP — the staged update survives dismissing the card -->
+          <CowTooltip
+            v-if="isUpdateReady"
+            :text="
+              isTauri
+                ? 'An update is ready to install'
+                : 'A new version is ready. Click to reload.'
             "
+            placement="bottom"
           >
-            <span class="w-1.5 h-1.5 rounded-full bg-primary-500" />
-            Update ready
-          </button>
-        </CowTooltip>
+            <button
+              type="button"
+              class="update-chip shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-full text-[11px] font-semibold leading-none text-primary-600 dark:text-primary-400 bg-primary-500/10 hover:bg-primary-500/20 transition-colors"
+              @click="handleUpdate"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-primary-500" />
+              Update ready
+            </button>
+          </CowTooltip>
+        </div>
 
         <!-- TEST-ONLY: trigger the upgrade/plan modal -->
         <!-- <UButton
@@ -79,28 +81,28 @@
           Test modal
         </UButton> -->
       </div>
-      <div class="projects-ctn">
+      <div class="projects-ctn min-w-0 flex-1 md:flex-[1_0_0px] md:min-w-[160px] flex justify-center">
         <!-- SCHEDULE SWITCHER — left half renames the active schedule inline,
              right half (chevron) opens the schedule modal. -->
         <div
-          class="schedule-switcher relative flex items-stretch h-9 short:h-8 rounded-full bg-white dark:bg-[#171d2b] overflow-hidden"
+          class="schedule-switcher max-w-full relative flex items-stretch h-9 short:h-8 rounded-full bg-white dark:bg-[#171d2b] overflow-hidden"
         >
           <input
             v-if="isEditingName"
             ref="scheduleNameInput"
             v-model="scheduleNameDraft"
-            class="schedule-switcher__input bg-transparent px-4 text-sm font-normal outline-none"
+            class="schedule-switcher__input min-w-0 bg-transparent px-3 sm:px-4 text-sm font-normal outline-none"
             :style="{ width: scheduleNameWidth }"
             type="text"
             @keydown.enter.prevent="commitScheduleName"
             @keydown.esc.prevent="cancelScheduleNameEdit"
             @blur="commitScheduleName"
           />
-          <CowTooltip v-else text="Rename this schedule" placement="bottom">
+          <CowTooltip v-else class="schedule-label min-w-0" text="Rename this schedule" placement="bottom">
             <button
               ref="scheduleNameButton"
               type="button"
-              class="schedule-switcher__name max-w-[140px] md:max-w-[280px] truncate px-4 text-sm font-normal hover:bg-gray-100 dark:hover:bg-[#202838] transition-colors"
+              class="schedule-switcher__name max-w-[280px] truncate px-3 sm:px-4 text-sm font-normal hover:bg-gray-100 dark:hover:bg-[#202838] transition-colors"
               @click="startScheduleNameEdit"
             >
               {{ currentState.activeSchedule?.name || "Untitled" }}
@@ -111,7 +113,7 @@
           <span
             v-if="isEditingName"
             ref="scheduleNameSizer"
-            class="schedule-switcher__sizer px-4 text-sm font-normal"
+            class="schedule-switcher__sizer px-3 sm:px-4 text-sm font-normal"
             aria-hidden="true"
             >{{ scheduleNameDraft }}</span
           >
@@ -126,7 +128,7 @@
           >
             <button
               type="button"
-              class="schedule-switcher__trigger grid w-9 place-items-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#202838] transition-colors"
+              class="schedule-switcher__trigger grid w-8 sm:w-9 place-items-center text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-[#202838] transition-colors"
               aria-label="Open schedules"
               @click="scheduleModalVisible = true"
             >
@@ -136,11 +138,12 @@
         </div>
       </div>
       <div
-        class="actions text-sm flex gap-2 items-center justify-end min-w-0 md:w-[400px]"
+        class="actions text-sm flex gap-2 items-center justify-end shrink-0 md:shrink md:basis-[400px] md:min-w-max short:md:basis-[300px]"
       >
         <SettingsModal
           :is-open="settingsModalOpen"
           :page="settingsPage"
+          :setting="settingsTarget"
           @close-modal="settingsModalOpen = false"
         />
 
@@ -170,234 +173,272 @@
           @restore="handleRestoreAccount"
         />
 
-        <!-- ONLINE/OFFLINE NOTIFIER currently just based on network connected status -->
-        <CowTooltip
-          v-if="!online && onlineUsersExcludingSelf.length === 0"
-          text="You are offline"
-          placement="bottom"
-        >
-          <UButton
-            variant="ghost"
-            class="h-10 w-48 opacity-65 transition-all"
-            :class="{ 'w-12': !online }"
+        <div ref="offline" :class="{ 'overflow-action': !fits.offline }">
+          <!-- ONLINE/OFFLINE NOTIFIER currently just based on network connected status -->
+          <CowTooltip
+            v-if="!online && onlineUsersExcludingSelf.length === 0"
+            text="You are offline"
+            placement="bottom"
           >
-            <IconWrapper
-              v-show="!online"
-              name="i-tabler-cloud-off"
-            ></IconWrapper>
-          </UButton>
-        </CowTooltip>
-
-        <!-- CLOUD: storage, uploads, sermons and the team. Takes Invite's place. -->
-        <div class="relative">
-          <CowTooltip text="Your church's cloud" placement="bottom">
-            <CowButton
-              variant="secondary"
-              size="sm"
-              class="gap-1.5 md:!px-4"
-              aria-label="Cloud"
-              aria-haspopup="dialog"
-              @click="handleCloudClick"
+            <UButton
+              variant="ghost"
+              class="h-10 w-12 opacity-65"
             >
-              <CloudMini
-                :used="cloudUsed"
-                :limit="cloudLimit"
-                class="text-primary-600 dark:text-primary-400"
-              />
-              <span class="hidden md:inline">Cloud</span>
-            </CowButton>
+              <IconWrapper
+                v-show="!online"
+                name="i-tabler-cloud-off"
+              ></IconWrapper>
+            </UButton>
           </CowTooltip>
-          <LazyCloudNudge
-            ref="cloudNudge"
-            :used="cloudUsed"
-            :limit="cloudLimit"
-            @open="handleCloudNudge"
-          />
         </div>
 
-        <!-- WHAT'S NEW: the few key features, never the whole changelog. -->
-        <WhatsNew />
+        <div ref="cloud" :class="{ 'overflow-action': !fits.cloud }">
+          <!-- CLOUD: storage, uploads, sermons and the team. Takes Invite's place. -->
+          <div class="relative">
+            <CowTooltip text="Your church's cloud" placement="bottom">
+              <CowButton
+                variant="secondary"
+                size="sm"
+                class="gap-1.5 md:!px-4"
+                aria-label="Cloud"
+                aria-haspopup="dialog"
+                @click="handleCloudClick"
+              >
+                <CloudMini
+                  :used="cloudUsed"
+                  :limit="cloudLimit"
+                  class="text-primary-600 dark:text-primary-400"
+                />
+                <span class="hidden sm:inline">Cloud</span>
+              </CowButton>
+            </CowTooltip>
+          </div>
+        </div>
+        <LazyCloudNudge
+          ref="cloudNudge"
+          :used="cloudUsed"
+          :limit="cloudLimit"
+          @open="handleCloudNudge"
+        />
 
-        <!-- COMMUNITY — same surface as the What's new bell beside it. -->
-        <CowTooltip
-          v-if="showCommunity"
-          text="Join our Discord community"
-          placement="bottom"
-          class="hidden md:block"
-        >
-          <button
-            type="button"
-            class="theme-toggle grid place-items-center w-8 h-8 rounded-full bg-gray-100 dark:bg-[#171d2b] text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors"
-            aria-label="Join the Discord community"
-            @click="openCommunity"
+        <div ref="news" :class="{ 'overflow-action': !fits.news }">
+          <!-- WHAT'S NEW: the few key features, never the whole changelog. -->
+          <WhatsNew />
+        </div>
+
+        <div ref="community" :class="{ 'overflow-action': !fits.community }">
+          <!-- COMMUNITY — same surface as the What's new bell beside it. -->
+          <CowTooltip
+            v-if="showCommunity"
+            text="Join our Discord community"
+            placement="bottom"
           >
-            <UIcon name="i-bi-discord" class="w-4 h-4" />
-          </button>
-        </CowTooltip>
-
-        <!-- ONLINE TEAMMATES — each avatar opens a presence card, so "who is
-             this?" is answerable by clicking the face rather than by hovering
-             and reading a list. The one driving this output from their phone
-             wears a badge here; that is the only place it is announced. -->
-        <div
-          v-if="presenceUsers.length > 0 || showPillar"
-          class="online-users-ctn relative z-30 flex items-center gap-1"
-          :class="{ '-mr-5': presenceUsers.length > 0 }"
-        >
-          <!-- Each face sits on top of the one to its left, the same way the
-               account avatar sits on top of the last face, so the whole row
-               overlaps in one direction. -->
-          <div class="flex -space-x-2">
-            <UPopover
-              v-for="(onlineUser, index) in presenceUsers"
-              :key="onlineUser.userId"
-              mode="click"
-              class="relative transition-all duration-200 ease-out hover:z-50"
-              :style="{ zIndex: index + 1, order: (index + 1) * 2 }"
-              :ui="{
-                trigger: 'flex',
-                ring: 'ring-0',
-                rounded: 'rounded-xl',
-                shadow:
-                  'shadow-xl shadow-gray-900/10 dark:shadow-2xl dark:shadow-black/60',
-                background: 'bg-white dark:bg-[#222838] border-0',
-              }"
+            <button
+              type="button"
+              class="theme-toggle grid place-items-center w-8 h-8 rounded-full bg-gray-100 dark:bg-[#171d2b] text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors"
+              aria-label="Join the Discord community"
+              @click="openCommunity"
             >
+              <UIcon name="i-bi-discord" class="w-4 h-4" />
+            </button>
+          </CowTooltip>
+        </div>
+
+        <div ref="avatars" class="flex items-center gap-2">
+          <!-- ONLINE TEAMMATES — each avatar opens a presence card, so "who is
+               this?" is answerable by clicking the face rather than by hovering
+               and reading a list. The one driving this output from their phone
+               wears a badge here; that is the only place it is announced. -->
+          <div
+            v-if="presenceUsers.length > 0 || showPillar"
+            class="online-users-ctn relative z-30 flex items-center gap-1"
+            :class="{ '-mr-5': presenceUsers.length > 0 }"
+          >
+            <!-- Each face sits on top of the one to its left, the same way the
+                 account avatar sits on top of the last face, so the whole row
+                 overlaps in one direction. -->
+            <div class="flex -space-x-2">
+              <UPopover
+                v-for="(onlineUser, index) in presenceUsers"
+                :key="onlineUser.userId"
+                mode="click"
+                class="relative transition-all duration-200 ease-out hover:z-50"
+                :style="{ zIndex: index + 1, order: (index + 1) * 2 }"
+                :ui="{
+                  trigger: 'flex',
+                  ring: 'ring-0',
+                  rounded: 'rounded-xl',
+                  shadow:
+                    'shadow-xl shadow-gray-900/10 dark:shadow-2xl dark:shadow-black/60',
+                  background: 'bg-white dark:bg-[#222838] border-0',
+                }"
+              >
+                <CowTooltip
+                  :text="
+                    isRemoteController(onlineUser.userName)
+                      ? `${onlineUser.userName} is taking slides live on this output from the mobile app`
+                      : onlineUser.userName
+                  "
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    class="relative h-8 w-8 grid place-items-center transition-transform duration-200 ease-out hover:translate-x-1"
+                    :aria-label="onlineUser.userName"
+                  >
+                    <CowAvatar
+                      :person="{
+                        fullname: onlineUser.userName,
+                        avatar: onlineUser.avatar,
+                        theme: onlineUser.theme,
+                      }"
+                      class="relative z-[1] transition-all duration-200 cursor-pointer hover:scale-110"
+                      :class="{ 'grayscale opacity-50': !online }"
+                    />
+                    <span
+                      v-if="online"
+                      class="animate-ping absolute z-0 inline-flex h-[70%] w-[70%] rounded-full bg-green-400 opacity-75 pointer-events-none"
+                    ></span>
+                    <!-- MOBILE CONTROL BADGE — this face is the phone driving
+                         this screen. It rides the avatar rather than sitting in
+                         a chip of its own, so the takeover is announced exactly
+                         once, on the person doing it. -->
+                    <span
+                      v-if="isRemoteController(onlineUser.userName)"
+                      class="absolute bottom-[-5px] left-1/2 -translate-x-1/2 grid h-[16px] w-[16px] place-items-center rounded-full bg-primary-500 text-white ring-2 ring-gray-100 dark:ring-[#111722]"
+                    >
+                      <UIcon
+                        name="i-bx-mobile"
+                        class="block w-[10px] h-[10px] shrink-0"
+                      />
+                    </span>
+                  </button>
+                </CowTooltip>
+                <template #panel>
+                  <PresenceMiniModal
+                    :name="onlineUser.userName"
+                    :avatar="onlineUser.avatar"
+                    :theme="onlineUser.theme"
+                    :joined-at="onlineUser.joinedAt"
+                    :controlling="isRemoteController(onlineUser.userName)"
+                    @stop="stopRemoteControl"
+                  />
+                </template>
+              </UPopover>
+            <!-- PILLAR — a teammate, not a tool. It sits to the left of the most
+                 recent person in the row (or alone when nobody else is here), so
+                 the account avatar overlaps a person, never the assistant. -->
+              <div
+                v-if="showPillar"
+                class="relative flex"
+                :style="{ order: presenceUsers.length * 2 - 1, zIndex: presenceUsers.length }"
+              >
               <CowTooltip
-                :text="
-                  isRemoteController(onlineUser.userName)
-                    ? `${onlineUser.userName} is taking slides live on this output from the mobile app`
-                    : onlineUser.userName
-                "
+                text="Pillar, your planning partner"
                 placement="bottom"
               >
                 <button
                   type="button"
-                  class="relative h-8 w-8 grid place-items-center transition-transform duration-200 ease-out hover:translate-x-1"
-                  :aria-label="onlineUser.userName"
+                  class="pillar-partner block h-8 w-8 shrink-0 rounded-full"
+                  aria-haspopup="dialog"
+                  aria-label="Open Pillar, your planning partner"
+                  @click="openPillar"
+                  @mouseenter="glanceAtPillar"
                 >
-                  <CowAvatar
-                    :person="{
-                      fullname: onlineUser.userName,
-                      avatar: onlineUser.avatar,
-                      theme: onlineUser.theme,
-                    }"
-                    class="relative z-[1] transition-all duration-200 cursor-pointer hover:scale-110"
-                    :class="{ 'grayscale opacity-50': !online }"
-                  />
-                  <span
-                    v-if="online"
-                    class="animate-ping absolute z-0 inline-flex h-[70%] w-[70%] rounded-full bg-green-400 opacity-75 pointer-events-none"
-                  ></span>
-                  <!-- MOBILE CONTROL BADGE — this face is the phone driving
-                       this screen. It rides the avatar rather than sitting in
-                       a chip of its own, so the takeover is announced exactly
-                       once, on the person doing it. -->
-                  <span
-                    v-if="isRemoteController(onlineUser.userName)"
-                    class="absolute bottom-[-5px] left-1/2 -translate-x-1/2 grid h-[16px] w-[16px] place-items-center rounded-full bg-primary-500 text-white ring-2 ring-gray-100 dark:ring-[#111722]"
-                  >
-                    <UIcon
-                      name="i-bx-mobile"
-                      class="block w-[10px] h-[10px] shrink-0"
-                    />
-                  </span>
+                  <PillarAvatar :src="pillarMascot" spark class="size-full" />
                 </button>
               </CowTooltip>
-              <template #panel>
-                <PresenceMiniModal
-                  :name="onlineUser.userName"
-                  :avatar="onlineUser.avatar"
-                  :theme="onlineUser.theme"
-                  :joined-at="onlineUser.joinedAt"
-                  :controlling="isRemoteController(onlineUser.userName)"
-                  @stop="stopRemoteControl"
-                />
-              </template>
-            </UPopover>
-          <!-- PILLAR — a teammate, not a tool. It sits to the left of the most
-               recent person in the row (or alone when nobody else is here), so
-               the account avatar overlaps a person, never the assistant. -->
-            <div
-              v-if="showPillar"
-              class="relative flex"
-              :style="{ order: presenceUsers.length * 2 - 1, zIndex: presenceUsers.length }"
+              </div>
+            </div>
+            <span
+              v-if="onlineUsersExcludingSelf.length > displayOnlineUsers.length"
+              class="text-xs text-gray-500 ml-1"
             >
-            <CowTooltip
-              text="Pillar, your planning partner"
-              placement="bottom"
-            >
+              +{{ onlineUsersExcludingSelf.length - displayOnlineUsers.length }}
+            </span>
+          </div>
+
+          <!-- ACCOUNT PROFILE + MENU -->
+          <!-- z-50, not z-30: the popover's panel is positioned inside this
+               wrapper's stacking context, so the wrapper is what has to clear the
+               mobile route's sheets (z-30 inline tabs, z-40 slide editor). At
+               z-30 the account menu opened *behind* whichever one was on screen. -->
+          <!-- trigger: 'flex' on this and the presence popovers: Nuxt UI's
+               default trigger is inline-flex, which sits on a text baseline and
+               gains a descender's worth of space below the avatar, pushing it
+               off centre by a different amount in each popover. -->
+          <UPopover
+            mode="click"
+            class="relative z-50"
+            @update:open="onAccountMenuToggled"
+            :ui="{
+              trigger: 'flex',
+              ring: 'ring-0',
+              rounded: 'rounded-xl',
+              shadow:
+                'shadow-xl shadow-gray-900/10 dark:shadow-2xl dark:shadow-black/60',
+              background: 'bg-white dark:bg-[#222838] border-0',
+            }"
+          >
+            <CowTooltip text="Account & settings" placement="bottom">
               <button
-                type="button"
-                class="pillar-partner block h-8 w-8 shrink-0 rounded-full"
-                aria-haspopup="dialog"
-                aria-label="Open Pillar, your planning partner"
-                @click="openPillar"
-                @mouseenter="glanceAtPillar"
+                ref="accountButton"
+                aria-label="Account & settings"
+                class="relative z-30 flex items-center gap-1.5 p-1 rounded-full bg-gray-100 dark:bg-[#111722] hover:bg-gray-200 dark:hover:bg-[#171d2b] transition-colors"
               >
-                <PillarAvatar :src="pillarMascot" spark class="size-full" />
+                <span
+                  v-if="user?._id && !profileCompletion.isComplete.value"
+                  class="absolute left-0.5 top-0.5 z-40 h-2.5 w-2.5 rounded-full bg-primary-500 ring-2 ring-gray-100 dark:ring-[#111722]"
+                  aria-hidden="true"
+                />
+                <CowAvatar :person="user" class="relative z-30" />
+                <MenuIcon v-if="barWidth >= 360" class="text-gray-500 dark:text-gray-400" />
               </button>
             </CowTooltip>
-            </div>
-          </div>
-          <span
-            v-if="onlineUsersExcludingSelf.length > MAX_VISIBLE_ONLINE_USERS"
-            class="text-xs text-gray-500 ml-1"
-          >
-            +{{ onlineUsersExcludingSelf.length - MAX_VISIBLE_ONLINE_USERS }}
-          </span>
+            <template #panel="{ close }">
+              <ProfileMiniModal
+                :user="user"
+                :church="church"
+                @open-settings="settingsModalOpen = true"
+                @open-profile="openProfileFromNudge"
+              >
+                <template #before-settings="{ rowStyles }">
+                  <button v-if="!fits.attention && hasLapsedTeamsSubscription" :class="rowStyles" @click="close(); handleAttentionChipClick()">
+                    <UIcon name="i-tabler-alert-circle" class="size-5 text-red-500" />
+                    Requires attention
+                  </button>
+                  <button v-if="!fits.update && isUpdateReady" :class="rowStyles" @click="close(); handleUpdate()">
+                    <UIcon name="i-tabler-download" class="size-5 text-primary-500" />
+                    Update ready
+                  </button>
+                  <div v-if="!fits.offline && !online && !onlineUsersExcludingSelf.length" :class="rowStyles">
+                    <UIcon name="i-tabler-cloud-off" class="size-5" />
+                    You are offline
+                  </div>
+                  <button v-if="!fits.cloud" :class="rowStyles" @click="close(); handleCloudClick()">
+                    <CloudMini :used="cloudUsed" :limit="cloudLimit" class="text-primary-500" />
+                    Cloud
+                  </button>
+                  <button v-if="!fits.news" :class="rowStyles" @click="close(); useGlobalEmit(appWideActions.showChangelog)">
+                    <UIcon name="i-ph-bell-fill" class="size-5" />
+                    What's new
+                  </button>
+                  <button v-if="!fits.community && showCommunity" :class="rowStyles" @click="close(); openCommunity()">
+                    <UIcon name="i-bi-discord" class="size-5" />
+                    Join Discord
+                  </button>
+                </template>
+              </ProfileMiniModal>
+            </template>
+          </UPopover>
         </div>
-
-        <!-- ACCOUNT PROFILE + MENU -->
-        <!-- z-50, not z-30: the popover's panel is positioned inside this
-             wrapper's stacking context, so the wrapper is what has to clear the
-             mobile route's sheets (z-30 inline tabs, z-40 slide editor). At
-             z-30 the account menu opened *behind* whichever one was on screen. -->
-        <!-- trigger: 'flex' on this and the presence popovers: Nuxt UI's
-             default trigger is inline-flex, which sits on a text baseline and
-             gains a descender's worth of space below the avatar, pushing it
-             off centre by a different amount in each popover. -->
-        <UPopover
-          mode="click"
-          class="relative z-50"
-          @update:open="onAccountMenuToggled"
-          :ui="{
-            trigger: 'flex',
-            ring: 'ring-0',
-            rounded: 'rounded-xl',
-            shadow:
-              'shadow-xl shadow-gray-900/10 dark:shadow-2xl dark:shadow-black/60',
-            background: 'bg-white dark:bg-[#222838] border-0',
-          }"
-        >
-          <CowTooltip text="Account & settings" placement="bottom">
-            <button
-              class="relative z-30 flex items-center gap-1.5 p-1 rounded-full bg-gray-100 dark:bg-[#111722] hover:bg-gray-200 dark:hover:bg-[#171d2b] transition-colors"
-            >
-              <span
-                v-if="user?._id && !profileCompletion.isComplete.value"
-                class="absolute left-0.5 top-0.5 z-40 h-2.5 w-2.5 rounded-full bg-primary-500 ring-2 ring-gray-100 dark:ring-[#111722]"
-                aria-hidden="true"
-              />
-              <CowAvatar :person="user" class="relative z-30" />
-              <MenuIcon class="text-gray-500 dark:text-gray-400" />
-            </button>
-          </CowTooltip>
-          <template #panel>
-            <ProfileMiniModal
-              :user="user"
-              :church="church"
-              @open-settings="settingsModalOpen = true"
-              @open-profile="openProfileFromNudge"
-            />
-          </template>
-        </UPopover>
       </div>
     </div>
   </Transition>
 </template>
 
 <script setup lang="ts">
+import { useElementSize } from "@vueuse/core"
 import type { Emitter } from "mitt"
 import { useAppStore } from "~/store/app"
 import { useAuthStore } from "~/store/auth"
@@ -409,6 +450,11 @@ import PillarAvatar from "~/components/pillar/PillarAvatar.vue"
 const route = useRoute()
 const settingsModalOpen = ref(false)
 const settingsPage = ref("")
+// The one setting to scroll to and flash, when the opener names it
+const settingsTarget = ref("")
+watch(settingsModalOpen, (open) => {
+  if (!open) settingsTarget.value = ""
+})
 const colorMode = useColorMode()
 const authStore = useAuthStore()
 const appStore = useAppStore()
@@ -469,6 +515,56 @@ const isRemoteController = (userName: string) =>
 // them. Both halves read the same constant so the count cannot drift from what
 // is actually on screen.
 const MAX_VISIBLE_ONLINE_USERS = 5
+const bar = ref<HTMLElement>()
+const brand = ref<HTMLElement>()
+const avatars = ref<HTMLElement>()
+const { width: barWidth } = useElementSize(bar)
+const teamsBadge = ref<HTMLElement>()
+const { width: logoWidth } = useElementSize(brand)
+const { width: badgeWidth } = useElementSize(teamsBadge)
+const brandWidth = computed(() =>
+  logoWidth.value + (isTeamsPlan.value ? badgeWidth.value + 8 : 0)
+)
+const { width: avatarWidth } = useElementSize(avatars)
+
+// Reserve room for the schedule and both 8px gaps before adding optional controls.
+const availableWidth = computed(() => barWidth.value - brandWidth.value - 16)
+const visibleLimit = computed(() => {
+  const accountSpace = barWidth.value >= 360 ? 64 : 40
+  const pillarSpace = showPillar.value ? 32 : 0
+  const controllerSpace = activeRemoteController.value ? 24 : 0
+  const reserved = 100 + accountSpace + pillarSpace + controllerSpace
+  const count = Math.floor((availableWidth.value - reserved) / 24)
+  return Math.max(1, Math.min(MAX_VISIBLE_ONLINE_USERS, count))
+})
+
+const attention = ref<HTMLElement>()
+const update = ref<HTMLElement>()
+const offline = ref<HTMLElement>()
+const cloud = ref<HTMLElement>()
+const news = ref<HTMLElement>()
+const community = ref<HTMLElement>()
+const title = ref<HTMLElement>()
+const controls = { attention, update, offline, cloud, news, community, title }
+const widths = Object.entries(controls).map(([key, element]) => ({
+  key: key as keyof typeof controls,
+  width: useElementSize(element).width,
+}))
+const fits = computed(() => {
+  // Keep a readable schedule label before showing secondary actions.
+  let remaining = availableWidth.value - avatarWidth.value - 160
+  const visible = {} as Record<keyof typeof controls, boolean>
+  for (const { key, width } of widths) {
+    const cost = Math.ceil(width.value) + 8
+    visible[key] = width.value > 0 && remaining >= cost && (key !== "title" || barWidth.value >= 736)
+    if (visible[key]) remaining -= cost
+  }
+  return visible
+})
+
+const handleUpdate = () => {
+  useGlobalEmit(isTauri ? appWideActions.revealUpdate : appWideActions.installUpdate)
+}
 
 const displayOnlineUsers = computed(() =>
   onlineUsersExcludingSelf.value
@@ -476,7 +572,11 @@ const displayOnlineUsers = computed(() =>
       ...user,
       theme: user.theme?.replace("##", "#"),
     }))
-    .slice(0, MAX_VISIBLE_ONLINE_USERS)
+    .sort(
+      (a, b) =>
+        Number(isRemoteController(b.userName)) - Number(isRemoteController(a.userName))
+    )
+    .slice(0, visibleLimit.value)
 )
 
 // The faces in the bar. Normally just the online teammates, but a phone
@@ -626,6 +726,7 @@ const handleRestoreAccount = () => {
   })
 }
 
+const accountButton = ref<HTMLButtonElement>()
 const cloudOpened = ref(false)
 const cloudVisible = ref(false)
 const cloudStartAt = ref<CloudSection | null>(null)
@@ -657,12 +758,14 @@ const handleCloudNudge = (section: CloudSection | null, kind: string) => {
   openCloud(`nudge-${kind}`, section)
 }
 
-const handleCloudClick = (event: MouseEvent) => {
+const handleCloudClick = (event?: MouseEvent) => {
   if (useGuestMode().isGuest.value) {
     useGlobalEmit(appWideActions.showGuestSignup, { reason: "cloud-media" })
     return
   }
-  cloudFrom.value = event.currentTarget as HTMLElement
+  cloudFrom.value = event
+    ? (event.currentTarget as HTMLElement)
+    : accountButton.value ?? null
   openCloud("navbar")
 }
 
@@ -744,11 +847,15 @@ emitter?.on("close-modal", () => {
   settingsPage.value = ""
 })
 
+// Takes a tab name, or { page, setting, source } to land on one setting.
 emitter?.on("open-settings", (data) => {
+  const target = data && typeof data === "object" ? data : { page: data }
   settingsModalOpen.value = true
-  settingsPage.value = data
+  settingsPage.value = target.page
+  settingsTarget.value = target.setting || ""
   usePosthogCapture("OPEN_SETTINGS_MODAL", {
-    page: data || "Slide Settings",
+    page: target.page || "Slide Settings",
+    ...(target.source ? { source: target.source } : {}),
   })
 })
 
@@ -787,6 +894,23 @@ emitter?.on("sign-out", () => {
 
 <style src="../../design-system/tokens.css"></style>
 <style scoped>
+.overflow-action {
+  position: absolute;
+  right: 0;
+  visibility: hidden;
+  width: max-content;
+}
+
+.schedule-switcher :deep(.schedule-label) {
+  flex-shrink: 1;
+}
+
+.schedule-switcher__name {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .pillar-partner:focus-visible {
   outline: 2px solid var(--ds-focus-ring);
   outline-offset: 3px;

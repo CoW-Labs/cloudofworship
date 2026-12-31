@@ -114,6 +114,11 @@
   </div>
 </template>
 <script setup lang="ts">
+import {
+  isSdaHymnalNumber,
+  isUmhHymnalNumber,
+  parseHymnalNumberQuery,
+} from "~/utils/quickSearch"
 import type { Hymn, QuickAction } from "~/types"
 import type { Emitter } from "mitt"
 import { useDebounceFn } from "@vueuse/core"
@@ -236,7 +241,17 @@ const isHymnAvailable = computed(() => {
   // if (searchInput.value.length > 5 && hymns.value!!.length < 8 && ) {
   //   return false
   // }
-  return isHymnTitleInResult
+  if (isHymnTitleInResult) return true
+  // "UMH 413" or "SDA 109" names a hymn by its number, not its title.
+  const hymnal = parseHymnalNumberQuery(searchInput.value)
+  if (!hymnal) return false
+  return !!hymns.value?.some(
+    (hymn) =>
+      (hymnal.prefix.startsWith("umh") &&
+        isUmhHymnalNumber(hymn.meta || "", hymnal.number)) ||
+      (hymnal.prefix.startsWith("sda") &&
+        isSdaHymnalNumber(hymn.author || "", hymnal.number))
+  )
 })
 
 const onSearchInput = useDebounceFn(async () => {

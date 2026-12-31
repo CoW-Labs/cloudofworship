@@ -26,6 +26,7 @@ use windows_capture::window::Window;
 use ::windows::Win32::Graphics::Direct3D11::ID3D11VideoProcessorOutputView;
 
 use super::mf_encoder::{self, MfEncoder};
+use super::super::quality::fit_inside;
 use super::{FailHandler, Sink, StreamQuality, Target, LIVE_WINDOW_LABEL};
 use crate::d3d_nv12::Nv12Converter;
 
@@ -39,13 +40,11 @@ pub(super) fn source_height(app: &AppHandle) -> Option<u32> {
   app.get_webview_window(LIVE_WINDOW_LABEL)?.outer_size().ok().map(|size| size.height)
 }
 
-/// The tier's height, in the live window's own shape.
-pub(super) fn output_size(app: &AppHandle, quality: StreamQuality) -> (u32, u32) {
-  let size = app.get_webview_window(LIVE_WINDOW_LABEL).and_then(|window| window.outer_size().ok());
-  let aspect = size
-    .filter(|size| size.height > 0)
-    .map_or(16.0 / 9.0, |size| size.width as f64 / size.height as f64);
-  (quality.width_for(aspect), quality.height)
+/// Always 16:9, like macOS: a window of another shape (full screen on a 16:10
+/// or 4:3 projector) keeps its shape inside it, with black bars, rather than
+/// changing the size we send.
+pub(super) fn output_size(_app: &AppHandle, quality: StreamQuality) -> (u32, u32) {
+  (quality.width_for(16.0 / 9.0), quality.height)
 }
 
 /// Whether the GPU encoder is fast enough for `quality`; `None` when streams
@@ -72,8 +71,8 @@ pub(super) fn locate(app: &AppHandle, quality: StreamQuality) -> Result<Target, 
   let size = webview
     .outer_size()
     .map_err(|e| format!("Could not read the live window size ({e})."))?;
-  // The GPU scales to the tier's height whatever the window's size (a
-  // smaller window is upscaled, which the picker warns about).
+  // The GPU scales to the tier's size whatever the window's size (a smaller
+  // window is upscaled, which the picker warns about).
   let (width, height) = output_size(app, quality);
   let hardware = match mf_encoder::available(width, height, quality) {
     Ok(name) => {
@@ -178,9 +177,17 @@ impl GraphicsCaptureApiHandler for FrameHandler {
         self.sink.fps,
       ) {
         Ok(converter) => {
-          if let Some(area) = page_area(self.window as *mut c_void, source_width, source_height) {
+          let area = page_area(self.window as *mut c_void, source_width, source_height);
+          if let Some(area) = area {
             converter.crop_source(area);
           }
+          // Rebuilt whenever the window changes size, so going full screen
+          // mid-stream changes the bars and never stretches the picture.
+          let (left, top, right, bottom) = area.unwrap_or((0, 0, source_width, source_height));
+          converter.place_output(fit_inside(
+            (right - left, bottom - top),
+            (self.sink.width, self.sink.height),
+          ));
           self.converter = Some(converter);
           self.views.clear();
         }

@@ -12,6 +12,7 @@ The site moves between three grounds: a dark **stage** where projected slides gl
 |---|---|
 | `README.md` | This brand book: the rules for colour, type, layout, imagery, icons and motion. |
 | `brand-guidelines.md` | Who we are, personality, naming, voice, and logo use. |
+| `video-style-guide.md` | How we make videos: styles, look, script, voice, steps and a final check. |
 | `tokens.json` | The source of truth for every colour (light and dark), type style, spacing step, radius and shadow, each with a usage note. |
 | `tokens.css` | The tokens as CSS variables (`--ds-<name>`) plus one class per type style (`.ds-display-hero`). Generated from `tokens.json` by `npm run tokens:build`. |
 | `fonts.css` | `@font-face` rules for Bricolage Grotesque Condensed, Bricolage Grotesque and Geist (files in `public/fonts`). |

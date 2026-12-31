@@ -1,6 +1,6 @@
 <template>
   <div
-    class="profile-modal w-[220px] overflow-hidden rounded-xl bg-white text-left dark:bg-[#222838]"
+    class="profile-modal w-[220px] max-h-[calc(100dvh-72px)] overflow-y-auto overscroll-contain rounded-xl bg-white text-left dark:bg-[#222838]"
   >
     <!-- IDENTITY -->
     <div class="px-4 pb-4 pt-6 text-center">
@@ -78,6 +78,7 @@
     <div
       class="flex flex-col border-t border-gray-100 py-1.5 dark:border-white/[0.06]"
     >
+      <slot name="before-settings" :row-styles="rowStyles" />
       <button :class="rowStyles" @click="$emit('open-settings')">
         <GearIcon class="h-5 w-5 shrink-0" />
         Settings

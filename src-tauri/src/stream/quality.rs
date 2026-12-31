@@ -29,7 +29,7 @@ pub enum Codec {
 pub struct StreamQuality {
   pub id: &'static str,
   pub codec: Codec,
-  /// Output height in pixels; the width follows the live window's aspect.
+  /// Output height in pixels; the live window's stream is always 16:9.
   pub height: u32,
   pub fps: u32,
   pub video_kbps: u32,
@@ -44,6 +44,25 @@ pub const TIERS: [StreamQuality; 4] = [
 ];
 
 pub const DEFAULT: StreamQuality = TIERS[0];
+
+/// Where a picture of `source` size goes inside `output` without stretching:
+/// centred, as (left, top, right, bottom). Edges are even, which NV12's
+/// half-size colour plane needs. A shape within half a percent fills the
+/// output, so a window a pixel off 16:9 doesn't get a hairline bar.
+#[cfg(any(target_os = "windows", test))]
+pub fn fit_inside(source: (u32, u32), output: (u32, u32)) -> (u32, u32, u32, u32) {
+  let (width, height) = output;
+  if source.0 == 0 || source.1 == 0 {
+    return (0, 0, width, height);
+  }
+  let scale = (width as f64 / source.0 as f64).min(height as f64 / source.1 as f64);
+  let bar = |full: u32, side: u32| {
+    let spare = full as f64 - side as f64 * scale;
+    if spare <= full as f64 * 0.005 { 0 } else { (spare / 2.0).round() as u32 & !1 }
+  };
+  let (left, top) = (bar(width, source.0), bar(height, source.1));
+  (left, top, width - left, height - top)
+}
 
 impl StreamQuality {
   /// The tier with this id; an unknown or missing id means the default.
@@ -142,6 +161,17 @@ mod tests {
     assert!(tier.is_sustained_by(60, Duration::from_millis(400)));
     assert!(!tier.is_sustained_by(60, Duration::from_millis(950)));
     assert!(!tier.is_sustained_by(60, Duration::from_secs(2)));
+  }
+
+  #[test]
+  fn other_shapes_get_bars_instead_of_stretching() {
+    let hd = (1920, 1080);
+    assert_eq!(fit_inside((3840, 2160), hd), (0, 0, 1920, 1080));
+    assert_eq!(fit_inside((1280, 719), hd), (0, 0, 1920, 1080)); // one cropped row
+    assert_eq!(fit_inside((1024, 768), hd), (240, 0, 1680, 1080)); // 4:3
+    assert_eq!(fit_inside((1920, 1200), hd), (96, 0, 1824, 1080)); // 16:10
+    assert_eq!(fit_inside((2560, 1080), hd), (0, 134, 1920, 946)); // 21:9
+    assert_eq!(fit_inside((0, 0), hd), (0, 0, 1920, 1080));
   }
 
   #[test]

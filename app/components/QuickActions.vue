@@ -409,6 +409,7 @@ import {
   CONTENT_NAME_THRESHOLD,
   actionMatchStrength,
   isSdaHymnalNumber,
+  isUmhHymnalNumber,
   namesActionExactly,
   normalizeSearchText,
   normalizeSongTitle,
@@ -1718,22 +1719,28 @@ const matchedStaticActions = computed(() => {
     .map(({ action }) => action)
 })
 
-// Songs and hymns a typed hymnal number points at: for "SDA 109" the SDA
-// Hymnal's own hymn 109 first, then titles carrying the number ("Hymn 23",
-// "CCC Hymn 238"), those that also name the hymnal ("SDA") ahead.
+// The very hymn a query names by its hymnal: "SDA 109", "UMH 57".
+const isNamedHymnalEntry = (action: QuickAction) => {
+  const hymnal = hymnalNumberQuery.value
+  if (!hymnal || action.type !== slideTypes.hymn) return false
+  if (hymnal.prefix.startsWith("sda"))
+    return isSdaHymnalNumber(action.desc, hymnal.number)
+  if (hymnal.prefix.startsWith("umh"))
+    return isUmhHymnalNumber(action.meta || "", hymnal.number)
+  return false
+}
+
+// Songs and hymns a typed hymnal number points at: for "SDA 109" or
+// "UMH 57" that hymnal's own hymn first, then titles carrying the number
+// ("Hymn 23", "CCC Hymn 238"), those that also name the hymnal ahead.
 const hymnalNumberMatches = (actions: QuickAction[]) => {
   const hymnal = hymnalNumberQuery.value
   if (!hymnal) return []
-  const asksSda = hymnal.prefix.startsWith("sda")
-  const isSdaEntry = (action: QuickAction) =>
-    asksSda &&
-    action.type === slideTypes.hymn &&
-    isSdaHymnalNumber(action.desc, hymnal.number)
   const hymnalWords = hymnal.prefix
     .split(/\s+/)
     .filter((word) => word && !word.startsWith("hymn"))
   const rank = (action: QuickAction) =>
-    isSdaEntry(action)
+    isNamedHymnalEntry(action)
       ? 0
       : hymnalWords.some((word) => action.name.toLowerCase().includes(word))
       ? 1
@@ -1743,7 +1750,7 @@ const hymnalNumberMatches = (actions: QuickAction[]) => {
       (action) =>
         !staticQuickActions.has(action) &&
         (action.type === slideTypes.song || action.type === slideTypes.hymn) &&
-        (titleHasNumber(action.name, hymnal.number) || isSdaEntry(action))
+        (titleHasNumber(action.name, hymnal.number) || isNamedHymnalEntry(action))
     )
     .sort((a, b) => rank(a) - rank(b))
 }
@@ -2110,6 +2117,9 @@ const rankedSearchResults = computed((): QuickAction[] => {
   // intent — keep it at the very top rather than in the last-ranked countdown
   // group.
   if (timerQuickAction.value && timerInScope) pin(timerQuickAction.value)
+
+  // Then the hymn named by its hymnal, ahead of songs that only share the number.
+  ordered.filter(isNamedHymnalEntry).forEach(pin)
 
   // Then exact names: an action called what was typed ("Go Live"), then a
   // song titled it. A song's exact title can fail the fuzzy name match below

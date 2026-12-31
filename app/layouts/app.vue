@@ -85,6 +85,7 @@
 
 <script setup lang="ts">
 import { desktopLiveWindowBounds } from "~/utils/desktopLiveWindowBounds"
+import { liveWindowMode, opensFullscreen } from "~/utils/liveWindowMode"
 import { publicStylesheet } from "~/utils/publicStylesheet"
 import posthog from "posthog-js"
 import { isNewCampaignAccount } from "~/utils/campaignEligibility"
@@ -1630,7 +1631,11 @@ async function openTauriLiveWindow() {
 
     if (!targetMonitor) throw new Error("No displays detected")
 
-    const isFullscreen = appStore.currentState.settings.liveWindowFullscreen ?? false
+    const isFullscreen = opensFullscreen(
+      liveWindowMode(appStore.currentState.settings),
+      targetMonitor,
+      current
+    )
     const bounds = desktopLiveWindowBounds(targetMonitor, isFullscreen)
 
     // Create new window on the target monitor

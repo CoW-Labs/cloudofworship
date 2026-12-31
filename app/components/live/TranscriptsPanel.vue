@@ -124,8 +124,32 @@
           </div>
         </div>
 
+        <div v-if="showHeaderAutoActions" class="flex items-center gap-2 px-1">
+          <HandsFreeInfo />
+          <CowToggle
+            bare
+            class="header-auto-toggle"
+            label="Automatic transcription actions"
+            true-label="On"
+            false-label="Off"
+            :model-value="appStore.currentState.settings.transcriptionAutoActions ?? true"
+            @update:model-value="setAutoActions"
+          />
+        </div>
+
         <!-- More actions menu -->
         <MoreActionsMenu v-slot="{ close }" flush>
+          <div v-if="!showHeaderAutoActions" class="flex items-center justify-between gap-3 px-4 py-2">
+            <HandsFreeInfo />
+            <CowToggle
+              bare
+              label="Automatic transcription actions"
+              true-label="On"
+              false-label="Off"
+              :model-value="appStore.currentState.settings.transcriptionAutoActions ?? true"
+              @update:model-value="setAutoActions"
+            />
+          </div>
           <UButton
             color="gray"
             variant="ghost"
@@ -140,6 +164,16 @@
           >
             <template #leading><DeleteIcon class="w-4 h-4" /></template>
             Clear transcript
+          </UButton>
+          <UButton
+            v-if="!isGuest && !isTranscribing && !isConnecting"
+            color="gray"
+            variant="ghost"
+            block
+            @click="close(); micCheckOpen = true"
+          >
+            <template #leading><Icon name="i-bx-microphone" class="w-4 h-4" /></template>
+            Check microphone
           </UButton>
           <!-- The settings modal lives in the operator window only. -->
           <UButton
@@ -177,7 +211,7 @@
       </div>
     </template>
 
-    <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
+    <div ref="panelBody" class="relative flex h-full min-h-0 flex-col overflow-hidden">
       <UTabs
         :items="panelTabs"
         :model-value="activeTabIndex"
@@ -206,6 +240,10 @@
         </template>
       </UTabs>
       <div class="relative shrink-0">
+        <div v-if="micWarning" role="status" class="px-3 py-2 text-xs bg-amber-100 text-amber-950">
+          {{ micWarning }}
+          <button type="button" class="underline" @click="openMicSettings">Check audio settings</button>
+        </div>
         <AudioWaveform
           :active="isTranscribing && !isPaused"
           :mic-level="micLevel"
@@ -441,6 +479,14 @@
         </div>
       </div>
 
+      <TranscriptMicCheckModal
+        v-if="micCheckOpen"
+        :skip="skipMicCheck"
+        :disabled="isOutOfTime || isConnecting || isTranscribing"
+        @cancel="micCheckOpen = false"
+        @start="confirmMicCheck"
+      />
+
       <!-- Feature Introduction Modal, shown once on first open -->
       <FeatureIntroductionModal
         ref="featureIntroModal"
@@ -466,7 +512,9 @@ import type { ScriptureResult } from "~/composables/useScriptureSearch"
 import { appWideActions } from "~/utils/constants"
 import { highlightText } from "~/utils/highlightText"
 import { useAppStore } from "~/store/app"
-import { useWakeLock } from "@vueuse/core"
+import TranscriptMicCheckModal from "../modals/TranscriptMicCheckModal.vue"
+import { useLocalStorage, useResizeObserver, useWakeLock } from "@vueuse/core"
+import HandsFreeInfo from "./HandsFreeInfo.vue"
 
 const props = withDefaults(
   defineProps<{
@@ -488,6 +536,12 @@ const emit = defineEmits<{
   session: [active: boolean]
 }>()
 const appStore = useAppStore()
+const setAutoActions = (value: boolean) => {
+  appStore.setAppSettings({
+    ...appStore.currentState.settings,
+    transcriptionAutoActions: value,
+  })
+}
 
 // ── Feature intro ──────────────────────────────────────────────────────────
 const featureIntroModal = ref<{
@@ -520,7 +574,64 @@ const {
   isTeamsPlan,
   useDeepgramEngine,
   micLevel,
+  transcriptionSessionId,
 } = useSermonTranscription()
+const micCheckOpen = ref(false)
+const skipMicCheck = useLocalStorage("cow:transcription:skip-mic-check", false)
+watch(() => props.visible, visible => {
+  if (!visible) micCheckOpen.value = false
+})
+const confirmMicCheck = (skip: boolean) => {
+  if (!micCheckOpen.value || isConnecting.value || isTranscribing.value || isOutOfTime.value) return
+  micCheckOpen.value = false
+  skipMicCheck.value = skip
+  startTranscription()
+}
+
+const micWarning = ref("")
+let heardAt = 0
+let speechAt = 0
+let firstAudio = false
+let firstSpeech = false
+watch(isTranscribing, () => { firstAudio = firstSpeech = false })
+watch(micLevel, level => {
+  if (!isTranscribing.value || level <= 0) return
+  heardAt = Date.now()
+  if (!firstAudio) usePosthogCapture("TRANSCRIPTION_FIRST_AUDIO_RECEIVED", { transcriptionSessionId: transcriptionSessionId.value })
+  firstAudio = true
+})
+watch(() => segments.value.at(-1)?.id, id => {
+  if (!id || !isTranscribing.value) return
+  speechAt = Date.now()
+  micWarning.value = ""
+  if (!firstSpeech) usePosthogCapture("TRANSCRIPTION_FIRST_SEGMENT_RECEIVED", { transcriptionSessionId: transcriptionSessionId.value })
+  firstSpeech = true
+})
+watch(() => isTranscribing.value && !isPaused.value && !isReconnecting.value,
+  (active, _, onCleanup) => {
+    micWarning.value = ""
+    if (!active) return
+    heardAt = speechAt = Date.now()
+    const timer = setInterval(() => {
+      const now = Date.now()
+      const silent = now - heardAt >= 10000 && !micLevel.value && now - speechAt >= 10000
+      const noSpeech = now - speechAt >= 20000 && !currentTranscript.value
+      const warning = silent ? "No microphone signal for 10 seconds."
+        : noSpeech ? "No speech recognised for 20 seconds." : ""
+      if (warning && !micWarning.value) usePosthogCapture("TRANSCRIPTION_SILENCE_DETECTED", { silent, transcriptionSessionId: transcriptionSessionId.value })
+      micWarning.value = warning
+    }, 1000)
+    onCleanup(() => clearInterval(timer))
+  }, { immediate: true })
+
+const panelBody = ref<HTMLElement | null>(null)
+const panelWidth = ref(0)
+useResizeObserver(panelBody, ([entry]) => {
+  if (entry) panelWidth.value = entry.contentRect.width
+})
+const showHeaderAutoActions = computed(() =>
+  panelWidth.value >= (isTranscribing.value ? 470 : 350)
+)
 
 // A guest has no church to listen for; ask them to sign up instead.
 const { isGuest } = useGuestMode()
@@ -532,7 +643,8 @@ const onMicClick = () => {
     })
     return
   }
-  startTranscription()
+  if (skipMicCheck.value) startTranscription()
+  else micCheckOpen.value = true
 }
 
 // The panel is the only thing holding the session — on mobile it can be hidden
@@ -618,7 +730,10 @@ const {
   clearResults: clearHttpScriptureResults,
 } = useScriptureSearch()
 
-const scriptureResults = computed(() => httpScriptureResults.value)
+const scriptureResults = computed(() => {
+  const corrected = segments.value.at(-1)?.superseded
+  return corrected ? httpScriptureResults.value.filter(item => item.shortLabel !== corrected) : httpScriptureResults.value
+})
 
 const scriptureVisibleCount = ref(20)
 const visibleScriptureResults = computed(() =>
@@ -828,6 +943,7 @@ const handleClear = () => {
 
 const handleReferenceClick = (reference: BibleReference) => {
   usePosthogCapture("TRANSCRIPTION_BIBLE_REFERENCE_CLICKED", {
+    transcriptionSessionId: transcriptionSessionId.value,
     reference: reference.shortLabel,
     chapterOnly: !!reference.chapterOnly,
     inferred: !!reference.inferred,
@@ -837,6 +953,7 @@ const handleReferenceClick = (reference: BibleReference) => {
 
 const handleScriptureClick = (result: ScriptureResult) => {
   usePosthogCapture("TRANSCRIPTION_SCRIPTURE_SUGGESTION_CLICKED", {
+    transcriptionSessionId: transcriptionSessionId.value,
     reference: result.shortLabel,
     displayLabel: result.displayLabel,
   })
@@ -845,6 +962,20 @@ const handleScriptureClick = (result: ScriptureResult) => {
 </script>
 
 <style scoped>
+.header-auto-toggle :deep(.cow-toggle__switch) {
+  width: 2.3rem;
+  height: 1.25rem;
+}
+.header-auto-toggle :deep(.cow-toggle__thumb) {
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.header-auto-toggle :deep(.cow-toggle__input:checked + .cow-toggle__switch .cow-toggle__thumb) {
+  transform: translateX(1.05rem);
+}
+
 .listening-dot {
   width: 6px;
   height: 6px;

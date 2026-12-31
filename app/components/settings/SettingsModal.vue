@@ -208,6 +208,8 @@ import {
 const props = defineProps<{
   isOpen: boolean
   page: string
+  /** Label of a setting on that page to scroll to and flash. */
+  setting?: string
 }>()
 
 const appStore = useAppStore()
@@ -400,6 +402,7 @@ watch(
       activeTab.value =
         (isGuest.value && guestHiddenTabs.includes(props.page) ? "" : props.page) ||
         "Slide Settings"
+      if (props.setting) revealSetting(props.setting)
 
       // Fetch latest user settings when modal opens.
       // fetchUserSettings will skip the update if there was a recent local save,
