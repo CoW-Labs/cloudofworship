@@ -81,6 +81,31 @@
         </p>
       </div>
 
+      <section
+        v-if="showPlusBenefits"
+        class="rounded-2xl bg-primary-50 dark:bg-primary-500/10 p-4"
+      >
+        <h3 class="font-bold text-gray-900 dark:text-white">
+          {{ onPlus ? "Your Teams Plus benefits" : "What you get with Teams Plus" }}
+        </h3>
+        <ul class="mt-3 space-y-3">
+          <li
+            v-for="benefit in plusBenefits"
+            :key="benefit.title"
+            class="flex items-start gap-2.5 text-sm leading-5"
+          >
+            <Icon
+              :name="benefit.icon"
+              class="mt-0.5 h-5 w-5 shrink-0 text-primary-600 dark:text-primary-300"
+            />
+            <div>
+              <p class="font-semibold text-gray-900 dark:text-white">{{ benefit.title }}</p>
+              <p class="text-gray-600 dark:text-gray-300">{{ benefit.detail }}</p>
+            </div>
+          </li>
+        </ul>
+      </section>
+
       <!-- Payment Failed Banner -->
       <div
         v-if="isPastDue"
@@ -299,7 +324,7 @@
 import { useAuthStore } from "~/store/auth"
 import type { BillingTransaction, SubscriptionDetails } from "~/types"
 import { formatPrice } from "~/utils/billing"
-import { PLAN_NAMES, paidTierOf } from "~/utils/planTier"
+import { PLAN_LIMITS, PLAN_NAMES, paidTierOf } from "~/utils/planTier"
 
 const authStore = useAuthStore()
 const toast = useToast()
@@ -343,6 +368,46 @@ const canChangePlan = computed(
 const plusOnSale = computed(() =>
   planChanges.value.some((change) => change.tier === "teams_plus")
 )
+
+const { plans } = useSubscriptionPlans()
+const { checkFlag } = useFeatureFlags()
+const onPlus = computed(() => currentPlanLabel.value === PLAN_NAMES.teams_plus)
+const showPlusBenefits = computed(() => {
+  if (isPastDue.value) return false
+  if (onPlus.value) return true
+  if (onPaidPlan.value) return canChangePlan.value && plusOnSale.value
+  return plans.value.some((plan) => plan.tier === "teams_plus")
+})
+
+const plusBenefits = computed(() => {
+  const teams = PLAN_LIMITS.teams
+  const plus = PLAN_LIMITS.teams_plus
+  const benefits = [
+    {
+      icon: "i-bx-group",
+      title: `Up to ${plus.people} stewards`,
+      detail: `Give your worship leaders and media volunteers access to the same schedule. Teams includes ${teams.people} seats.`,
+    },
+    {
+      icon: "i-bx-cloud",
+      title: `${plus.storage} of cloud storage`,
+      detail: `Keep more videos and backgrounds ready for Sunday. Teams includes ${teams.storage}.`,
+    },
+    {
+      icon: "i-bx-microphone",
+      title: "6 hours of transcription each week",
+      detail: "Capture sermons and Bible studies as they happen, with twice the time you get on Teams.",
+    },
+  ]
+  if (checkFlag("pillar")) {
+    benefits.unshift({
+      icon: "i-bx-image",
+      title: "Turn sermon notes into slides",
+      detail: "Send Pillar a photo or PDF of your pastor’s notes and get slides ready to review.",
+    })
+  }
+  return benefits
+})
 
 const renewalAmount = computed(
   () =>
@@ -432,13 +497,17 @@ const planActions = computed(() => {
   } else if (giftedBy.value && isRunning.value && giftEndsSoon.value) {
     actions.push({ label: `Keep ${planName.value}`, run: renewPlan, lead: true })
   } else if (!onPaidPlan.value && !isPastDue.value) {
-    actions.push({ label: "Upgrade to Teams", run: handleUpgrade, lead: true })
+    actions.push({
+      label: showPlusBenefits.value ? "Compare plans" : "Upgrade to Teams",
+      run: handleUpgrade,
+      lead: true,
+    })
   }
   if (canChangePlan.value) {
     const movesUp = planTier.value === "teams" && plusOnSale.value
     actions.push({
       label: movesUp ? "Move up to Teams Plus" : "Change plan",
-      run: changePlan,
+      run: movesUp ? upgradeToPlus : changePlan,
       // A failed payment comes first.
       lead: movesUp && !isPastDue.value,
     })
@@ -607,6 +676,10 @@ const cancelSubscription = async () => {
 
   // Refresh subscription data without showing loader
   await fetchSubscriptionDetails(false)
+}
+
+const upgradeToPlus = () => {
+  emitter.emit("show-upgrade-modal", { change: true, tier: "teams_plus" })
 }
 
 const handleUpgrade = () => {

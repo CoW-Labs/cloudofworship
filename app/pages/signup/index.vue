@@ -864,7 +864,7 @@ const finishOnboarding = async () => {
     awaitingUpgradeChoice.value = true
     useGlobalEmit(
       appWideActions.showUpgradeModal,
-      planId ? { planId } : undefined
+      { onboarding: true, planId }
     )
   } else {
     usePosthogCapture("SIGNUP_COMPLETE_UNVERIFIED", {

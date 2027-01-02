@@ -237,7 +237,7 @@ onMounted(async () => {
 
         // Show upgrade modal after a brief delay
         setTimeout(() => {
-          useGlobalEmit("show-upgrade-modal", { planId: pendingPlanId })
+          useGlobalEmit("show-upgrade-modal", { onboarding: true, planId: pendingPlanId })
         }, 1000)
       }
     }

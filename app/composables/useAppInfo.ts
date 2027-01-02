@@ -22,12 +22,7 @@ export interface AppInfo {
    * Only an explicit `false` turns gating off — see `isPaywallEnabled`.
    */
   paywallEnabled?: boolean
-  /**
-   * Whether going live from the app (YouTube or any RTMP server) is a Teams
-   * Plus feature. Owned by the API (`plusDirectStreamingEnabled`, flipped from
-   * the admin dashboard). Only an explicit `true` makes it Plus only: until
-   * then Teams churches keep it. The API enforces this too.
-   */
+  directStreamingTier?: 'free' | 'teams' | 'teams_plus'
   plusDirectStreaming?: boolean
   // Remote switch: on means the desktop app opens in guest mode (no account
   // needed) instead of the sign-in page. Off or missing keeps sign-in first.
@@ -114,7 +109,10 @@ export const useAppInfo = () => {
    */
   const isPaywallEnabled = computed(() => appInfo.value?.paywallEnabled !== false)
 
-  const isStreamingPlusOnly = computed(() => appInfo.value?.plusDirectStreaming === true)
+  const directStreamingTier = computed(() =>
+    appInfo.value?.directStreamingTier ?? (appInfo.value?.plusDirectStreaming ? 'teams_plus' : 'teams')
+  )
+  const isStreamingPlusOnly = computed(() => directStreamingTier.value === 'teams_plus')
 
   // Promo card shown under the quick-search filter chips. Entirely
   // server-driven — no config from the backend means no card.
@@ -129,6 +127,7 @@ export const useAppInfo = () => {
     refreshAppInfoSoon,
     quickSearchPromo,
     isPaywallEnabled,
+    directStreamingTier,
     isStreamingPlusOnly,
   }
 }

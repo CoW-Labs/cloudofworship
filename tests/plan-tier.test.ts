@@ -10,10 +10,12 @@ const pairForSlide = vi.fn()
 vi.mock("~/store/app", () => ({ useAppStore: () => ({ slidesBySchedule, pairForSlide }) }))
 const paywall = ref(true)
 const streamingPlusOnly = ref(true)
+const streamingFree = ref(false)
 vi.mock("~/composables/useAppInfo", () => ({
   useAppInfo: () => ({
     isPaywallEnabled: paywall,
     isStreamingPlusOnly: streamingPlusOnly,
+    directStreamingTier: computed(() => streamingFree.value ? 'free' : streamingPlusOnly.value ? 'teams_plus' : 'teams'),
     refreshAppInfoSoon: vi.fn(),
   }),
 }))
@@ -57,6 +59,7 @@ describe("plan tiers", () => {
 describe("feature gates by tier", () => {
   beforeEach(() => {
     paywall.value = true
+    streamingFree.value = false
     streamingPlusOnly.value = true
     emit.mockClear()
     capture.mockClear()
@@ -129,6 +132,15 @@ describe("feature gates by tier", () => {
     expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(true)
     streamingPlusOnly.value = true
     expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(false)
+  })
+
+  it("allows Starter to stream only when the minimum tier is free", () => {
+    onPlan({ subscriptionPlan: "free" })
+    streamingPlusOnly.value = false
+    const sub = useSubscription()
+    expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(false)
+    streamingFree.value = true
+    expect(sub.hasAccessToFeature(DIRECT_STREAMING)).toBe(true)
   })
 
   it("opens a Teams feature on Teams for a free church", () => {

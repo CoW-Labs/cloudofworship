@@ -290,6 +290,7 @@ import { useAuthStore } from "~/store/auth"
 
 const visible = ref(false)
 const selectedPlan = ref<PaymentPlan>("yearly")
+const onboarding = ref(false)
 const selectedTier = ref<PlanTier>("teams")
 
 // Billing interval as UTabs (index-based model)
@@ -564,14 +565,13 @@ for (const tier of PAID_TIERS) {
   )
 }
 
-// Plus leads with what churches buy it for: streaming and Pillar.
 const tierDescriptions = computed<Record<PlanTier, string>>(() => ({
   free: "For churches with a single steward",
-  teams: "For churches that need collaboration tools for multiple stewards.",
+  teams: `Up to ${PLAN_LIMITS.teams.people} stewards, ${PLAN_LIMITS.teams.storage} of storage and 3 hours of transcription a week.`,
   // Pillar is still rolling out: only churches that can see it are told.
-  teams_plus: checkFlag("pillar")
-    ? "Live stream right from Cloud of Worship, and turn images into a prepared schedule."
-    : `Live stream right from Cloud of Worship, with room for ${PLAN_LIMITS.teams_plus.people} people.`,
+  teams_plus: `Up to ${PLAN_LIMITS.teams_plus.people} stewards, ${PLAN_LIMITS.teams_plus.storage} of storage and 6 hours of transcription a week.${
+    checkFlag("pillar") ? " Turn sermon notes into slides with Pillar." : ""
+  }`,
 }))
 
 const badgeFor = (tier: PlanTier): string | null => {
@@ -586,7 +586,7 @@ const badgeFor = (tier: PlanTier): string | null => {
 const tierOptions = computed(() => {
   const tiers: PlanTier[] = [
     // A paying church cancels from settings, not by picking Starter here.
-    ...(currentTier.value === "free" ? (["free"] as const) : []),
+    ...(onboarding.value && currentTier.value === "free" ? (["free"] as const) : []),
     "teams",
     // Absent until Teams Plus is on sale.
     ...(planFor("teams_plus") ? (["teams_plus"] as const) : []),
@@ -756,6 +756,7 @@ const fetchPastDue = async () => {
 const { isGuest } = useGuestMode()
 
 interface UpgradeRequest {
+  onboarding?: boolean
   planCode?: string
   planId?: string
   feature?: string
@@ -803,6 +804,8 @@ onMounted(async () => {
         })
         return
       }
+      onboarding.value = data?.onboarding === true
+      selectedTier.value = startingTier(data)
       lockedFeature.value = data?.feature
       if (cachedPastDue() && !wantsAnotherPlan(data)) {
         sendToFixPayment()
@@ -877,7 +880,6 @@ onMounted(async () => {
           selectedPlan.value = activeSubscription.value.interval
           billingDefaultVariant.value = "excluded"
         }
-        selectedTier.value = startingTier(data)
         // A different church may have signed in since the modal mounted.
         detectCurrency().catch(console.error)
         usePosthogCapture("UPGRADE_MODAL_OPENED", {
