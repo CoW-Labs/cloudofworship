@@ -369,7 +369,7 @@ const verifyEmail = async () => {
       awaitingUpgradeChoice.value = true
       useGlobalEmit(
         appWideActions.showUpgradeModal,
-        planId ? { planId } : undefined
+        { onboarding: true, planId }
       )
     } else {
       router.push(isNewUserOnboarding ? "/?newUser=1" : "/")

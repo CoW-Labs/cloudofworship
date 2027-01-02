@@ -152,14 +152,13 @@ export const PREVIEWABLE_ACTIONS: ReadonlySet<string> = new Set([
 export default function useSubscription() {
   const authStore = useAuthStore()
   const { checkFlag } = useFeatureFlags()
-  const { isPaywallEnabled, isStreamingPlusOnly, refreshAppInfoSoon } = useAppInfo()
+  const { isPaywallEnabled, directStreamingTier, isStreamingPlusOnly, refreshAppInfoSoon } = useAppInfo()
 
   // If the 'transcripts-free' flag is on, treat new-transcribe as a free feature
   const effectiveTierMap = computed((): Record<string, PlanTier> => {
     const base = { ...AUTHORED_TIER_MAP, ...ACTION_TIER_MAP }
 
-    // Going live from the app is Teams until an admin makes it Plus only.
-    if (!isStreamingPlusOnly.value) base[DIRECT_STREAMING] = 'teams'
+    base[DIRECT_STREAMING] = directStreamingTier.value
 
     if (checkFlag('transcripts-free')) {
       return { ...base, 'new-transcribe': 'free' }
